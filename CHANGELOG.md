@@ -16,6 +16,51 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [2.2.0] — 2026-12-03 · «De vuelta a casa»
+
+[Notas de la versión completas →](docs/notas-de-version/2.2.0.md)
+
+### Añadido
+
+- **Devolver al origen.** Nueva ventana para llevar a su sitio original los
+  ficheros que has cambiado en una carpeta de copias (`CopiaJAVA`,
+  `CopiaMIXTO`…, la carpeta Constante o una copia guardada):
+  - Cada extracción deja un **registro** con el original y la **huella** de
+    cada fichero, así se sabe si ha cambiado la copia, el original o los dos.
+  - Vista previa con estados: *Cambiado* (marcado), *Conflicto* y
+    *Sin referencia* (desmarcados, se marcan a mano), *Cambió el original*,
+    *Igual*, *No registrado* y *No encontrado*.
+  - Varias carpetas a la vez.
+  - Los ficheros renombrados o nuevos en la copia se ignoran.
+  - Comprobación justo antes de escribir: si algo ha cambiado desde el
+    análisis, ese fichero se salta.
+- **Deshacer devoluciones** desde el historial. Los originales sobrescritos se
+  guardan en `Extracciones guardadas\_devoluciones` y se conservan un número de
+  días o de devoluciones configurable (de fábrica, 7 días o 10 devoluciones,
+  lo que llegue antes).
+- **Aviso antes de vaciar la carpeta de destino** si tiene cambios sin
+  devolver o ficheros que no vienen de la extracción, con la opción
+  *Devolver primero…*.
+- **Incluir subcarpetas**: casilla por carpeta de origen para extraer solo los
+  ficheros de su nivel. Se guarda en favoritos y recientes.
+- **Cancelar extracción**: el botón *Extraer ficheros* se convierte en
+  *Cancelar extracción* mientras copia. Lo copiado a medias se borra.
+- **Historial con filtros** (texto, tipo y fechas) y **exportación a CSV**.
+- **Documentación en inglés**: `README.en.md` y las notas de versión en
+  inglés, con selector de idioma.
+
+### Cambiado
+
+- Una extracción se añade a *Recientes* **al terminar**, no al empezar: así
+  una extracción cancelada o fallida no deja fila.
+- *Actualizar carpeta* guarda también las huellas en el registro de la
+  carpeta, para que *Devolver al origen* detecte conflictos en ella.
+- El formato de `config.json` pasa al 4 y el del registro
+  `_origenes_extractj.json` al 2. Los anteriores se convierten o se leen
+  solos.
+
+---
+
 ## [2.1.1] — 2026-11-23
 
 [Notas de la versión completas →](docs/notas-de-version/2.1.1.md)
@@ -165,6 +210,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[2.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.2.0
 [2.1.1]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.1.1
 [2.1.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.1.0
 [2.0.1]: https://github.com/jiahaoye04/ExtractJ/commit/a8f8e76

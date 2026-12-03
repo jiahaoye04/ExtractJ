@@ -14,10 +14,17 @@ Ademas puede ACTUALIZAR una carpeta de referencia: localiza el original de cada
 fichero (por su package si es Java, por nombre si no) y sustituye las copias
 que hayan cambiado.
 
+Y al reves, puede DEVOLVER AL ORIGEN los cambios hechos en una carpeta de
+copias: cada extraccion deja un registro con el original y la huella de cada
+fichero, asi se sabe que se ha tocado y en que lado. Los originales
+sobrescritos se guardan un tiempo para poder deshacer.
+
 Solo usa la biblioteca estandar de Python (tkinter incluido).
 """
 
+import csv
 import filecmp
+import hashlib
 import json
 import math
 import os
@@ -28,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -37,9 +45,9 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 # ---------------------------------------------------------------------------
 
 TITULO = "Extraer Ficheros"
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 FICHERO_CONFIG = "config.json"
-VERSION_CONFIG = 3
+VERSION_CONFIG = 4
 
 MAX_HISTORIAL = 200
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
@@ -60,9 +68,28 @@ FIRMA_PROGRAMA = "ExtractJ"
 REGISTRO_ORIGENES = "_origenes_extractj.json"
 PREFIJO_CONSTANTE = "Constante"
 NOMBRE_CONSTANTE_DEFECTO = PREFIJO_CONSTANTE + "JAVA"
+# Devolver al origen. Los originales que se sobrescriben se guardan en esta
+# subcarpeta del almacen y se limpian con lo primero que se cumpla: una
+# antiguedad en dias o un numero maximo de devoluciones.
+CARPETA_DEVOLUCIONES = "_devoluciones"
+SUBCARPETA_ANTES_DESHACER = "_antes_de_deshacer"
+DIAS_DEVOLUCION_DEFECTO = 7
+MAX_DEVOLUCIONES_DEFECTO = 10
+TOPE_DIAS_DEVOLUCION = 365
+TOPE_DEVOLUCIONES = 100
+
 # Ficheros de la carpeta que nunca se intentan actualizar.
 FICHEROS_IGNORADOS = {REGISTRO_ORIGENES.lower(), MARCADOR_GUARDADO.lower(),
                       "desktop.ini", "thumbs.db", ".ds_store"}
+# Tipos de entrada del historial, para filtrar y exportar.
+TIPOS_HISTORIAL = [
+    ("", "Todos"),
+    ("extraccion", "Extracciones"),
+    ("actualizacion", "Actualizaciones"),
+    ("devolucion", "Devoluciones"),
+    ("deshacer", "Deshacer"),
+]
+
 # Carpetas que no se recorren al buscar por nombre: control de versiones,
 # configuracion del IDE y salidas de compilacion. En build/classes de Eclipse
 # hay copias de .properties y .xml que darian falsos "varios candidatos".
@@ -79,6 +106,36 @@ ESTADOS = {
     "no_encontrado": ("No encontrado", "error"),
     "error": ("Error al leer", "error"),
 }
+# Estados al devolver al origen. Los MARCABLES son los que se pueden enviar;
+# solo 'cambiado' sale marcado de serie.
+ESTADOS_DEVOLVER = {
+    "cambiado": ("Cambiado", "cambiado"),
+    "igual": ("Igual", "igual"),
+    "devuelto": ("Devuelto", "igual"),
+    "conflicto": ("Conflicto", "aviso"),
+    "sin_referencia": ("Sin referencia", "aviso"),
+    "origen_nuevo": ("Cambio el original", "igual"),
+    "no_registrado": ("No registrado", "igual"),
+    "varios": ("Varios candidatos", "aviso"),
+    "no_encontrado": ("No encontrado", "error"),
+    "error": ("Error al leer", "error"),
+}
+MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia"}
+EXPLICACION_DEVOLVER = {
+    "cambiado": "Solo ha cambiado la copia: se puede devolver sin riesgo.",
+    "conflicto": "Han cambiado la copia Y el original. Si lo devuelves, se pierde "
+                 "lo del original (queda en la copia de seguridad).",
+    "sin_referencia": "La carpeta no tiene registro de la extraccion: no se sabe "
+                      "si el original ha cambiado por su lado.",
+    "origen_nuevo": "Solo ha cambiado el original: no hay nada que devolver.",
+    "no_registrado": "No viene de la extraccion (nuevo o renombrado): se ignora.",
+    "igual": "La copia y el original son iguales: no hay nada que devolver.",
+    "devuelto": "Devuelto en esta sesion. Se puede deshacer desde el historial.",
+    "varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
+    "no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
+    "error": "No se ha podido leer la copia o el original.",
+}
+
 VIAS = {
     "registro": "Registro",
     "package": "Package",
@@ -463,29 +520,102 @@ def leer_package(ruta):
     return re.sub(rb"\s", b"", encontrado.group(1)).decode("ascii", "replace")
 
 
-def leer_registro_origenes(carpeta):
-    """{nombre del fichero: ruta original} guardado en la carpeta. {} si no hay."""
+def leer_registro(carpeta):
+    """El registro de la carpeta como (origenes, huellas), o None si no hay.
+
+    origenes = {nombre del fichero: ruta original}
+    huellas  = {nombre del fichero: sha1 del contenido la ultima vez que copia
+                y original fueron iguales}. Es la referencia que permite saber
+                si ha cambiado la copia, el original o los dos. El formato 1
+                (de la 2.1) no la trae: se lee con huellas vacias.
+    """
     try:
         with open(os.path.join(carpeta, REGISTRO_ORIGENES), "r", encoding="utf-8") as f:
             datos = json.load(f)
     except (OSError, ValueError, TypeError):
-        return {}
+        return None
     if not isinstance(datos, dict) or datos.get("programa") != FIRMA_PROGRAMA:
-        return {}
+        return None
     origenes = datos.get("origenes")
-    if not isinstance(origenes, dict):
-        return {}
-    return {str(k): str(v) for k, v in origenes.items() if k and v}
+    huellas = datos.get("huellas")
+    origenes = {str(k): str(v) for k, v in origenes.items() if k and v} \
+        if isinstance(origenes, dict) else {}
+    huellas = {str(k): str(v) for k, v in huellas.items() if k and v} \
+        if isinstance(huellas, dict) else {}
+    return origenes, huellas
 
 
-def escribir_registro_origenes(carpeta, origenes):
+def leer_registro_origenes(carpeta):
+    """{nombre del fichero: ruta original} guardado en la carpeta. {} si no hay."""
+    registro = leer_registro(carpeta)
+    return registro[0] if registro else {}
+
+
+def escribir_registro_origenes(carpeta, origenes, huellas=None):
+    """Escribe el registro. Sin 'huellas' se conservan las que ya hubiera de
+    los ficheros que siguen en 'origenes'."""
+    if huellas is None:
+        previo = leer_registro(carpeta)
+        huellas = previo[1] if previo else {}
+    huellas = {k: v for k, v in huellas.items() if k in origenes and v}
     with open(os.path.join(carpeta, REGISTRO_ORIGENES), "w", encoding="utf-8") as f:
         json.dump({
             "programa": FIRMA_PROGRAMA,
-            "version": 1,
+            "version": 2,
             "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
             "origenes": dict(sorted(origenes.items(), key=lambda par: par[0].lower())),
+            "huellas": dict(sorted(huellas.items(), key=lambda par: par[0].lower())),
         }, f, indent=2, ensure_ascii=False)
+
+
+def huella_fichero(ruta):
+    """sha1 del contenido, o None si no se puede leer."""
+    h = hashlib.sha1()
+    try:
+        with open(ruta, "rb") as fichero:
+            while True:
+                bloque = fichero.read(1024 * 1024)
+                if not bloque:
+                    break
+                h.update(bloque)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+def copiar_con_huella(origen, destino):
+    """Como shutil.copy2, pero calcula el sha1 en la misma lectura. Devuelve
+    la huella. Lanza OSError si falla la copia."""
+    h = hashlib.sha1()
+    with open(origen, "rb") as entrada, open(destino, "wb") as salida:
+        while True:
+            bloque = entrada.read(1024 * 1024)
+            if not bloque:
+                break
+            h.update(bloque)
+            salida.write(bloque)
+    try:
+        shutil.copystat(origen, destino)
+    except OSError:
+        pass                      # las fechas no son imprescindibles
+    return h.hexdigest()
+
+
+def recorrer_ficheros(raiz, subcarpetas=True):
+    """(carpeta, nombre) de cada fichero de 'raiz'. Sin subcarpetas, solo los
+    que cuelgan directamente de ella."""
+    if subcarpetas:
+        for carpeta, _, ficheros in os.walk(raiz):
+            for nombre in ficheros:
+                yield carpeta, nombre
+        return
+    try:
+        nombres = os.listdir(raiz)
+    except OSError:
+        return
+    for nombre in nombres:
+        if os.path.isfile(os.path.join(raiz, nombre)):
+            yield raiz, nombre
 
 
 def ficheros_de_carpeta(carpeta):
@@ -616,6 +746,195 @@ def resolver_fila(fila, origen=None):
         fila["estado"] = "no_encontrado"
     fila["marcado"] = fila["estado"] == "cambiado"
     return fila
+
+
+# ---------------------------------------------------------------------------
+# Devolver al origen
+# ---------------------------------------------------------------------------
+
+def estado_devolucion(local_h, origen_h, base_h):
+    """Decide el estado de un fichero a partir de tres huellas.
+
+    local_h  = la copia ahora;  origen_h = el original ahora;
+    base_h   = como eran los dos la ultima vez que coincidieron (None si la
+               carpeta no trae registro de la extraccion).
+    """
+    if local_h is None or origen_h is None:
+        return "error"
+    if local_h == origen_h:
+        return "igual"
+    if not base_h:
+        return "sin_referencia"
+    if origen_h == base_h:
+        return "cambiado"          # solo se ha tocado la copia
+    if local_h == base_h:
+        return "origen_nuevo"      # solo se ha tocado el original
+    return "conflicto"             # los dos
+
+
+def evaluar_devolucion(fila):
+    """Rellena huellas y estado de una fila que ya tiene 'origen'."""
+    fila["h_local"] = huella_fichero(fila["local"])
+    fila["h_origen"] = huella_fichero(fila["origen"]) if fila["origen"] else None
+    if not fila["origen"]:
+        fila["estado"] = "varios" if fila["candidatos"] else "no_encontrado"
+    else:
+        fila["estado"] = estado_devolucion(fila["h_local"], fila["h_origen"],
+                                           fila.get("base"))
+    fila["marcado"] = fila["estado"] == "cambiado"
+    return fila
+
+
+def analizar_devolucion(carpeta, raices, excluir=(), avisar=None):
+    """Filas de 'Devolver al origen' para UNA carpeta de copias.
+
+    Si la carpeta trae registro (toda extraccion de la 2.2 lo deja, y las
+    actualizaciones tambien), manda el registro: lo que no este en el es un
+    fichero nuevo o renombrado y se ignora. Si no trae, se busca igual que en
+    Actualizar carpeta y, como no hay referencia, nada sale marcado.
+    """
+    registro = leer_registro(carpeta)
+    if registro and registro[0]:
+        origenes, huellas = registro
+        filas = []
+        for nombre in ficheros_de_carpeta(carpeta):
+            fila = {"nombre": nombre, "local": os.path.join(carpeta, nombre),
+                    "carpeta": carpeta, "candidatos": [], "origen": None,
+                    "via": "registro", "base": huellas.get(nombre),
+                    "estado": "no_registrado", "marcado": False}
+            origen = origenes.get(nombre)
+            if origen:
+                if os.path.isfile(origen):
+                    fila["origen"] = os.path.normpath(origen)
+                    fila["candidatos"] = [fila["origen"]]
+                else:
+                    fila["perdido"] = origen
+                evaluar_devolucion(fila)
+            filas.append(fila)
+        if avisar:
+            avisar("Comparando contenidos...")
+        return filas
+
+    filas = analizar_carpeta(carpeta, raices, excluir, avisar)
+    for fila in filas:
+        fila["carpeta"] = carpeta
+        fila["base"] = None
+        evaluar_devolucion(fila)
+    return filas
+
+
+def devoluciones_guardadas(almacen):
+    """[(marca de tiempo, carpeta)] de las copias de devolucion, mas nuevas
+    primero. Solo cuentan las que llevan el marcador de ExtractJ."""
+    base = os.path.join(almacen, CARPETA_DEVOLUCIONES)
+    try:
+        nombres = os.listdir(base)
+    except OSError:
+        return []
+    lista = []
+    for nombre in nombres:
+        carpeta = os.path.join(base, nombre)
+        datos = leer_contenido_guardado(carpeta) if os.path.isdir(carpeta) else None
+        if not datos or datos.get("tipo") != "devolucion":
+            continue
+        try:
+            marca = float(datos.get("marca_tiempo") or 0)
+        except (TypeError, ValueError):
+            marca = 0.0
+        lista.append((marca, carpeta))
+    lista.sort(reverse=True)
+    return lista
+
+
+def devoluciones_sobrantes(almacen, dias, maximo, ahora=None):
+    """Las copias de devolucion que ya no caben: mas viejas que 'dias' o mas
+    alla de las 'maximo' mas recientes. Lo primero que se cumpla."""
+    ahora = time.time() if ahora is None else ahora
+    limite = ahora - dias * 86400
+    sobrantes = []
+    for indice, (marca, carpeta) in enumerate(devoluciones_guardadas(almacen)):
+        if indice >= maximo or marca < limite:
+            sobrantes.append(carpeta)
+    return sobrantes
+
+
+def limpiar_devoluciones(almacen, dias, maximo):
+    """Borra las copias sobrantes. Solo toca carpetas con marcador."""
+    borradas = 0
+    for carpeta in devoluciones_sobrantes(almacen, dias, maximo):
+        if borrar_carpeta_guardada(carpeta):
+            borradas += 1
+    return borradas
+
+
+def nombre_unico(carpeta, nombre, usados):
+    """'Foo.java', 'Foo_2.java'... sin repetir dentro de 'usados' (minusculas)."""
+    base, ext = os.path.splitext(nombre)
+    candidato, contador = nombre, 2
+    while candidato.lower() in usados or os.path.exists(os.path.join(carpeta, candidato)):
+        candidato = "%s_%d%s" % (base, contador, ext)
+        contador += 1
+    usados.add(candidato.lower())
+    return candidato
+
+
+def cambios_sin_devolver(carpeta):
+    """Lo que se perderia al borrar una carpeta de copias.
+
+    Devuelve (cambiados, nuevos): ficheros del registro cuya copia ya no es
+    como se extrajo (y tampoco igual al original), y ficheros que no vienen
+    de la extraccion. Sin registro con huellas no se puede saber: (0, 0).
+    """
+    registro = leer_registro(carpeta)
+    if not registro or not registro[1]:
+        return 0, 0
+    origenes, huellas = registro
+    cambiados, nuevos = 0, 0
+    try:
+        nombres = ficheros_de_carpeta(carpeta)
+    except OSError:
+        return 0, 0
+    for nombre in nombres:
+        if nombre not in origenes:
+            nuevos += 1
+            continue
+        base = huellas.get(nombre)
+        if not base:
+            continue
+        local = os.path.join(carpeta, nombre)
+        if huella_fichero(local) == base:
+            continue
+        origen = origenes[nombre]
+        try:
+            if os.path.isfile(origen) and filecmp.cmp(local, origen, shallow=False):
+                continue
+        except OSError:
+            pass
+        cambiados += 1
+    return cambiados, nuevos
+
+
+def tipo_historial(entrada):
+    """'extraccion', 'actualizacion', 'devolucion' o 'deshacer'."""
+    tipo = entrada.get("tipo")
+    if tipo in ("devolucion", "deshacer", "actualizacion"):
+        return tipo
+    if entrada.get("extension") == "actualizacion":
+        return "actualizacion"
+    return "extraccion"
+
+
+def leer_fecha(texto):
+    """'3/12/2026' -> datetime. Vacio -> None. ValueError si no es fecha."""
+    texto = (texto or "").strip()
+    if not texto:
+        return None
+    for formato in ("%d/%m/%Y", "%d-%m-%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(texto, formato)
+        except ValueError:
+            pass
+    raise ValueError(texto)
 
 
 def clave_reciente(grupo):
@@ -821,7 +1140,8 @@ def copiar_entrada(entrada):
     """Copia profunda de una ruta de un grupo, para no compartir listas."""
     return {"ruta": entrada["ruta"],
             "extensiones": list(entrada.get("extensiones", [])),
-            "filtros": normalizar_filtros(entrada.get("filtros"))}
+            "filtros": normalizar_filtros(entrada.get("filtros")),
+            "subcarpetas": bool(entrada.get("subcarpetas", True))}
 
 
 def clave_rutas(rutas):
@@ -834,15 +1154,32 @@ def clave_rutas(rutas):
 
 
 def clave_completa(rutas):
-    """Identidad estricta: rutas, extensiones Y filtros. Enciende la estrella."""
+    """Identidad estricta: rutas, extensiones, filtros Y subcarpetas.
+    Enciende la estrella."""
     piezas = []
     for entrada in rutas:
         if not entrada.get("ruta"):
             continue
         piezas.append((normalizar_ruta(entrada["ruta"]),
                        tuple(sorted(entrada.get("extensiones", []))),
-                       clave_filtros(entrada.get("filtros"))))
+                       clave_filtros(entrada.get("filtros")),
+                       bool(entrada.get("subcarpetas", True))))
     return frozenset(piezas)
+
+
+def resumen_originales(originales):
+    """Carpeta del primer original, con (+N) si hay mas carpetas distintas."""
+    carpetas = []
+    for ruta in originales:
+        carpeta = os.path.dirname(ruta)
+        if carpeta not in carpetas:
+            carpetas.append(carpeta)
+    if not carpetas:
+        return ""
+    texto = carpetas[0]
+    if len(carpetas) > 1:
+        texto += "  (+%d)" % (len(carpetas) - 1)
+    return texto
 
 
 def resumen_rutas(rutas, maximo=52):
@@ -883,6 +1220,8 @@ def detalle_grupo(rutas):
         filtros = resumen_filtros(entrada.get("filtros"))
         if filtros:
             texto += "  \u00b7  " + filtros
+        if not entrada.get("subcarpetas", True):
+            texto += "  \u00b7  solo este nivel"
         lineas.append(texto)
     return "\n".join(lineas)
 
@@ -894,11 +1233,14 @@ def detalle_grupo(rutas):
 class Configuracion:
     """Lectura y escritura del config.json situado junto al programa.
 
-    Formato 3: favoritos y recientes son GRUPOS, y cada ruta lleva filtros.
+    Formato 4: favoritos y recientes son GRUPOS; cada ruta lleva filtros y
+    si baja o no a subcarpetas.
         favorito = {"nombre": str,
-                    "rutas": [{"ruta": str, "extensiones": [], "filtros": {}}]}
+                    "rutas": [{"ruta": str, "extensiones": [], "filtros": {},
+                               "subcarpetas": bool}]}
         reciente = {"rutas": [...]}
-    Los formatos 1 y 2 se migran al cargar.
+    Los formatos 1, 2 y 3 se migran al cargar (sin 'subcarpetas' = True, que
+    es como funcionaba antes).
     """
 
     def __init__(self):
@@ -915,6 +1257,8 @@ class Configuracion:
         self.raices_busqueda = []            # vacio = Actualizar no funciona
         self.constante_base = ""             # vacio = carpeta de destino
         self.constante_nombre = NOMBRE_CONSTANTE_DEFECTO
+        self.devoluciones_dias = DIAS_DEVOLUCION_DEFECTO
+        self.devoluciones_max = MAX_DEVOLUCIONES_DEFECTO
         self.favoritos = []
         self.recientes = []
         self.historial = []
@@ -965,6 +1309,15 @@ class Configuracion:
         self.constante_nombre = (nombre.strip() if isinstance(nombre, str) else "") \
             or NOMBRE_CONSTANTE_DEFECTO
 
+        for clave, defecto, tope in (
+                ("devoluciones_dias", DIAS_DEVOLUCION_DEFECTO, TOPE_DIAS_DEVOLUCION),
+                ("devoluciones_max", MAX_DEVOLUCIONES_DEFECTO, TOPE_DEVOLUCIONES)):
+            try:
+                valor = int(datos.get(clave, defecto))
+            except (TypeError, ValueError):
+                valor = defecto
+            setattr(self, clave, max(1, min(valor, tope)))
+
         ext_defecto = self.extension or ".java"
         self.favoritos = self._migrar_grupos(datos.get("favoritos", []),
                                              ext_defecto, con_nombre=True)
@@ -994,6 +1347,8 @@ class Configuracion:
             "raices_busqueda": self.raices_busqueda,
             "constante_base": self.constante_base,
             "constante_nombre": self.constante_nombre,
+            "devoluciones_dias": self.devoluciones_dias,
+            "devoluciones_max": self.devoluciones_max,
             "favoritos": self.favoritos,
             "recientes": self.recientes,
             "historial": self.historial,
@@ -1037,7 +1392,8 @@ class Configuracion:
                     exts, _ = parsear_extensiones(
                         formatear_extensiones(entrada.get("extensiones") or []))
                     rutas.append({"ruta": entrada["ruta"], "extensiones": exts,
-                                  "filtros": normalizar_filtros(entrada.get("filtros"))})
+                                  "filtros": normalizar_filtros(entrada.get("filtros")),
+                                  "subcarpetas": bool(entrada.get("subcarpetas", True))})
                 if not rutas:
                     continue
                 grupo = {"rutas": rutas}
@@ -1247,6 +1603,44 @@ class Configuracion:
             "origen": carpeta,
             "origenes": [carpeta],
             "destino": carpeta,
+        })
+        del self.historial[MAX_HISTORIAL:]
+
+    # -- devoluciones ---------------------------------------------------------
+
+    def anadir_historial_devolucion(self, carpetas, ficheros, copia):
+        """ficheros = [(original, nombre en la copia)]. 'copia' es la carpeta
+        con los originales sobrescritos: la que usa Deshacer."""
+        ahora = datetime.now()
+        originales = [o for o, _ in ficheros]
+        self.historial.insert(0, {
+            "fecha": ahora.strftime("%d/%m/%Y"),
+            "hora": ahora.strftime("%H:%M:%S"),
+            "tipo": "devolucion",
+            "extension": "devolucion",
+            "total": len(ficheros),
+            "origen": carpetas[0] if carpetas else "",
+            "origenes": list(carpetas),
+            "destino": resumen_originales(originales),
+            "originales": originales,
+            "copia_seguridad": copia,
+        })
+        del self.historial[MAX_HISTORIAL:]
+
+    def anadir_historial_deshacer(self, entrada_devolucion, restaurados):
+        ahora = datetime.now()
+        self.historial.insert(0, {
+            "fecha": ahora.strftime("%d/%m/%Y"),
+            "hora": ahora.strftime("%H:%M:%S"),
+            "tipo": "deshacer",
+            "extension": "deshacer",
+            "total": len(restaurados),
+            "origen": entrada_devolucion.get("origen", ""),
+            "origenes": list(entrada_devolucion.get("origenes") or []),
+            "destino": resumen_originales(restaurados),
+            "originales": list(restaurados),
+            "deshace": "%s %s" % (entrada_devolucion.get("fecha", ""),
+                                  entrada_devolucion.get("hora", "")),
         })
         del self.historial[MAX_HISTORIAL:]
 
@@ -2199,13 +2593,20 @@ class VentanaActualizar(tk.Toplevel):
         # 3. Registro de origenes: lo que haya en el registro mas lo resuelto
         #    ahora. Se conserva lo de ficheros que ya no se pudieron localizar,
         #    por si es algo temporal (otra rama, una raiz desconectada...).
-        origenes = leer_registro_origenes(carpeta)
+        #    Donde copia y original quedan iguales se apunta la huella: es la
+        #    referencia con la que Devolver al origen detecta conflictos.
+        registro = leer_registro(carpeta) or ({}, {})
+        origenes, huellas = registro
         for fila in self.filas:
             if fila["origen"]:
                 origenes[fila["nombre"]] = fila["origen"]
+                if fila["estado"] in ("igual", "actualizado"):
+                    huella = huella_fichero(fila["local"])
+                    if huella:
+                        huellas[fila["nombre"]] = huella
         error_registro = None
         try:
-            escribir_registro_origenes(carpeta, origenes)
+            escribir_registro_origenes(carpeta, origenes, huellas)
         except OSError as error:
             error_registro = str(error)
 
@@ -2280,67 +2681,942 @@ class VentanaActualizar(tk.Toplevel):
         self.destroy()
 
 
+class DialogoOpciones(tk.Toplevel):
+    """Mensaje modal con botones propios (messagebox no deja cambiar los
+    textos). self.resultado es la clave del boton pulsado, o None."""
+
+    def __init__(self, padre, titulo, texto, opciones, por_defecto=None):
+        super().__init__(padre)
+        self.resultado = None
+        self.title(titulo)
+        self.resizable(False, False)
+        self.transient(padre)
+        self.configure(bg=P["fondo"])
+
+        marco = ttk.Frame(self, padding=18)
+        marco.pack(fill="both", expand=True)
+        ttk.Label(marco, text=texto, justify="left", wraplength=520).pack(anchor="w")
+        botones = ttk.Frame(marco)
+        botones.pack(fill="x", pady=(16, 0))
+        for clave, etiqueta in reversed(opciones):
+            boton = ttk.Button(botones, text=etiqueta,
+                               style="Principal.TButton" if clave == por_defecto
+                               else "TButton",
+                               command=lambda c=clave: self._elegir(c))
+            boton.pack(side="right", padx=(6, 0))
+            if clave == por_defecto:
+                boton.focus_set()
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+        self.update_idletasks()
+        x = padre.winfo_rootx() + (padre.winfo_width() - self.winfo_reqwidth()) // 2
+        y = padre.winfo_rooty() + 120
+        self.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+
+    def _elegir(self, clave):
+        self.resultado = clave
+        self.destroy()
+
+
+def preguntar_opciones(padre, titulo, texto, opciones, por_defecto=None):
+    dialogo = DialogoOpciones(padre, titulo, texto, opciones, por_defecto)
+    padre.wait_window(dialogo)
+    return dialogo.resultado
+
+
+class VentanaDevolver(tk.Toplevel):
+    """Devuelve a su sitio original los ficheros cambiados en una o varias
+    carpetas de copias (CopiaJAVA, CopiaMIXTO... o una copia guardada).
+
+    Flujo: Analizar (en un hilo) -> vista previa -> Devolver marcados.
+    Antes de escribir, los originales que se van a sobrescribir se copian al
+    almacen (_devoluciones), y la devolucion queda en el historial, desde
+    donde se puede deshacer mientras esa copia exista.
+    """
+
+    COLUMNAS = ("marca", "fichero", "carpeta", "estado", "origen")
+
+    def __init__(self, app, carpetas=None, analizar=False):
+        super().__init__(app)
+        self.app = app
+        self.config_app = app.config_app
+        self.carpetas = []
+        self.filas = []
+        self.cola = queue.Queue()
+        self.hilo = None
+
+        self.title(TITULO + " - Devolver al origen")
+        self.geometry("1080x660")
+        self.minsize(860, 500)
+        self.configure(bg=P["fondo"])
+
+        cfg = self.config_app
+        self.var_estado = tk.StringVar(value="")
+        self.var_resumen = tk.StringVar(value="")
+        self.var_explicacion = tk.StringVar(value="")
+        self.var_dias = tk.StringVar(value=str(cfg.devoluciones_dias))
+        self.var_max = tk.StringVar(value=str(cfg.devoluciones_max))
+
+        self._construir()
+        self.repintar_tema()
+        for carpeta in carpetas or []:
+            self._anadir_carpeta(carpeta)
+        self._pintar_carpetas()
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+
+        if analizar and self.carpetas:
+            self.after(150, self._analizar)
+
+    # -- construccion ---------------------------------------------------------
+
+    def _construir(self):
+        marco = ttk.Frame(self, padding=(16, 14, 16, 14))
+        marco.pack(fill="both", expand=True)
+        marco.columnconfigure(0, weight=1)
+        marco.rowconfigure(2, weight=1)
+
+        # --- Carpetas de copias ------------------------------------------------
+        bloque = ttk.Frame(marco)
+        bloque.grid(row=0, column=0, sticky="ew")
+        bloque.columnconfigure(0, weight=1)
+        titulo = ttk.Frame(bloque)
+        titulo.grid(row=0, column=0, sticky="ew")
+        ttk.Label(titulo, text="Carpetas con los cambios",
+                  style="Seccion.TLabel").pack(side="left")
+        ttk.Button(titulo, text="Quitar", style="Barra.TButton",
+                   command=self._quitar_carpeta).pack(side="right")
+        ttk.Button(titulo, text="Carpeta Constante", style="Barra.TButton",
+                   command=self._anadir_constante).pack(side="right", padx=(0, 6))
+        ttk.Button(titulo, text="Ultima extraccion", style="Barra.TButton",
+                   command=self._anadir_ultima).pack(side="right", padx=(0, 6))
+        ttk.Button(titulo, text="+ Anadir carpeta", style="Barra.TButton",
+                   command=self._elegir_carpeta).pack(side="right", padx=(0, 6))
+
+        self.tabla_carpetas = ttk.Treeview(bloque, columns=("ruta", "registro"),
+                                           show="tree", height=3, selectmode="browse")
+        self.tabla_carpetas.column("#0", width=0, stretch=False)
+        self.tabla_carpetas.column("ruta", anchor="w", stretch=True)
+        self.tabla_carpetas.column("registro", anchor="w", width=300, stretch=False)
+        self.tabla_carpetas.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        ttk.Label(bloque,
+                  text="Con registro se sabe que ha cambiado y en que lado. Sin el, "
+                       "se busca como en Actualizar carpeta y nada sale marcado.",
+                  style="Suave.TLabel").grid(row=2, column=0, sticky="w", pady=(4, 0))
+
+        # --- Copias de seguridad ------------------------------------------------
+        retencion = ttk.Frame(marco)
+        retencion.grid(row=1, column=0, sticky="ew", pady=(12, 0))
+        ttk.Label(retencion, text="Copias de los originales sobrescritos:",
+                  style="Suave.TLabel").pack(side="left")
+        ttk.Label(retencion, text="se conservan", style="Suave.TLabel").pack(
+            side="left", padx=(6, 6))
+        ttk.Spinbox(retencion, from_=1, to=TOPE_DIAS_DEVOLUCION, width=4,
+                    textvariable=self.var_dias, state="readonly",
+                    command=self._cambiar_retencion).pack(side="left")
+        ttk.Label(retencion, text="dias, como mucho las ultimas",
+                  style="Suave.TLabel").pack(side="left", padx=(6, 6))
+        ttk.Spinbox(retencion, from_=1, to=TOPE_DEVOLUCIONES, width=4,
+                    textvariable=self.var_max, state="readonly",
+                    command=self._cambiar_retencion).pack(side="left")
+        ttk.Label(retencion, text="devoluciones (lo que llegue antes)",
+                  style="Suave.TLabel").pack(side="left", padx=(6, 0))
+
+        # --- Vista previa -----------------------------------------------------
+        previa = ttk.Frame(marco)
+        previa.grid(row=2, column=0, sticky="nsew", pady=(14, 0))
+        previa.columnconfigure(0, weight=1)
+        previa.rowconfigure(1, weight=1)
+
+        cabecera = ttk.Frame(previa)
+        cabecera.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        ttk.Label(cabecera, text="Vista previa",
+                  style="Seccion.TLabel").pack(side="left")
+        ttk.Label(cabecera, textvariable=self.var_resumen,
+                  style="Suave.TLabel").pack(side="left", padx=(10, 0))
+        self.boton_analizar = ttk.Button(cabecera, text="Analizar",
+                                         style="Barra.TButton", command=self._analizar)
+        self.boton_analizar.pack(side="right")
+
+        self.tabla = ttk.Treeview(previa, columns=self.COLUMNAS, show="headings",
+                                  selectmode="browse")
+        for clave, texto, ancho, alineacion, estira in (
+                ("marca", "", 34, "center", False),
+                ("fichero", "Fichero", 220, "w", False),
+                ("carpeta", "Carpeta", 130, "w", False),
+                ("estado", "Estado", 140, "w", False),
+                ("origen", "Original", 440, "w", True)):
+            self.tabla.heading(clave, text=texto)
+            self.tabla.column(clave, width=ancho, anchor=alineacion, stretch=estira)
+        barra = ttk.Scrollbar(previa, orient="vertical", command=self.tabla.yview)
+        self.tabla.configure(yscrollcommand=barra.set)
+        self.tabla.grid(row=1, column=0, sticky="nsew")
+        barra.grid(row=1, column=1, sticky="ns")
+        self.tabla.bind("<Button-1>", self._clic_tabla, add="+")
+        self.tabla.bind("<space>", lambda _e: self._alternar_seleccionada())
+        self.tabla.bind("<Double-1>", lambda _e: self._elegir_origen())
+        self.tabla.bind("<<TreeviewSelect>>", lambda _e: self._explicar())
+        ttk.Label(previa, textvariable=self.var_explicacion, style="Suave.TLabel").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        # --- Pie --------------------------------------------------------------
+        pie = ttk.Frame(marco)
+        pie.grid(row=3, column=0, sticky="ew", pady=(12, 0))
+        pie.columnconfigure(3, weight=1)
+        ttk.Button(pie, text="Marcar cambiados", style="Barra.TButton",
+                   command=lambda: self._marcar_todos(True)).grid(row=0, column=0)
+        ttk.Button(pie, text="Ninguno", style="Barra.TButton",
+                   command=lambda: self._marcar_todos(False)).grid(row=0, column=1,
+                                                                   padx=(6, 0))
+        ttk.Button(pie, text="Elegir original...", style="Barra.TButton",
+                   command=self._elegir_origen).grid(row=0, column=2, padx=(6, 0))
+        self.barra_progreso = ttk.Progressbar(pie, mode="indeterminate", length=120)
+        ttk.Label(pie, textvariable=self.var_estado, style="Estado.TLabel").grid(
+            row=0, column=3, sticky="w", padx=(14, 6))
+        self.boton_devolver = ttk.Button(pie, text="Devolver marcados",
+                                         style="Principal.TButton",
+                                         command=self._devolver)
+        self.boton_devolver.grid(row=0, column=5)
+        self.boton_devolver.state(["disabled"])
+
+    def repintar_tema(self):
+        self.configure(bg=P["fondo"])
+        self.tabla.tag_configure("cambiado", foreground=P["filtro"])
+        self.tabla.tag_configure("igual", foreground=P["suave"])
+        self.tabla.tag_configure("aviso", foreground=P["aviso"])
+        self.tabla.tag_configure("error", foreground=P["error"])
+
+    # -- carpetas -------------------------------------------------------------
+
+    def _anadir_carpeta(self, ruta):
+        if not ruta:
+            return
+        ruta = os.path.normpath(ruta)
+        if normalizar_ruta(ruta) not in {normalizar_ruta(c) for c in self.carpetas}:
+            self.carpetas.append(ruta)
+
+    def _pintar_carpetas(self):
+        self.tabla_carpetas.delete(*self.tabla_carpetas.get_children())
+        if not self.carpetas:
+            self.tabla_carpetas.insert("", "end", iid="vacia", values=(
+                "(ninguna: anade la carpeta donde has hecho los cambios)", ""))
+            return
+        for indice, carpeta in enumerate(self.carpetas):
+            if not os.path.isdir(carpeta):
+                nota = "no existe"
+            else:
+                registro = leer_registro(carpeta)
+                if registro and registro[1]:
+                    nota = "con registro de la extraccion"
+                elif registro and registro[0]:
+                    nota = "registro sin huellas (de la 2.1)"
+                else:
+                    nota = "sin registro: busqueda por nombre"
+            self.tabla_carpetas.insert("", "end", iid=str(indice),
+                                       values=(carpeta, nota))
+
+    def _elegir_carpeta(self):
+        inicial = self.carpetas[-1] if self.carpetas else (
+            self.config_app.destino or directorio_programa())
+        ruta = filedialog.askdirectory(parent=self, title="Carpeta con los cambios",
+                                       initialdir=inicial)
+        if ruta:
+            self._anadir_carpeta(ruta)
+            self._pintar_carpetas()
+
+    def _anadir_ultima(self):
+        carpeta = self.app.ultima_extraccion()
+        if not carpeta:
+            messagebox.showinfo(TITULO, "No hay ninguna extraccion reciente cuya "
+                                "carpeta siga en el disco.", parent=self)
+            return
+        self._anadir_carpeta(carpeta)
+        self._pintar_carpetas()
+
+    def _anadir_constante(self):
+        carpeta = self.config_app.carpeta_constante()
+        if not os.path.isdir(carpeta):
+            messagebox.showinfo(TITULO, "La carpeta Constante no existe:\n%s"
+                                % carpeta, parent=self)
+            return
+        self._anadir_carpeta(carpeta)
+        self._pintar_carpetas()
+
+    def _quitar_carpeta(self):
+        seleccion = [i for i in self.tabla_carpetas.selection() if i != "vacia"]
+        if not seleccion:
+            return
+        quitada = self.carpetas.pop(int(seleccion[0]))
+        self.filas = [f for f in self.filas
+                      if normalizar_ruta(f["carpeta"]) != normalizar_ruta(quitada)]
+        self._pintar_carpetas()
+        self._pintar_tabla()
+
+    def _cambiar_retencion(self):
+        cfg = self.config_app
+        try:
+            dias = max(1, min(int(self.var_dias.get()), TOPE_DIAS_DEVOLUCION))
+            maximo = max(1, min(int(self.var_max.get()), TOPE_DEVOLUCIONES))
+        except (TypeError, ValueError):
+            return
+        sobrantes = devoluciones_sobrantes(cfg.almacen(), dias, maximo)
+        if sobrantes and not messagebox.askyesno(
+                TITULO,
+                "Con este limite se borran %d copia(s) de devoluciones anteriores, "
+                "que ya no se podran deshacer.\n\nContinuar?" % len(sobrantes),
+                parent=self):
+            self.var_dias.set(str(cfg.devoluciones_dias))
+            self.var_max.set(str(cfg.devoluciones_max))
+            return
+        cfg.devoluciones_dias, cfg.devoluciones_max = dias, maximo
+        cfg.guardar()
+        limpiar_devoluciones(cfg.almacen(), dias, maximo)
+
+    # -- analisis ---------------------------------------------------------------
+
+    def _analizar(self):
+        if self.hilo and self.hilo.is_alive():
+            return
+        if not self.carpetas:
+            messagebox.showinfo(TITULO, "Anade primero la carpeta donde has hecho "
+                                "los cambios.", parent=self)
+            return
+        faltan = [c for c in self.carpetas if not os.path.isdir(c)]
+        if faltan:
+            messagebox.showerror(TITULO, "Estas carpetas no existen:\n\n%s"
+                                 % "\n".join(faltan), parent=self)
+            return
+        carpetas = list(self.carpetas)
+        raices = [r for r in self.config_app.raices_busqueda if os.path.isdir(r)]
+        sin_registro = [c for c in carpetas
+                        if not (leer_registro(c) or ({}, {}))[0]]
+        if sin_registro and not raices:
+            messagebox.showwarning(
+                TITULO,
+                "Estas carpetas no tienen registro de la extraccion y no hay rutas "
+                "de busqueda configuradas, asi que no se encontrara su original:\n\n"
+                "%s\n\nLas rutas se configuran en Actualizar carpeta."
+                % "\n".join(sin_registro), parent=self)
+
+        self.filas = []
+        self._pintar_tabla()
+        self.boton_analizar.state(["disabled"])
+        self.boton_devolver.state(["disabled"])
+        self.barra_progreso.grid(row=0, column=4, padx=(0, 10))
+        self.barra_progreso.start(12)
+        self.var_estado.set("Analizando...")
+
+        excluir = [self.config_app.almacen()] + carpetas
+        avisar = lambda texto: self.cola.put(("estado", texto))
+
+        def trabajo():
+            try:
+                filas = []
+                for carpeta in carpetas:
+                    avisar("Analizando " + nombre_carpeta(carpeta) + "...")
+                    filas.extend(analizar_devolucion(carpeta, raices, excluir, avisar))
+                self.cola.put(("fin", filas))
+            except OSError as error:
+                self.cola.put(("error", str(error)))
+
+        self.hilo = threading.Thread(target=trabajo, daemon=True)
+        self.hilo.start()
+        self.after(80, self._leer_cola)
+
+    def _leer_cola(self):
+        try:
+            while True:
+                tipo, dato = self.cola.get_nowait()
+                if tipo == "estado":
+                    self.var_estado.set(dato)
+                elif tipo in ("fin", "error"):
+                    self._fin_analisis(dato if tipo == "fin" else None,
+                                       dato if tipo == "error" else None)
+                    return
+        except queue.Empty:
+            pass
+        try:
+            if self.winfo_exists():
+                self.after(80, self._leer_cola)
+        except tk.TclError:
+            pass
+
+    def _fin_analisis(self, filas, error):
+        self.barra_progreso.stop()
+        self.barra_progreso.grid_remove()
+        self.boton_analizar.state(["!disabled"])
+        if error:
+            self.var_estado.set("Error.")
+            messagebox.showerror(TITULO, "No se ha podido analizar:\n%s" % error,
+                                 parent=self)
+            return
+        self.filas = filas
+        self.var_estado.set("")
+        self._pintar_carpetas()
+        self._pintar_tabla()
+        if not filas:
+            messagebox.showinfo(TITULO, "Las carpetas no tienen ficheros.", parent=self)
+
+    # -- tabla ------------------------------------------------------------------
+
+    def _pintar_tabla(self):
+        seleccion = self.tabla.selection()
+        self.tabla.delete(*self.tabla.get_children())
+        for indice, fila in enumerate(self.filas):
+            etiqueta, tag = ESTADOS_DEVOLVER[fila["estado"]]
+            if fila["estado"] in MARCABLES_DEVOLVER:
+                marca = "☑" if fila["marcado"] else "☐"
+            else:
+                marca = ""
+            if fila["origen"]:
+                origen = fila["origen"]
+            elif fila.get("perdido"):
+                origen = "Ya no existe: %s (doble clic para indicarlo)" % fila["perdido"]
+            elif fila["estado"] == "varios":
+                origen = "%d posibles: doble clic para elegir" % len(fila["candidatos"])
+            elif fila["estado"] == "no_encontrado":
+                origen = "Doble clic para indicarlo a mano"
+            else:
+                origen = ""
+            self.tabla.insert("", "end", iid=str(indice), tags=(tag,), values=(
+                marca, fila["nombre"], nombre_carpeta(fila["carpeta"]), etiqueta, origen))
+        if seleccion and self.tabla.exists(seleccion[0]):
+            self.tabla.selection_set(seleccion[0])
+        self._pintar_resumen()
+
+    def _pintar_resumen(self):
+        if not self.filas:
+            self.var_resumen.set("")
+            self.boton_devolver.config(text="Devolver marcados")
+            self.boton_devolver.state(["disabled"])
+            return
+        cuenta = {}
+        for fila in self.filas:
+            cuenta[fila["estado"]] = cuenta.get(fila["estado"], 0) + 1
+        piezas = ["%d ficheros" % len(self.filas)]
+        for clave in ESTADOS_DEVOLVER:
+            if cuenta.get(clave):
+                piezas.append("%d %s" % (cuenta[clave], ESTADOS_DEVOLVER[clave][0].lower()))
+        marcados = sum(1 for f in self.filas if f["marcado"])
+        self.var_resumen.set("   ·   ".join(piezas))
+        self.boton_devolver.config(text="Devolver marcados (%d)" % marcados
+                                   if marcados else "Devolver marcados")
+        self.boton_devolver.state(["!disabled"] if marcados else ["disabled"])
+
+    def _explicar(self):
+        indice = self._fila_seleccionada()
+        if indice is None or indice >= len(self.filas):
+            self.var_explicacion.set("")
+            return
+        self.var_explicacion.set(EXPLICACION_DEVOLVER.get(self.filas[indice]["estado"], ""))
+
+    def _fila_seleccionada(self):
+        seleccion = self.tabla.selection()
+        return int(seleccion[0]) if seleccion else None
+
+    def _clic_tabla(self, evento):
+        if self.tabla.identify_column(evento.x) != "#1":
+            return
+        iid = self.tabla.identify_row(evento.y)
+        if iid:
+            self._alternar(int(iid))
+
+    def _alternar_seleccionada(self):
+        indice = self._fila_seleccionada()
+        if indice is not None:
+            self._alternar(indice)
+
+    def _alternar(self, indice):
+        fila = self.filas[indice]
+        if fila["estado"] in MARCABLES_DEVOLVER:
+            fila["marcado"] = not fila["marcado"]
+            self._pintar_tabla()
+
+    def _marcar_todos(self, valor):
+        """'Marcar cambiados' solo marca los cambiados: los conflictos y los
+        que no tienen referencia se marcan uno a uno, a proposito."""
+        for fila in self.filas:
+            if valor and fila["estado"] == "cambiado":
+                fila["marcado"] = True
+            elif not valor:
+                fila["marcado"] = False
+        self._pintar_tabla()
+
+    def _elegir_origen(self):
+        indice = self._fila_seleccionada()
+        if indice is None:
+            return
+        fila = self.filas[indice]
+        if fila["estado"] == "no_registrado":
+            messagebox.showinfo(TITULO, "Este fichero no viene de la extraccion "
+                                "(es nuevo o lo has renombrado), asi que no se "
+                                "devuelve a ningun sitio.", parent=self)
+            return
+        if len(fila["candidatos"]) > 1:
+            dialogo = VentanaElegirOrigen(self, fila["nombre"], fila["candidatos"])
+            self.wait_window(dialogo)
+            elegido = dialogo.resultado
+        else:
+            inicial = os.path.dirname(fila["origen"] or fila.get("perdido") or "")
+            if not os.path.isdir(inicial):
+                raices = [r for r in self.config_app.raices_busqueda if os.path.isdir(r)]
+                inicial = raices[0] if raices else directorio_programa()
+            elegido = filedialog.askopenfilename(
+                parent=self, title="Original de " + fila["nombre"], initialdir=inicial)
+        if not elegido:
+            return
+        if normalizar_ruta(elegido) == normalizar_ruta(fila["local"]):
+            messagebox.showerror(TITULO, "Ese es el propio fichero de la copia, "
+                                 "no su original.", parent=self)
+            return
+        fila["origen"] = os.path.normpath(elegido)
+        fila["via"] = "elegido"
+        fila.pop("perdido", None)
+        evaluar_devolucion(fila)
+        self._pintar_tabla()
+        self._explicar()
+
+    # -- aplicar --------------------------------------------------------------
+
+    def _devolver(self):
+        cfg = self.config_app
+        marcadas = [f for f in self.filas
+                    if f["marcado"] and f["estado"] in MARCABLES_DEVOLVER and f["origen"]]
+        if not marcadas:
+            return
+        arriesgadas = [f for f in marcadas if f["estado"] != "cambiado"]
+        if arriesgadas:
+            lista = "\n".join("- " + f["nombre"] for f in arriesgadas[:10])
+            if len(arriesgadas) > 10:
+                lista += "\n- ... y %d mas" % (len(arriesgadas) - 10)
+            if not messagebox.askyesno(
+                    TITULO,
+                    "Vas a sobrescribir %d original(es) que tambien han cambiado por "
+                    "su lado, o de los que no se sabe:\n\n%s\n\nLo que tengan ahora se "
+                    "guarda en la copia de seguridad y se puede deshacer desde el "
+                    "historial. Continuar?" % (len(arriesgadas), lista), parent=self):
+                return
+
+        # 1. Nada debe haber cambiado desde el analisis. Si algo se ha movido,
+        #    ese fichero se salta y se avisa: hay que volver a analizar.
+        validas, movidas = [], []
+        for fila in marcadas:
+            if (huella_fichero(fila["local"]) != fila["h_local"]
+                    or huella_fichero(fila["origen"]) != fila["h_origen"]):
+                movidas.append(fila["nombre"])
+            else:
+                validas.append(fila)
+        if not validas:
+            messagebox.showwarning(TITULO, "Los ficheros han cambiado desde el "
+                                   "analisis. Vuelve a analizar.", parent=self)
+            return
+
+        # 2. Copia de seguridad de los originales. Sin ella no se toca nada:
+        #    poder deshacer es parte de la funcion, no un extra.
+        copia, error = self._copia_seguridad(validas)
+        if error:
+            messagebox.showerror(TITULO, "No se ha podido guardar la copia de "
+                                 "seguridad de los originales, asi que no se ha "
+                                 "devuelto nada:\n%s" % error, parent=self)
+            return
+
+        # 3. Escribir.
+        devueltas, fallidos = [], []
+        for fila in validas:
+            try:
+                shutil.copy2(fila["local"], fila["origen"])
+                fila["aplicado"] = True
+                devueltas.append(fila)
+            except OSError as err:
+                fila["aplicado"] = False
+                fallidos.append("%s: %s" % (fila["nombre"], err))
+        self._cerrar_copia_seguridad(copia, validas)
+
+        # 4. Registro de cada carpeta: el original de cada fichero y, donde
+        #    copia y original son ahora iguales, la nueva huella de referencia.
+        errores_registro = self._actualizar_registros()
+
+        # 5. Historial y limpieza de copias viejas.
+        if devueltas:
+            cfg.anadir_historial_devolucion(
+                sorted({f["carpeta"] for f in devueltas}, key=str.lower),
+                [(f["origen"], f["nombre"]) for f in devueltas], copia["carpeta"])
+        else:
+            borrar_carpeta_guardada(copia["carpeta"])
+        cfg.guardar()
+        limpiar_devoluciones(cfg.almacen(), cfg.devoluciones_dias, cfg.devoluciones_max)
+        for fila in devueltas:
+            fila["estado"], fila["marcado"] = "devuelto", False
+            fila["h_origen"] = fila["h_local"]
+        self._pintar_tabla()
+
+        resumen = "Se han devuelto %d fichero(s) a su sitio original." % len(devueltas)
+        if devueltas:
+            resumen += ("\n\nLos originales anteriores estan guardados en:\n%s\n\n"
+                        "Se puede deshacer desde Historial durante %d dia(s) o hasta "
+                        "%d devoluciones mas." % (copia["carpeta"], cfg.devoluciones_dias,
+                                                  cfg.devoluciones_max - 1))
+        if movidas:
+            resumen += ("\n\nNo se han tocado porque cambiaron desde el analisis:\n"
+                        + "\n".join(movidas[:10]))
+        if fallidos:
+            resumen += "\n\nNo se han podido escribir:\n" + "\n".join(fallidos[:10])
+        if errores_registro:
+            resumen += "\n\nNo se ha podido actualizar el registro de:\n" \
+                + "\n".join(errores_registro)
+        if movidas or fallidos or errores_registro:
+            messagebox.showwarning(TITULO, resumen, parent=self)
+        else:
+            messagebox.showinfo(TITULO, resumen, parent=self)
+
+    def _copia_seguridad(self, filas):
+        """Copia los originales que se van a sobrescribir. Devuelve
+        ({carpeta, ficheros}, None) o (None, error). El marcador se escribe ya
+        aqui, con todo pendiente: si algo se corta a medias, la carpeta queda
+        firmada y la limpieza automatica la puede borrar."""
+        ahora = datetime.now()
+        base = os.path.join(self.config_app.almacen(), CARPETA_DEVOLUCIONES)
+        nombre = ahora.strftime("%Y-%m-%d_%H-%M-%S") + "_Devolucion"
+        carpeta = os.path.join(base, nombre)
+        sufijo = 2
+        while os.path.exists(carpeta):
+            carpeta = os.path.join(base, "%s_%d" % (nombre, sufijo))
+            sufijo += 1
+        usados = set()
+        ficheros = []
+        try:
+            os.makedirs(carpeta)
+            for fila in filas:
+                guardado = nombre_unico(carpeta, fila["nombre"], usados)
+                shutil.copy2(fila["origen"], os.path.join(carpeta, guardado))
+                fila["guardado_como"] = guardado
+                ficheros.append(fila)
+            datos = {"carpeta": carpeta, "fecha": ahora, "ficheros": ficheros}
+            self._escribir_marcador(datos)
+        except OSError as error:
+            if os.path.isdir(carpeta):
+                shutil.rmtree(carpeta, ignore_errors=True)
+            return None, str(error)
+        return datos, None
+
+    def _cerrar_copia_seguridad(self, datos, filas):
+        try:
+            self._escribir_marcador(datos)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _escribir_marcador(datos):
+        ahora = datos["fecha"]
+        with open(os.path.join(datos["carpeta"], MARCADOR_GUARDADO), "w",
+                  encoding="utf-8") as f:
+            json.dump({
+                "programa": FIRMA_PROGRAMA,
+                "version": 1,
+                "tipo": "devolucion",
+                "fecha": ahora.strftime("%d/%m/%Y %H:%M:%S"),
+                "marca_tiempo": time.mktime(ahora.timetuple()),
+                "ficheros": [{
+                    "nombre": f["guardado_como"],
+                    "original": f["origen"],
+                    "copia": f["local"],
+                    "carpeta_copia": f["carpeta"],
+                    "nombre_copia": f["nombre"],
+                    "huella_previa": f["h_origen"],
+                    "huella_nueva": f["h_local"],
+                    "bytes": os.path.getsize(os.path.join(datos["carpeta"],
+                                                          f["guardado_como"])),
+                    "aplicado": bool(f.get("aplicado")),
+                } for f in datos["ficheros"]],
+            }, f, indent=2, ensure_ascii=False)
+
+    def _actualizar_registros(self):
+        errores = []
+        por_carpeta = {}
+        for fila in self.filas:
+            por_carpeta.setdefault(fila["carpeta"], []).append(fila)
+        for carpeta, filas in por_carpeta.items():
+            registro = leer_registro(carpeta)
+            if registro is None and not any(f.get("aplicado") for f in filas):
+                continue          # sin registro y sin cambios: no se crea nada
+            origenes, huellas = registro or ({}, {})
+            for fila in filas:
+                if not fila["origen"] or fila["estado"] == "no_registrado":
+                    continue
+                origenes[fila["nombre"]] = fila["origen"]
+                if fila.get("aplicado") or fila["estado"] == "igual":
+                    if fila["h_local"]:
+                        huellas[fila["nombre"]] = fila["h_local"]
+            try:
+                escribir_registro_origenes(carpeta, origenes, huellas)
+            except OSError as error:
+                errores.append("%s (%s)" % (carpeta, error))
+        return errores
+
+
+def deshacer_devolucion(padre, config, entrada):
+    """Vuelve a poner los originales que sobrescribio una devolucion.
+
+    Si un original se ha vuelto a tocar despues, se pregunta. Antes de
+    restaurar, lo que hay ahora se guarda en _antes_de_deshacer dentro de la
+    misma copia de seguridad. Devuelve True si se ha restaurado algo.
+    """
+    carpeta = entrada.get("copia_seguridad", "")
+    datos = leer_contenido_guardado(carpeta) if carpeta else None
+    if not datos or datos.get("tipo") != "devolucion":
+        messagebox.showinfo(TITULO, "La copia de seguridad de esta devolucion ya no "
+                            "existe (se limpio por antiguedad o por numero), asi que "
+                            "no se puede deshacer.", parent=padre)
+        return False
+    ficheros = [f for f in datos.get("ficheros") or [] if f.get("aplicado")]
+    if not ficheros:
+        messagebox.showinfo(TITULO, "No hay nada que deshacer.", parent=padre)
+        return False
+
+    seguros, tocados = [], []
+    for fichero in ficheros:
+        actual = huella_fichero(fichero.get("original", ""))
+        if actual is None or actual == fichero.get("huella_nueva"):
+            seguros.append(fichero)
+        else:
+            tocados.append(fichero)
+
+    elegidos = seguros
+    if tocados:
+        lista = "\n".join("- " + os.path.basename(f["original"]) for f in tocados[:10])
+        opciones = [("todos", "Restaurar todos"), ("cancelar", "Cancelar")]
+        if seguros:
+            opciones.insert(1, ("seguros", "Solo los %d sin tocar" % len(seguros)))
+        eleccion = preguntar_opciones(
+            padre, "Deshacer devolucion",
+            "%d original(es) se han vuelto a modificar despues de la devolucion:\n\n"
+            "%s\n\nSi los restauras, lo que tienen ahora se guarda aparte en la copia "
+            "de seguridad (%s)." % (len(tocados), lista, SUBCARPETA_ANTES_DESHACER),
+            opciones, por_defecto="seguros" if seguros else "cancelar")
+        if eleccion == "todos":
+            elegidos = seguros + tocados
+        elif eleccion != "seguros":
+            return False
+    elif not messagebox.askyesno(
+            TITULO, "Se van a restaurar %d original(es) tal como estaban antes de la "
+            "devolucion del %s %s.\n\nContinuar?" % (
+                len(seguros), entrada.get("fecha", ""), entrada.get("hora", "")),
+            parent=padre):
+        return False
+
+    aparte = os.path.join(carpeta, SUBCARPETA_ANTES_DESHACER)
+    usados = set()
+    restaurados, fallidos = [], []
+    for fichero in elegidos:
+        original = fichero["original"]
+        try:
+            if os.path.isfile(original):
+                os.makedirs(aparte, exist_ok=True)
+                shutil.copy2(original, os.path.join(
+                    aparte, nombre_unico(aparte, os.path.basename(original), usados)))
+            os.makedirs(os.path.dirname(original), exist_ok=True)
+            shutil.copy2(os.path.join(carpeta, fichero["nombre"]), original)
+            restaurados.append(fichero)
+        except OSError as error:
+            fallidos.append("%s: %s" % (os.path.basename(original), error))
+
+    # La referencia de la copia vuelve a ser el original restaurado: asi esos
+    # ficheros salen otra vez como 'Cambiado' y se pueden volver a devolver.
+    por_carpeta = {}
+    for fichero in restaurados:
+        por_carpeta.setdefault(fichero.get("carpeta_copia", ""), []).append(fichero)
+    for carpeta_copia, lista in por_carpeta.items():
+        registro = leer_registro(carpeta_copia) if carpeta_copia else None
+        if not registro:
+            continue
+        origenes, huellas = registro
+        for fichero in lista:
+            nombre = fichero.get("nombre_copia")
+            if nombre in origenes and normalizar_ruta(origenes[nombre]) == \
+                    normalizar_ruta(fichero["original"]) and fichero.get("huella_previa"):
+                huellas[nombre] = fichero["huella_previa"]
+        try:
+            escribir_registro_origenes(carpeta_copia, origenes, huellas)
+        except OSError:
+            pass
+
+    if restaurados:
+        entrada["deshecha"] = datetime.now().strftime("%d/%m/%Y %H:%M")
+        config.anadir_historial_deshacer(entrada, [f["original"] for f in restaurados])
+        config.guardar()
+    texto = "Se han restaurado %d original(es)." % len(restaurados)
+    if fallidos:
+        texto += "\n\nNo se han podido restaurar:\n" + "\n".join(fallidos[:10])
+        messagebox.showwarning(TITULO, texto, parent=padre)
+    else:
+        messagebox.showinfo(TITULO, texto, parent=padre)
+    return bool(restaurados)
+
+
 class VentanaHistorial(tk.Toplevel):
+    """Historial con filtro (texto, tipo y fechas), exportacion a CSV y
+    Deshacer para las devoluciones al origen."""
 
     def __init__(self, padre, config):
         super().__init__(padre)
         self.config_app = config
+        self.visibles = []            # indices de config.historial en pantalla
 
         self.title(TITULO + " - Historial")
-        self.geometry("920x440")
-        self.minsize(640, 300)
+        self.geometry("1000x500")
+        self.minsize(760, 340)
         self.transient(padre)
         self.configure(bg=P["fondo"])
+
+        self.var_texto = tk.StringVar()
+        self.var_tipo = tk.StringVar(value=TIPOS_HISTORIAL[0][1])
+        self.var_desde = tk.StringVar()
+        self.var_hasta = tk.StringVar()
 
         marco = ttk.Frame(self, padding=12)
         marco.pack(fill="both", expand=True)
 
-        columnas = ("fecha", "hora", "tipo", "total", "origen", "destino")
-        self.tabla = ttk.Treeview(marco, columns=columnas, show="headings", height=14)
+        # --- Filtros ----------------------------------------------------------
+        filtros = ttk.Frame(marco)
+        filtros.pack(side="top", fill="x", pady=(0, 10))
+        filtros.columnconfigure(1, weight=1)
+        ttk.Label(filtros, text="Buscar").grid(row=0, column=0, padx=(0, 6))
+        ttk.Entry(filtros, textvariable=self.var_texto).grid(row=0, column=1, sticky="ew")
+        ttk.Label(filtros, text="Tipo").grid(row=0, column=2, padx=(14, 6))
+        combo = ttk.Combobox(filtros, textvariable=self.var_tipo, state="readonly",
+                             values=[t for _, t in TIPOS_HISTORIAL], width=15)
+        combo.grid(row=0, column=3)
+        combo.bind("<<ComboboxSelected>>", lambda _e: self.rellenar())
+        ttk.Label(filtros, text="Desde").grid(row=0, column=4, padx=(14, 6))
+        ttk.Entry(filtros, textvariable=self.var_desde, width=11).grid(row=0, column=5)
+        ttk.Label(filtros, text="Hasta").grid(row=0, column=6, padx=(10, 6))
+        ttk.Entry(filtros, textvariable=self.var_hasta, width=11).grid(row=0, column=7)
+        ttk.Button(filtros, text="Limpiar", style="Barra.TButton",
+                   command=self._limpiar_filtros).grid(row=0, column=8, padx=(10, 0))
+        self.etiqueta_aviso_fecha = ttk.Label(
+            filtros, text="Fechas como 03/12/2026. Busca en carpetas, ficheros y tipos.",
+            style="Suave.TLabel")
+        self.etiqueta_aviso_fecha.grid(row=1, column=0, columnspan=9, sticky="w",
+                                       pady=(4, 0))
+        for var in (self.var_texto, self.var_desde, self.var_hasta):
+            var.trace_add("write", lambda *_: self.rellenar())
 
+        # --- Pie ----------------------------------------------------------------
+        pie = ttk.Frame(marco)
+        pie.pack(side="bottom", fill="x", pady=(10, 0))
+        self.etiqueta_total = ttk.Label(pie, text="")
+        self.etiqueta_total.pack(side="left")
+        ttk.Button(pie, text="Cerrar", command=self.destroy).pack(side="right")
+        ttk.Button(pie, text="Vaciar historial",
+                   command=self.vaciar).pack(side="right", padx=(0, 6))
+        ttk.Button(pie, text="Exportar CSV...",
+                   command=self.exportar).pack(side="right", padx=(0, 6))
+        self.boton_deshacer = ttk.Button(pie, text="Deshacer devolucion",
+                                         command=self.deshacer)
+        self.boton_deshacer.pack(side="right", padx=(0, 6))
+        self.boton_deshacer.state(["disabled"])
+
+        # --- Tabla --------------------------------------------------------------
+        columnas = ("fecha", "hora", "tipo", "total", "origen", "destino")
+        self.tabla = ttk.Treeview(marco, columns=columnas, show="headings", height=14,
+                                  selectmode="browse")
         cabeceras = {
             "fecha": ("Fecha", 90, "center"),
             "hora": ("Hora", 80, "center"),
-            "tipo": ("Tipo", 110, "center"),
+            "tipo": ("Tipo", 170, "center"),
             "total": ("Ficheros", 70, "center"),
-            "origen": ("Origen", 290, "w"),
+            "origen": ("Origen", 300, "w"),
             "destino": ("Destino", 250, "w"),
         }
         for clave, (texto, ancho, alineacion) in cabeceras.items():
             self.tabla.heading(clave, text=texto)
             self.tabla.column(clave, width=ancho, anchor=alineacion)
-
         barra = ttk.Scrollbar(marco, orient="vertical", command=self.tabla.yview)
         self.tabla.configure(yscrollcommand=barra.set)
-
-        pie = ttk.Frame(marco)
-        pie.pack(side="bottom", fill="x", pady=(10, 0))
         barra.pack(side="right", fill="y")
         self.tabla.pack(side="left", fill="both", expand=True)
-
-        self.etiqueta_total = ttk.Label(pie, text="")
-        self.etiqueta_total.pack(side="left")
-
-        ttk.Button(pie, text="Cerrar", command=self.destroy).pack(side="right")
-        ttk.Button(pie, text="Vaciar historial",
-                   command=self.vaciar).pack(side="right", padx=(0, 6))
+        self.tabla.bind("<<TreeviewSelect>>", lambda _e: self._refrescar_deshacer())
 
         self.rellenar()
 
-    def rellenar(self):
-        for fila in self.tabla.get_children():
-            self.tabla.delete(fila)
+    # -- filtro ---------------------------------------------------------------
 
-        for entrada in self.config_app.historial:
+    def _tipo_elegido(self):
+        texto = self.var_tipo.get()
+        for clave, etiqueta in TIPOS_HISTORIAL:
+            if etiqueta == texto:
+                return clave
+        return ""
+
+    @staticmethod
+    def texto_tipo(entrada):
+        tipo = tipo_historial(entrada)
+        if tipo == "devolucion":
+            return "Devolucion (deshecha)" if entrada.get("deshecha") else "Devolucion"
+        if tipo == "deshacer":
+            return "Deshacer devolucion"
+        if tipo == "actualizacion":
+            return "Actualizacion"
+        return entrada.get("extension", "") or TEXTO_TODOS
+
+    def _filtrados(self):
+        """Indices de las entradas que pasan el filtro. Una fecha mal escrita
+        no filtra nada y lo dice, en vez de vaciar la tabla."""
+        texto = self.var_texto.get().strip().lower()
+        tipo = self._tipo_elegido()
+        aviso = ""
+        try:
+            desde = leer_fecha(self.var_desde.get())
+            hasta = leer_fecha(self.var_hasta.get())
+        except ValueError as error:
+            desde = hasta = None
+            aviso = "Fecha no valida: %s (usa 03/12/2026)" % error
+        self.etiqueta_aviso_fecha.config(
+            text=aviso or "Fechas como 03/12/2026. Busca en carpetas, ficheros y tipos.",
+            style="Estado.TLabel" if aviso else "Suave.TLabel")
+
+        indices = []
+        for indice, entrada in enumerate(self.config_app.historial):
+            if tipo and tipo_historial(entrada) != tipo:
+                continue
+            if desde or hasta:
+                try:
+                    fecha = datetime.strptime(entrada.get("fecha", ""), "%d/%m/%Y")
+                except ValueError:
+                    continue
+                if (desde and fecha < desde) or (hasta and fecha > hasta):
+                    continue
+            if texto:
+                pajar = " ".join([self.texto_tipo(entrada), entrada.get("destino", "")]
+                                 + list(entrada.get("origenes") or [entrada.get("origen", "")])
+                                 + list(entrada.get("originales") or [])).lower()
+                if texto not in pajar:
+                    continue
+            indices.append(indice)
+        return indices
+
+    def _limpiar_filtros(self):
+        self.var_tipo.set(TIPOS_HISTORIAL[0][1])
+        for var in (self.var_texto, self.var_desde, self.var_hasta):
+            var.set("")
+        self.rellenar()
+
+    def rellenar(self):
+        self.tabla.delete(*self.tabla.get_children())
+        self.visibles = self._filtrados()
+        for indice in self.visibles:
+            entrada = self.config_app.historial[indice]
             origenes = entrada.get("origenes") or [entrada.get("origen", "")]
-            origen = acortar(origenes[0], 44)
+            origen = acortar(origenes[0] if origenes else "", 44)
             if len(origenes) > 1:
                 origen += "  (+%d)" % (len(origenes) - 1)
-
-            self.tabla.insert("", "end", values=(
+            self.tabla.insert("", "end", iid=str(indice), values=(
                 entrada.get("fecha", ""),
                 entrada.get("hora", ""),
-                entrada.get("extension", ""),
+                self.texto_tipo(entrada),
                 entrada.get("total", 0),
                 origen,
                 entrada.get("destino", ""),
@@ -2348,18 +3624,86 @@ class VentanaHistorial(tk.Toplevel):
 
         total = len(self.config_app.historial)
         if total == 0:
-            self.etiqueta_total.config(text="No hay extracciones registradas.")
-        elif total == 1:
-            self.etiqueta_total.config(text="1 extraccion registrada.")
+            texto = "No hay nada registrado."
+        elif len(self.visibles) == total:
+            texto = "1 entrada registrada." if total == 1 else \
+                "%d entradas registradas." % total
         else:
-            self.etiqueta_total.config(text="%d extracciones registradas." % total)
+            texto = "%d de %d entradas." % (len(self.visibles), total)
+        self.etiqueta_total.config(text=texto)
+        self._refrescar_deshacer()
+
+    # -- deshacer -------------------------------------------------------------
+
+    def _entrada_seleccionada(self):
+        seleccion = self.tabla.selection()
+        if not seleccion:
+            return None
+        indice = int(seleccion[0])
+        if indice >= len(self.config_app.historial):
+            return None
+        return self.config_app.historial[indice]
+
+    def _refrescar_deshacer(self):
+        entrada = self._entrada_seleccionada()
+        se_puede = bool(entrada and tipo_historial(entrada) == "devolucion"
+                        and not entrada.get("deshecha"))
+        self.boton_deshacer.state(["!disabled"] if se_puede else ["disabled"])
+
+    def deshacer(self):
+        entrada = self._entrada_seleccionada()
+        if not entrada or tipo_historial(entrada) != "devolucion" or entrada.get("deshecha"):
+            return
+        if deshacer_devolucion(self, self.config_app, entrada):
+            self.rellenar()
+
+    # -- exportar y vaciar ------------------------------------------------------
+
+    def exportar(self):
+        """Exporta lo que se ve (con el filtro aplicado) a CSV.
+
+        Separador ';' y BOM UTF-8: es lo que Excel en espanol abre bien con
+        doble clic, con acentos y sin mezclar columnas."""
+        if not self.visibles:
+            messagebox.showinfo(TITULO, "No hay nada que exportar.", parent=self)
+            return
+        ruta = filedialog.asksaveasfilename(
+            parent=self, title="Exportar historial", defaultextension=".csv",
+            initialfile="historial_extractj_%s.csv" % datetime.now().strftime("%Y-%m-%d"),
+            filetypes=[("CSV", "*.csv"), ("Todos los ficheros", "*.*")])
+        if not ruta:
+            return
+        try:
+            with open(ruta, "w", encoding="utf-8-sig", newline="") as fichero:
+                escritor = csv.writer(fichero, delimiter=";")
+                escritor.writerow(["Fecha", "Hora", "Tipo", "Ficheros", "Origen",
+                                   "Destino", "Originales"])
+                for indice in self.visibles:
+                    entrada = self.config_app.historial[indice]
+                    origenes = entrada.get("origenes") or [entrada.get("origen", "")]
+                    escritor.writerow([
+                        entrada.get("fecha", ""), entrada.get("hora", ""),
+                        self.texto_tipo(entrada), entrada.get("total", 0),
+                        " | ".join(o for o in origenes if o),
+                        entrada.get("destino", ""),
+                        " | ".join(entrada.get("originales") or []),
+                    ])
+        except OSError as error:
+            messagebox.showerror(TITULO, "No se ha podido exportar:\n%s" % error,
+                                 parent=self)
+            return
+        messagebox.showinfo(TITULO, "Exportadas %d entradas a:\n%s"
+                            % (len(self.visibles), ruta), parent=self)
 
     def vaciar(self):
         if not self.config_app.historial:
             return
         if not messagebox.askyesno(
             TITULO,
-            "Se va a borrar todo el historial. Esta accion no se puede deshacer.\n\n"
+            "Se va a borrar todo el historial (tambien lo que no se ve con el "
+            "filtro). Esta accion no se puede deshacer.\n\n"
+            "Las devoluciones dejaran de poder deshacerse desde aqui, aunque sus "
+            "copias de seguridad siguen en el almacen hasta que se limpien.\n\n"
             "Continuar?",
             parent=self,
         ):
@@ -2381,6 +3725,7 @@ class Aplicacion(tk.Tk):
         self.config_app = Configuracion()
         self.cola = queue.Queue()
         self.hilo = None
+        self._evento_cancelar = threading.Event()
 
         self._ancho_fijado = False
 
@@ -2439,6 +3784,12 @@ class Aplicacion(tk.Tk):
         self.after(SEGUNDOS_VIGILAR_SISTEMA * 1000, self._vigilar_tema_sistema)
 
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
+
+        # Copias de devoluciones caducadas: se limpian al arrancar, ademas de
+        # tras cada devolucion, por si el programa ha estado dias cerrado.
+        cfg = self.config_app
+        self.after(1500, lambda: limpiar_devoluciones(
+            cfg.almacen(), cfg.devoluciones_dias, cfg.devoluciones_max))
 
     # -- estilos ------------------------------------------------------------
 
@@ -2674,6 +4025,14 @@ class Aplicacion(tk.Tk):
                     foreground=P["muy_suave"], font=(FUENTE, 9))
         e.configure("TarjetaFiltro.TLabel", background=P["tarjeta"],
                     foreground=P["filtro"], font=(FUENTE, 9))
+        e.configure("Tarjeta.TCheckbutton", background=P["tarjeta"],
+                    foreground=P["suave"], font=(FUENTE, 9),
+                    indicatorbackground=P["campo"], indicatorforeground=P["texto"],
+                    focuscolor=P["tarjeta"])
+        e.map("Tarjeta.TCheckbutton",
+              background=[("active", P["tarjeta"])],
+              indicatorbackground=[("pressed", P["boton_pulsado"]),
+                                   ("active", P["campo"])])
 
     # -- construccion de la interfaz ---------------------------------------
 
@@ -2724,8 +4083,11 @@ class Aplicacion(tk.Tk):
         ttk.Button(cabecera, text="Actualizar carpeta...",
                    command=lambda: self._abrir_actualizar()).grid(
                        row=0, column=3, sticky="e", padx=(0, 6))
+        ttk.Button(cabecera, text="Devolver al origen...",
+                   command=lambda: self._abrir_devolver()).grid(
+                       row=0, column=4, sticky="e", padx=(0, 6))
         ttk.Button(cabecera, text="Historial",
-                   command=self._abrir_historial).grid(row=0, column=4, sticky="e")
+                   command=self._abrir_historial).grid(row=0, column=5, sticky="e")
 
         ttk.Separator(padre).grid(row=1, column=0, sticky="ew", pady=(10, 12))
 
@@ -3013,10 +4375,11 @@ class Aplicacion(tk.Tk):
 
     # -- lineas de origen ---------------------------------------------------
 
-    def _anadir_linea(self, ruta="", extensiones=None, filtros=None):
+    def _anadir_linea(self, ruta="", extensiones=None, filtros=None, subcarpetas=True):
         """Anade una tarjeta de origen. Devuelve el dict de la linea."""
         var_ruta = tk.StringVar(value=ruta)
         var_ext = tk.StringVar(value=formatear_extensiones(extensiones or []))
+        var_sub = tk.BooleanVar(value=bool(subcarpetas))
 
         tarjeta = ttk.Frame(self.panel_origen.interior, style="Tarjeta.TFrame",
                             padding=(10, 7, 8, 6))
@@ -3039,6 +4402,7 @@ class Aplicacion(tk.Tk):
                                                                 padx=(6, 0))
 
         linea = {"marco": tarjeta, "ruta": var_ruta, "extensiones": var_ext,
+                 "subcarpetas": var_sub,
                  "filtros": normalizar_filtros(filtros), "numero": numero,
                  "entrada_ruta": entrada_ruta}
 
@@ -3053,7 +4417,13 @@ class Aplicacion(tk.Tk):
                        row=0, column=5, padx=(4, 0))
 
         linea["resumen"] = ttk.Label(tarjeta, text="", style="TarjetaVacia.TLabel")
-        linea["resumen"].grid(row=1, column=1, columnspan=5, sticky="w", pady=(4, 0))
+        linea["resumen"].grid(row=1, column=1, sticky="w", pady=(4, 0))
+        # Marcada = como siempre: baja por todas las subcarpetas. Desmarcada,
+        # solo los ficheros que cuelgan directamente de la carpeta.
+        ttk.Checkbutton(tarjeta, text="Incluir subcarpetas", variable=var_sub,
+                        style="Tarjeta.TCheckbutton",
+                        command=self._refrescar_estrella).grid(
+                            row=1, column=2, columnspan=4, sticky="e", pady=(4, 0))
         self._pintar_resumen_linea(linea)
 
         var_ruta.trace_add("write", lambda *_: self._refrescar_estrella())
@@ -3160,11 +4530,13 @@ class Aplicacion(tk.Tk):
                  if l["ruta"].get().strip()
                  and normalizar_ruta(l["ruta"].get().strip()) == normalizar_ruta(ruta)),
                 None)
+            subcarpetas = bool(entrada.get("subcarpetas", True))
             if gemela is None:
-                self._anadir_linea(ruta, exts, filtros)
+                self._anadir_linea(ruta, exts, filtros, subcarpetas)
             else:
                 previas.remove(gemela)   # ya emparejada: no vale para otra
                 gemela["extensiones"].set(formatear_extensiones(exts))
+                gemela["subcarpetas"].set(subcarpetas)
                 gemela["filtros"] = filtros
                 self._pintar_resumen_linea(gemela)
 
@@ -3190,7 +4562,8 @@ class Aplicacion(tk.Tk):
             validas, _ = parsear_extensiones(linea["extensiones"].get())
             rutas.append({"ruta": os.path.normpath(ruta),
                           "extensiones": validas,
-                          "filtros": normalizar_filtros(linea["filtros"])})
+                          "filtros": normalizar_filtros(linea["filtros"]),
+                          "subcarpetas": bool(linea["subcarpetas"].get())})
         return rutas
 
     def _programar_global(self):
@@ -3345,6 +4718,8 @@ class Aplicacion(tk.Tk):
             piezas.append("%d carpetas" % len(rutas))
         if any(filtros_activos(r.get("filtros")) for r in rutas):
             piezas.append("con filtros")
+        if any(not r.get("subcarpetas", True) for r in rutas):
+            piezas.append("sin subcarpetas")
         return "   \u00b7   ".join(piezas)
 
     def _renombrar_favorito(self, grupo):
@@ -3578,6 +4953,40 @@ class Aplicacion(tk.Tk):
     def _abrir_historial(self):
         VentanaHistorial(self, self.config_app)
 
+    def ultima_extraccion(self):
+        """Carpeta destino de la extraccion mas reciente que siga en el disco."""
+        for entrada in self.config_app.historial:
+            if tipo_historial(entrada) != "extraccion":
+                continue
+            destino = entrada.get("destino", "")
+            if destino and os.path.isdir(destino):
+                return destino
+        return ""
+
+    def _abrir_devolver(self, carpetas=None):
+        """Una sola ventana de devolver. Sin carpetas, se abre con la de la
+        ultima extraccion ya puesta (sin analizar: que se vea primero)."""
+        ventana = getattr(self, "ventana_devolver", None)
+        try:
+            abierta = ventana is not None and ventana.winfo_exists()
+        except tk.TclError:
+            abierta = False
+        if abierta:
+            for carpeta in carpetas or []:
+                ventana._anadir_carpeta(carpeta)
+            ventana._pintar_carpetas()
+            if carpetas:
+                ventana._analizar()
+            ventana.deiconify()
+            ventana.lift()
+            ventana.focus_force()
+            return
+        analizar = bool(carpetas)
+        if not carpetas:
+            ultima = self.ultima_extraccion()
+            carpetas = [ultima] if ultima else []
+        self.ventana_devolver = VentanaDevolver(self, carpetas, analizar=analizar)
+
     def _abrir_actualizar(self, carpeta=None):
         """Una sola ventana de actualizar: si ya esta abierta, se trae delante.
         Desde un reciente llega con su carpeta y analiza directamente."""
@@ -3634,12 +5043,14 @@ class Aplicacion(tk.Tk):
             # Sin extensiones = todos los tipos. No es un error.
             recogidas.append({"ruta": os.path.normpath(ruta),
                               "extensiones": validas,
-                              "filtros": normalizar_filtros(linea["filtros"])})
+                              "filtros": normalizar_filtros(linea["filtros"]),
+                              "subcarpetas": bool(linea["subcarpetas"].get())})
 
         if not recogidas:
             return None, "Indica al menos una carpeta de origen."
 
-        # Misma carpeta en dos lineas CON LOS MISMOS FILTROS: se fusionan
+        # Misma carpeta en dos lineas CON LOS MISMOS FILTROS (y la misma
+        # casilla de subcarpetas): se fusionan
         # sumando extensiones; si una de las dos es de todos los tipos, gana
         # esa. Si los filtros difieren se dejan como dos pasadas distintas (por
         # ejemplo, 10 al azar de una y todo lo pequeno de otra) y los ficheros
@@ -3647,7 +5058,8 @@ class Aplicacion(tk.Tk):
         fusionadas = []
         indice = {}
         for entrada in recogidas:
-            clave = (normalizar_ruta(entrada["ruta"]), clave_filtros(entrada["filtros"]))
+            clave = (normalizar_ruta(entrada["ruta"]), clave_filtros(entrada["filtros"]),
+                     entrada["subcarpetas"])
             if clave in indice:
                 destino = indice[clave]
                 if not destino["extensiones"] or not entrada["extensiones"]:
@@ -3725,24 +5137,19 @@ class Aplicacion(tk.Tk):
             messagebox.showwarning(TITULO, aviso)
             return
 
-        if os.path.isdir(destino):
-            if not messagebox.askyesno(
-                TITULO,
-                "La carpeta de destino ya existe y se va a borrar por completo "
-                "antes de copiar:\n\n%s\n\nContinuar?" % destino,
-            ):
-                self.var_estado.set("Cancelado.")
-                return
+        if os.path.isdir(destino) and not self._confirmar_borrar_destino(destino):
+            self.var_estado.set("Cancelado.")
+            return
 
         self.config_app.extension = normalizar_extension(self.var_extension.get())
         self.config_app.destino = base_destino
         self.config_app.filtro_modo = modo
-        self.config_app.anadir_reciente(rutas)
         self.config_app.guardar()
-        self._refrescar_recientes()
-        self._refrescar_estrella()
 
-        self.boton_extraer.config(state="disabled")
+        # El boton de extraer pasa a ser el de cancelar mientras dura la copia.
+        self._evento_cancelar.clear()
+        self.boton_extraer.config(text="Cancelar extraccion",
+                                  command=self._cancelar_extraccion)
         self.barra.config(maximum=len(ficheros), value=0)
         self.var_contador.set("0/%d" % len(ficheros))
 
@@ -3753,6 +5160,50 @@ class Aplicacion(tk.Tk):
         )
         self.hilo.start()
         self.after(60, self._procesar_cola)
+
+    def _confirmar_borrar_destino(self, destino):
+        """La carpeta destino se borra entera antes de copiar. Si tiene
+        cambios sin devolver al origen, se ofrece devolverlos primero."""
+        self.var_estado.set("Revisando la carpeta de destino...")
+        self.update_idletasks()
+        cambiados, nuevos = cambios_sin_devolver(destino)
+        self.var_estado.set("Listo.")
+        if not cambiados and not nuevos:
+            return messagebox.askyesno(
+                TITULO,
+                "La carpeta de destino ya existe y se va a borrar por completo "
+                "antes de copiar:\n\n%s\n\nContinuar?" % destino)
+
+        piezas = []
+        if cambiados:
+            piezas.append("%d fichero(s) modificados que todavia no se han devuelto "
+                          "al origen" % cambiados)
+        if nuevos:
+            piezas.append("%d fichero(s) que no vienen de la extraccion "
+                          "(nuevos o renombrados)" % nuevos)
+        texto = ("La carpeta de destino se va a borrar por completo antes de copiar:"
+                 "\n%s\n\nY tiene %s.\n\nSi extraes ahora, se pierden."
+                 % (destino, " y ".join(piezas)))
+        opciones = [("extraer", "Extraer igualmente"), ("cancelar", "Cancelar")]
+        if cambiados:
+            opciones.insert(0, ("devolver", "Devolver primero..."))
+        eleccion = preguntar_opciones(self, "Cambios sin devolver", texto, opciones,
+                                      por_defecto=opciones[0][0])
+        if eleccion == "devolver":
+            self._abrir_devolver([destino])
+            return False
+        return eleccion == "extraer"
+
+    def _cancelar_extraccion(self):
+        if self.hilo and self.hilo.is_alive():
+            self._evento_cancelar.set()
+            self.boton_extraer.state(["disabled"])
+            self.var_estado.set("Cancelando...")
+
+    def _restaurar_boton_extraer(self):
+        self.boton_extraer.config(text="Extraer ficheros",
+                                  command=self._iniciar_extraccion)
+        self.boton_extraer.state(["!disabled"])
 
     @staticmethod
     def _buscar(rutas, inclusion, modo, exclusion):
@@ -3773,17 +5224,17 @@ class Aplicacion(tk.Tk):
             filtros = normalizar_filtros(entrada.get("filtros"))
             candidatos = []
 
-            for carpeta, _, ficheros in os.walk(entrada["ruta"]):
-                for nombre in ficheros:
-                    if (extensiones
-                            and os.path.splitext(nombre)[1].lower() not in extensiones):
-                        continue
-                    if not coincide_filtro(nombre, inclusion, modo, exclusion):
-                        continue
-                    completa = os.path.join(carpeta, nombre)
-                    if not pasa_filtros_carpeta(completa, nombre, filtros):
-                        continue
-                    candidatos.append(completa)
+            for carpeta, nombre in recorrer_ficheros(entrada["ruta"],
+                                                     entrada.get("subcarpetas", True)):
+                if (extensiones
+                        and os.path.splitext(nombre)[1].lower() not in extensiones):
+                    continue
+                if not coincide_filtro(nombre, inclusion, modo, exclusion):
+                    continue
+                completa = os.path.join(carpeta, nombre)
+                if not pasa_filtros_carpeta(completa, nombre, filtros):
+                    continue
+                candidatos.append(completa)
 
             elegidos = aplicar_muestra(candidatos, filtros)
             if filtros["azar_modo"] and candidatos:
@@ -3813,8 +5264,16 @@ class Aplicacion(tk.Tk):
         copiados = 0
         fallidos = []
         contenido = []          # para el marcador de la copia guardada
+        origenes, huellas = {}, {}   # registro para Devolver al origen
 
         for indice, ruta in enumerate(ficheros, start=1):
+            if self._evento_cancelar.is_set():
+                # Cancelada: lo copiado a medias no sirve. Se borra la carpeta,
+                # que acaba de crear este mismo metodo.
+                shutil.rmtree(destino, ignore_errors=True)
+                self.cola.put(("cancelado", copiados, len(ficheros), destino))
+                return
+
             nombre = os.path.basename(ruta)
             base, ext = os.path.splitext(nombre)
 
@@ -3828,7 +5287,8 @@ class Aplicacion(tk.Tk):
             usados.add(candidato.lower())
 
             try:
-                shutil.copy2(ruta, os.path.join(destino, candidato))
+                huellas[candidato] = copiar_con_huella(ruta, os.path.join(destino, candidato))
+                origenes[candidato] = ruta
                 copiados += 1
                 try:
                     octetos = os.path.getsize(ruta)
@@ -3840,13 +5300,26 @@ class Aplicacion(tk.Tk):
 
             self.cola.put(("avance", indice, len(ficheros), nombre))
 
+        if self._evento_cancelar.is_set():
+            shutil.rmtree(destino, ignore_errors=True)
+            self.cola.put(("cancelado", copiados, len(ficheros), destino))
+            return
+
+        # El registro va ANTES de la copia guardada, para que esta lo lleve
+        # tambien y se pueda devolver al origen desde ella.
+        error_registro = None
+        try:
+            escribir_registro_origenes(destino, origenes, huellas)
+        except OSError as error:
+            error_registro = str(error)
+
         guardado, error_guardado = None, None
         if almacen and copiados:
             self.cola.put(("estado", "Guardando copia de la extraccion..."))
             guardado, error_guardado = self._guardar_copia(destino, almacen, rutas, contenido)
 
         self.cola.put(("fin", copiados, fallidos, destino, rutas, muestras,
-                       guardado, error_guardado))
+                       guardado, error_guardado, error_registro))
 
     @staticmethod
     def _guardar_copia(destino, almacen, rutas, contenido):
@@ -3900,9 +5373,23 @@ class Aplicacion(tk.Tk):
                     self.var_estado.set(mensaje[1])
 
                 elif tipo == "error":
-                    self.boton_extraer.config(state="normal")
+                    self._restaurar_boton_extraer()
                     self.var_estado.set("Error.")
                     messagebox.showerror(TITULO, mensaje[1])
+                    return
+
+                elif tipo == "cancelado":
+                    _, copiados, total, destino = mensaje
+                    self._restaurar_boton_extraer()
+                    self.barra.config(value=0)
+                    self.var_contador.set("")
+                    self.var_estado.set("Extraccion cancelada (%d de %d)." % (copiados, total))
+                    messagebox.showinfo(
+                        TITULO,
+                        "Extraccion cancelada tras copiar %d de %d ficheros.\n\n"
+                        "Se ha borrado la carpeta de destino para no dejar nada a "
+                        "medias:\n%s\n\nNo se ha anadido a Recientes ni al historial."
+                        % (copiados, total, destino))
                     return
 
                 elif tipo == "fin":
@@ -3914,15 +5401,18 @@ class Aplicacion(tk.Tk):
         self.after(60, self._procesar_cola)
 
     def _finalizar(self, copiados, fallidos, destino, rutas, muestras,
-                   guardado=None, error_guardado=None):
-        self.boton_extraer.config(state="normal")
+                   guardado=None, error_guardado=None, error_registro=None):
+        self._restaurar_boton_extraer()
         self.var_estado.set("Hecho. %d ficheros copiados." % copiados)
 
+        # Recientes se apunta al TERMINAR: una extraccion cancelada no cuenta.
+        self.config_app.anadir_reciente(rutas)
         self.config_app.anadir_historial(copiados, rutas, destino)
         if guardado:
             self.config_app.asignar_guardado(rutas, guardado)
         self.config_app.guardar()
         self._refrescar_recientes()
+        self._refrescar_estrella()
 
         tipos = resumen_extensiones(rutas)
         resumen = ("Se han copiado %d ficheros (%s) desde %d carpeta(s).\n\nDestino:\n%s"
@@ -3938,7 +5428,11 @@ class Aplicacion(tk.Tk):
                         "la copia:\n%s" % error_guardado)
         if fallidos:
             resumen += "\n\nNo se han podido copiar %d ficheros." % len(fallidos)
-        if fallidos or error_guardado:
+        if error_registro:
+            resumen += ("\n\nNo se ha podido guardar el registro de origenes, asi que "
+                        "Devolver al origen no sabra si un original ha cambiado:\n%s"
+                        % error_registro)
+        if fallidos or error_guardado or error_registro:
             messagebox.showwarning(TITULO, resumen)
         else:
             messagebox.showinfo(TITULO, resumen)
