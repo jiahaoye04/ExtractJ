@@ -100,10 +100,11 @@ hiciera después, una extracción fallida destruiría la copia anterior.
 
 ### Pendiente / posibles mejoras
 
-- No hay botón de cancelar durante la copia.
-- El historial no se puede filtrar ni exportar.
-- La barra de la ventana de historial está posicionada con `place` sobre un
-  `relheight` fijo; si se cambia la altura del pie, hay que ajustarlo.
+- ~~No hay botón de cancelar durante la copia.~~ Resuelto en la 2.2.0.
+- ~~El historial no se puede filtrar ni exportar.~~ Resuelto en la 2.2.0.
+- ~~La barra de la ventana de historial está posicionada con `place` sobre un
+  `relheight` fijo.~~ Desapareció al rehacer el historial con `pack`; la
+  ventana de la 2.2.0 no usa `place` en ningún sitio.
 
 ---
 
@@ -663,7 +664,8 @@ tema en caliente con la ventana abierta; regresión completa de la 2.0.
 
 - Solo ficheros directamente en la carpeta, no subcarpetas.
 - Sin vista de diferencias antes de actualizar.
-- Sigue sin cancelar durante la copia de una extracción.
+- ~~Sigue sin cancelar durante la copia de una extracción.~~ Resuelto en la
+  2.2.0.
 
 ---
 
@@ -708,3 +710,171 @@ más 6 carpetas sueltas). Antes / después:
 | Recargar el mismo favorito en modo añadir    | sin cambio | sin cambio |
 | Pasadas de `X` al extraer                    | 1          | 3     |
 | Estrella encendida tras cargar               | no         | sí    |
+
+---
+
+## 2.2.0 · 2026-12-03 — Devolver al origen, subcarpetas, cancelar e historial
+
+### Registro con huellas
+
+`_origenes_extractj.json` pasa al formato 2:
+
+    {"programa": "ExtractJ", "version": 2, "actualizado": "...",
+     "origenes": {nombre: ruta original},
+     "huellas":  {nombre: sha1}}
+
+La huella es el sha1 del contenido **la última vez que copia y original fueron
+iguales**: al extraer, al actualizar (filas *Igual* o *Actualizado*), al
+devolver (filas devueltas o *Igual*) y, al deshacer, la huella previa a la
+devolución. `leer_registro()` devuelve `(origenes, huellas)` o `None`; el
+formato 1 de la 2.1 se lee con huellas vacías. `escribir_registro_origenes()`
+sin `huellas` conserva las existentes, así *Actualizar carpeta* no las borra
+aunque no las pase.
+
+Se eligió sha1 de `hashlib` (biblioteca estándar) frente a tamaño + fecha:
+tras un merge o un checkout las fechas no significan nada, y el tamaño no
+detecta un cambio de una letra. No es por seguridad, solo identidad de
+contenido.
+
+En la extracción la huella sale gratis: `copiar_con_huella()` lee el fichero
+una vez, escribe y va calculando el sha1 en el mismo bucle; después
+`shutil.copystat()` (como hacía `copy2`). El registro se escribe **antes** de
+la copia guardada, para que `copytree` se lo lleve y también se pueda devolver
+desde una copia guardada.
+
+### Estado de cada fichero
+
+`estado_devolucion(local, origen, base)`, con las tres huellas:
+
+| Condición                         | Estado           |
+|-----------------------------------|------------------|
+| alguna ilegible                   | `error`          |
+| `local == origen`                 | `igual`          |
+| sin `base`                        | `sin_referencia` |
+| `origen == base`                  | `cambiado`       |
+| `local == base`                   | `origen_nuevo`   |
+| resto (los tres distintos)        | `conflicto`      |
+
+`igual` va antes que todo: si los dos lados han llegado al mismo contenido, no
+hay nada que hacer (y al devolver se actualiza la base a ese contenido).
+Solo `cambiado` sale marcado. `conflicto` y `sin_referencia` son
+`MARCABLES_DEVOLVER` pero se marcan a mano; *Marcar cambiados* no los toca a
+propósito. Al aplicar con alguno marcado hay una confirmación con la lista.
+
+Con registro, **manda el registro**: un fichero que no está es nuevo o
+renombrado (`no_registrado`) y no se busca. Es lo que pidió el diseño: cambiar
+el nombre no se devuelve. Sin registro (carpetas de antes de la 2.2) se
+reutiliza `analizar_carpeta()` de *Actualizar carpeta* y todas las filas quedan
+con `base = None`, así que nada distinto sale marcado.
+
+### Aplicar
+
+1. **Revalidación**: se recalculan las dos huellas de cada fila marcada y se
+   comparan con las del análisis. Si algo se ha movido (alguien ha guardado en
+   el IDE entre medias), esa fila se salta y se informa.
+2. **Copia de seguridad** en `<almacén>\_devoluciones\<fecha>_Devolucion`.
+   El marcador `_contenido_extractj.json` (con `tipo: devolucion` y
+   `marca_tiempo`) se escribe ya aquí, con todo `aplicado: false`: si el
+   proceso se corta, la carpeta queda firmada y la limpieza la puede borrar.
+   **Si la copia falla, no se escribe nada**: deshacer es parte de la función.
+3. `shutil.copy2(local, origen)` fila a fila; el marcador se reescribe con
+   `aplicado` real.
+4. Registro de cada carpeta y entrada de historial (`tipo: devolucion`,
+   `originales`, `copia_seguridad`). Si no se devolvió nada, la copia de
+   seguridad se borra.
+
+### Deshacer
+
+`deshacer_devolucion()` lee el marcador de la copia de seguridad. Por cada
+fichero aplicado compara la huella actual del original con `huella_nueva`
+(la que escribió la devolución). Iguales o el original borrado: seguros. Si
+no, alguien lo ha vuelto a tocar y se pregunta (todos / solo seguros /
+cancelar) con un `DialogoOpciones`, porque `messagebox` no deja poner textos
+propios a los botones.
+
+Antes de restaurar, lo que hay en cada original se copia a
+`_antes_de_deshacer` dentro de la misma copia de seguridad: deshacer tampoco
+pierde nada. Después, en el registro de la carpeta de copias, la base de cada
+fichero restaurado vuelve a `huella_previa`; con eso la copia sale otra vez
+como `cambiado` y se puede volver a devolver.
+
+La entrada original queda con `deshecha` y se añade otra `tipo: deshacer`.
+No se puede deshacer dos veces.
+
+### Retención
+
+`devoluciones_sobrantes(almacén, días, máximo)` ordena las copias firmadas
+por `marca_tiempo` (más nuevas primero) y devuelve las que están en posición
+`>= máximo` **o** son más viejas que `días`: lo primero que se cumpla. La
+limpieza corre al arrancar (con `after`, para no retrasar la ventana) y tras
+cada devolución. Bajar un límite que borraría copias pide confirmación. Como
+siempre, solo `borrar_carpeta_guardada()` borra, y solo con marcador.
+
+Las devoluciones tienen su propia retención y **no** cuentan para
+*Guardar ficheros de*: son una red de seguridad, no un histórico de
+extracciones, y no deben desaparecer porque se hagan tres extracciones
+seguidas.
+
+### Protección antes de vaciar el destino
+
+`cambios_sin_devolver(carpeta)` cuenta, con el registro, las copias cuya
+huella ya no es la base **y** que tampoco son iguales al original (si lo son,
+no se pierde nada), y los ficheros que no están en el registro. Si hay algo,
+`_confirmar_borrar_destino()` cambia el `askyesno` de siempre por
+*Devolver primero… / Extraer igualmente / Cancelar*. Sin registro con huellas
+no se puede saber y se mantiene el aviso de siempre.
+
+### Subcarpetas por línea
+
+Cada entrada de grupo lleva `subcarpetas` (de fábrica `True`). Entra en
+`copiar_entrada()`, en `clave_completa()` (la estrella) y en la clave de
+fusión de líneas repetidas de `_recoger_lineas()`; **no** en `clave_rutas()`,
+que sigue siendo el conjunto de carpetas: guardar la misma carpeta con la
+casilla cambiada sobrescribe el favorito, como pasa con extensiones y filtros.
+`recorrer_ficheros(raíz, subcarpetas)` sustituye al `os.walk` de `_buscar()`;
+sin subcarpetas usa `os.listdir` + `isfile`. Config formato 4; los anteriores
+se leen con `True`.
+
+### Cancelar
+
+`threading.Event` que el hilo de copia mira antes de cada fichero y antes de
+guardar la copia. Al cancelar, el hilo hace `rmtree` del destino (lo acaba de
+crear él mismo) y manda `("cancelado", copiados, total, destino)`. Para que
+una extracción cancelada no deje rastro, `anadir_reciente()` se ha movido de
+`_iniciar_extraccion()` a `_finalizar()`. El botón de extraer cambia de texto
+y de `command` mientras dura la copia; `_restaurar_boton_extraer()` lo deja
+como estaba en fin, error y cancelación.
+
+### Historial
+
+Filtro por texto (tipo, origen, destino y originales), tipo
+(`tipo_historial()` deduce el de las entradas viejas por `extension`) y fechas
+(`leer_fecha()` acepta `dd/mm/aaaa`, `dd-mm-aaaa` y `dd/mm/aa`). Una fecha
+mal escrita no filtra y se avisa: vaciar la tabla por una errata confunde más.
+El `iid` de cada fila es el índice en `config.historial`, así la selección se
+mantiene aunque el filtro oculte filas.
+
+CSV con `csv.writer`, `delimiter=";"` y `utf-8-sig`: el Excel en castellano usa
+`;` como separador de lista y necesita el BOM para leer bien los acentos.
+
+### Probado (Xvfb, Python 3.12)
+
+Extracción con nombres repetidos (registro de `A_1.java` a su paquete);
+migración de config 3; subcarpetas sí/no en la búsqueda y en la estrella;
+protección al reextraer (cancelar no borra); los siete estados con una copia
+tocada, un original tocado, los dos, uno igual tocado y uno nuevo; solo
+*Cambiado* marcado; *Marcar cambiados* no marca conflictos; devolver con un
+conflicto marcado a mano; copia de seguridad firmada con el original previo;
+reanálisis en *Igual*; deshacer con un original retocado eligiendo
+*solo los seguros*; `_antes_de_deshacer`; tras deshacer vuelve a *Cambiado*;
+filtros de tipo, fecha, fecha inválida y texto; CSV; retención por días, por
+número y sin tocar carpetas sin firma; cancelar a mitad de 406 ficheros
+(destino borrado, sin historial); huellas desde *Actualizar carpeta*; carpeta
+sin registro en *Sin referencia*. Capturas en claro y oscuro.
+
+### Pendiente
+
+- Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
+- Sin vista de diferencias.
+- La búsqueda previa a la copia sigue en el hilo de la interfaz y no se puede
+  cancelar; con orígenes enormes la ventana se queda quieta unos segundos.

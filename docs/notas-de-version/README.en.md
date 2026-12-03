@@ -1,0 +1,15 @@
+[Español](README.md) · **English**
+
+# Release notes
+
+The full notes for every ExtractJ release: what's new, how to use it, what was
+fixed and what to know before updating.
+
+| Version | Name | Date | |
+|---------|------|------|---|
+| [2.2.0](2.2.0.en.md) | “Back Home” | December 3, 2026 | [Español](2.2.0.md) |
+| [2.1.1](2.1.1.en.md) | Fix | November 23, 2026 | [Español](2.1.1.md) |
+| [2.1.0](2.1.0.en.md) | “Always Up to Date” | November 18, 2026 | [Español](2.1.0.md) |
+
+Versions before 2.1 have no notes of their own. Their changes are in the
+[changelog](../../CHANGELOG.md) (Spanish).

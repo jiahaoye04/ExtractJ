@@ -1,32 +1,39 @@
+**Español** · [English](README.en.md)
+
 # ExtractJ
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-2.1.1-2f7fd1)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-2.2.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.8%2B-3776ab)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%20%7C%2011-555555)
 ![Dependencias](https://img.shields.io/badge/dependencias-ninguna-2e8b57)
 
 **Reúne en una sola carpeta los ficheros que necesitas de cualquier proyecto,
-y mantenlos al día.**
+mantenlos al día y devuelve tus cambios a su sitio.**
 
-ExtractJ (en la ventana, *Extraer Ficheros*) recorre una o varias carpetas con
-todas sus subcarpetas y copia en un único sitio los ficheros que te
+ExtractJ (en la ventana, *Extraer Ficheros*) recorre una o varias carpetas, con
+sus subcarpetas o sin ellas, y copia en un único sitio los ficheros que te
 interesan. Puedes elegir los tipos de cada carpeta, filtrar por nombre y por
-tamaño, o sacar solo una muestra al azar. Y si guardas copias de ficheros para
-consultarlos, ExtractJ las pone al día cuando cambian los originales.
+tamaño, o sacar solo una muestra al azar. Si guardas copias de ficheros para
+consultarlos, ExtractJ las pone al día cuando cambian los originales. Y si los
+cambias en la copia, los devuelve a su sitio original sin pisar el trabajo de
+nadie.
 
 - Junta de golpe todos los `.java` de un proyecto.
 - Saca los `.jsp` y `.css` que contengan `cocina` de tres carpetas distintas.
 - Coge veinte ficheros al azar de un directorio enorme para echarles un
   vistazo.
 - Pon al día tu carpeta de clases de referencia después de un merge.
+- Retoca los ficheros en `CopiaJAVA` y devuélvelos a su paquete con un botón.
 
-> ### 🆕 Novedades de la 2.1 · «Siempre al día»
+> ### 🆕 Novedades de la 2.2 · «De vuelta a casa»
 >
-> **Actualizar carpeta**: ExtractJ encuentra el original de cada fichero de
-> tu carpeta (los `.java` por su `package`) y sustituye los que han cambiado,
-> con vista previa y copia de las versiones anteriores.
+> **Devolver al origen**: los ficheros que cambias en la carpeta de copias
+> vuelven a su sitio original. ExtractJ sabe qué ha cambiado y en qué lado,
+> no pisa un original que también se haya tocado y todo se puede deshacer.
+> Además: casilla **Incluir subcarpetas** por carpeta, **cancelar** una
+> extracción e **historial con filtros** y exportación a CSV.
 >
-> [Leer las notas de la versión →](docs/notas-de-version/2.1.0.md)
+> [Leer las notas de la versión →](docs/notas-de-version/2.2.0.md)
 
 ---
 
@@ -41,6 +48,7 @@ consultarlos, ExtractJ las pone al día cuando cambian los originales.
 - [Favoritos](#favoritos)
 - [Recientes y copias guardadas](#recientes-y-copias-guardadas)
 - [Actualizar carpeta](#actualizar-carpeta)
+- [Devolver al origen](#devolver-al-origen)
 - [Historial](#historial)
 - [Tema claro y oscuro](#tema-claro-y-oscuro)
 - [Preguntas frecuentes](#preguntas-frecuentes)
@@ -95,12 +103,15 @@ Tu primera extracción, en cuatro pasos:
 Al terminar se abre la carpeta con todo lo copiado (opción *Abrir la carpeta al
 terminar*, activada de fábrica).
 
+Mientras copia, el botón pasa a ser **Cancelar extracción**. Si lo pulsas, la
+copia se detiene y la carpeta de destino se borra, para no dejar nada a medias.
+
 ---
 
 ## La ventana
 
-- **Cabecera:** versión instalada, tema, **Actualizar carpeta…** e
-  **Historial**. Debajo, la extensión global y el filtro global de nombre.
+- **Cabecera:** versión instalada, tema, **Actualizar carpeta…**,
+  **Devolver al origen…** e **Historial**. Debajo, la extensión global y el filtro global de nombre.
 - **Columna izquierda:** las carpetas de origen y, debajo, *Recientes*.
 - **Columna derecha:** los favoritos.
 - **Abajo:** el destino, el progreso y el botón **Extraer ficheros**, que
@@ -113,6 +124,9 @@ desplazamiento, y la rueda del ratón mueve la que tengas debajo.
 ### Carpetas de origen
 
 - Cada línea es una carpeta con sus extensiones.
+- **Incluir subcarpetas**, marcada de fábrica, baja por todas las subcarpetas.
+  Desmárcala para extraer solo los ficheros que están directamente en esa
+  carpeta.
 - **+ Añadir carpeta** añade una línea; la `×` quita una y **Limpiar** las
   vacía todas.
 - Las rutas largas se ven por el final, que es donde está el nombre de la
@@ -183,12 +197,13 @@ azar y además todos los de menos de 3 KB.
 ## Favoritos
 
 Un favorito es un **grupo entero**: un nombre y todas sus carpetas, con sus
-extensiones y filtros. Al pulsarlo se cargan de golpe.
+extensiones, filtros y la casilla de subcarpetas. Al pulsarlo se cargan de golpe.
 
 - **☆ Guardar favorito** guarda las líneas actuales. Se convierte en
   **★ En favoritos** cuando lo que ves coincide exactamente con uno guardado;
   pulsándolo entonces, lo quitas.
-- La estrella solo brilla si coinciden **carpetas, extensiones y filtros**.
+- La estrella solo brilla si coinciden **carpetas, extensiones, filtros y
+  subcarpetas**.
 - **Guardar las mismas carpetas otra vez sobrescribe** ese favorito, y se te
   ofrece el nombre anterior. Con una carpeta de más o de menos, es un
   favorito nuevo.
@@ -277,11 +292,69 @@ sus subcarpetas.
 
 ---
 
+## Devolver al origen
+
+*Nuevo en la 2.2.* Para cuando retocas los ficheros en la carpeta de copias y
+quieres llevar los cambios a su sitio.
+
+1. Pulsa **Devolver al origen…** en la cabecera. Se abre con la carpeta de tu
+   última extracción ya puesta; puedes añadir más (*+ Añadir carpeta*,
+   *Última extracción*, *Carpeta Constante*).
+2. Pulsa **Analizar** y revisa la vista previa.
+3. Pulsa **Devolver marcados**.
+
+### Cómo sabe qué ha cambiado
+
+Cada extracción deja en la carpeta de copias un registro
+(`_origenes_extractj.json`) con el original de cada fichero y su **huella**:
+cómo era el contenido al copiarlo. Comparando la copia, el original y esa
+huella, ExtractJ sabe quién ha cambiado.
+
+| Estado                 | Qué ha pasado                               | Qué se hace                              |
+|------------------------|---------------------------------------------|------------------------------------------|
+| **Cambiado**           | Solo has tocado la copia                    | Viene marcado                            |
+| **Conflicto**          | Han cambiado la copia y el original         | Desmarcado; solo se devuelve si lo marcas tú |
+| **Sin referencia**     | La carpeta no tiene registro                | Desmarcado; lo decides tú                |
+| **Cambió el original** | Solo ha cambiado el original                | Nada                                     |
+| **Igual**              | Copia y original coinciden                  | Nada                                     |
+| **No registrado**      | Fichero nuevo o renombrado en la copia      | Se ignora                                |
+| **No encontrado**      | El original ya no está donde estaba         | Doble clic para indicarlo a mano         |
+
+*Marcar cambiados* solo marca los *Cambiado*: los conflictos se marcan uno a
+uno. Justo antes de escribir se comprueba que nada haya cambiado desde el
+análisis.
+
+Las carpetas de antes de la 2.2 no tienen registro: los originales se buscan
+como en *Actualizar carpeta* y todo lo distinto sale *Sin referencia*.
+
+### Deshacer
+
+Antes de sobrescribir, los originales se guardan en
+`Extracciones guardadas\_devoluciones`. Para deshacer: **Historial** →
+selecciona la devolución → **Deshacer devolución**. Si un original se ha
+vuelto a tocar después, se te pregunta qué hacer.
+
+Las copias se conservan **los días y el número de devoluciones** que elijas en
+la ventana (de fábrica, 7 días y 10 devoluciones, lo que llegue antes).
+
+### Antes de volver a extraer
+
+La carpeta `Copia...` se vacía en cada extracción. Si tiene cambios sin
+devolver o ficheros que no vienen de la extracción, ExtractJ te avisa y te
+ofrece **Devolver primero…**.
+
+---
+
 ## Historial
 
-El botón **Historial** lista todas tus extracciones y actualizaciones:
-fecha, hora, tipo, número de ficheros, origen y destino. Se guardan las 200
-últimas.
+El botón **Historial** lista tus extracciones, actualizaciones y
+devoluciones: fecha, hora, tipo, número de ficheros, origen y destino. Se
+guardan las 200 últimas.
+
+- **Buscar**, **Tipo** y **Desde / Hasta** (fechas como `03/12/2026`) filtran
+  la lista.
+- **Exportar CSV…** guarda lo que se ve, listo para abrir en Excel.
+- **Deshacer devolución**, con una devolución seleccionada.
 
 ---
 
@@ -302,12 +375,14 @@ el tema de Windows.
 ## Preguntas frecuentes
 
 **¿ExtractJ modifica mis ficheros originales?**
-No. Extraer es copiar, nunca mover. *Actualizar carpeta* solo escribe en la
-carpeta que tú eliges, nunca en las rutas de búsqueda.
+Solo si se lo pides con *Devolver al origen*, y únicamente los ficheros que
+marcas, guardando antes una copia para poder deshacer. Extraer es copiar, nunca
+mover, y *Actualizar carpeta* solo escribe en la carpeta que tú eliges.
 
 **¿Qué pasa con la carpeta `CopiaJAVA` si ya existía?**
-Se vacía antes de cada extracción, y antes se te pide confirmación. No guardes
-nada tuyo dentro de una carpeta `Copia...`.
+Se vacía antes de cada extracción, y antes se te pide confirmación. Si tiene
+cambios sin devolver al origen, el aviso te lo dice y te deja devolverlos
+primero.
 
 **¿Y si dos ficheros se llaman igual?**
 La copia es plana, sin subcarpetas: el segundo se guarda como
@@ -342,7 +417,8 @@ Todo se queda en tu equipo. ExtractJ no se conecta a internet.
 | `config.json`                 | Junto al programa             | Preferencias, favoritos, recientes, historial y rutas de búsqueda                                  |
 | `Extracciones guardadas/`     | Junto al programa, o donde elijas | Copias de tus últimas operaciones                                                             |
 | `_contenido_extractj.json`    | Dentro de cada copia guardada | Lista de ficheros y su origen; autoriza el borrado automático                                      |
-| `_origenes_extractj.json`     | En cada carpeta actualizada   | El original de cada fichero                                                                        |
+| `_origenes_extractj.json`     | En cada carpeta extraída o actualizada | El original de cada fichero y su huella                                                    |
+| `_devoluciones/`              | Dentro de `Extracciones guardadas` | Los originales sobrescritos al devolver, para poder deshacer                                  |
 
 Si borras `config.json`, ExtractJ vuelve a su estado de fábrica; las copias
 guardadas siguen en su carpeta hasta que las borres tú. Ninguno de estos
@@ -354,7 +430,8 @@ ficheros se sube al repositorio: están en el `.gitignore`.
 
 | Versión | Fecha       | Lo principal                                                      |
 |---------|-------------|-------------------------------------------------------------------|
-| **2.1.1** | 2026-11-23 | Favoritos con la misma carpeta repetida · [notas](docs/notas-de-version/2.1.1.md) |
+| **2.2.0** | 2026-12-03 | Devolver al origen, subcarpetas, cancelar, historial con filtros · [notas](docs/notas-de-version/2.2.0.md) |
+| 2.1.1   | 2026-11-23  | Favoritos con la misma carpeta repetida · [notas](docs/notas-de-version/2.1.1.md) |
 | 2.1.0   | 2026-11-18  | Actualizar carpeta · [notas](docs/notas-de-version/2.1.0.md)       |
 | 2.0.1   | 2026-11-05  | Correcciones del repositorio y del README                         |
 | 2.0.0   | 2026-10-29  | Filtros por carpeta, copias guardadas, modo oscuro, dos columnas  |
