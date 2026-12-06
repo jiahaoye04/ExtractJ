@@ -2,6 +2,8 @@
 config.json
 _contenido_extractj.json
 _origenes_extractj.json
+_base_extractj.zip
+*.extractj_tmp
 
 # Copias de las ultimas extracciones (por defecto, junto al programa)
 Extracciones guardadas/

@@ -22,6 +22,7 @@ sobrescritos se guardan un tiempo para poder deshacer.
 Solo usa la biblioteca estandar de Python (tkinter incluido).
 """
 
+import contextlib
 import csv
 import filecmp
 import hashlib
@@ -38,6 +39,8 @@ import threading
 import time
 import tkinter as tk
 import unicodedata
+import zipfile
+import zlib
 from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -67,6 +70,12 @@ FIRMA_PROGRAMA = "ExtractJ"
 # Registro que ExtractJ deja en la carpeta actualizada con el original de cada
 # fichero: la segunda vez ya no hace falta buscar nada.
 REGISTRO_ORIGENES = "_origenes_extractj.json"
+# Contenido de cada fichero de texto la ultima vez que copia y original fueron
+# iguales. Con el se distingue lo que has cambiado tu de lo que ha cambiado el
+# original. Va junto al registro y la clave es el nombre del fichero.
+FICHERO_BASE = "_base_extractj.zip"
+MAX_BYTES_TEXTO = 2 * 1024 * 1024     # por encima, ni base ni comparacion directa
+SUFIJO_TEMPORAL = ".extractj_tmp"     # escritura atomica: temporal y renombrar
 PREFIJO_CONSTANTE = "Constante"
 NOMBRE_CONSTANTE_DEFECTO = PREFIJO_CONSTANTE + "JAVA"
 # Devolver al origen. Los originales que se sobrescriben se guardan en esta
@@ -80,8 +89,9 @@ TOPE_DIAS_DEVOLUCION = 365
 TOPE_DEVOLUCIONES = 100
 
 # Ficheros de la carpeta que nunca se intentan actualizar.
-FICHEROS_IGNORADOS = {REGISTRO_ORIGENES.lower(), MARCADOR_GUARDADO.lower(),
-                      "desktop.ini", "thumbs.db", ".ds_store"}
+FICHEROS_PROPIOS = {REGISTRO_ORIGENES.lower(), MARCADOR_GUARDADO.lower(),
+                    FICHERO_BASE.lower()}
+FICHEROS_IGNORADOS = FICHEROS_PROPIOS | {"desktop.ini", "thumbs.db", ".ds_store"}
 # Tipos de entrada del historial, para filtrar y exportar.
 TIPOS_HISTORIAL = [
     ("", "Todos"),
@@ -547,6 +557,23 @@ def leer_package(ruta):
     return re.sub(rb"\s", b"", encontrado.group(1)).decode("ascii", "replace")
 
 
+@contextlib.contextmanager
+def escritura_atomica(ruta):
+    """Abre un temporal junto a 'ruta' y, si todo va bien, lo renombra encima.
+    Si algo falla a medias, el fichero de antes sigue intacto."""
+    temporal = ruta + SUFIJO_TEMPORAL
+    try:
+        with open(temporal, "wb") as fichero:
+            yield fichero
+        os.replace(temporal, ruta)
+    except BaseException:
+        try:
+            os.remove(temporal)
+        except OSError:
+            pass
+        raise
+
+
 def leer_registro(carpeta):
     """El registro de la carpeta como (origenes, huellas), o None si no hay.
 
@@ -585,14 +612,15 @@ def escribir_registro_origenes(carpeta, origenes, huellas=None):
         previo = leer_registro(carpeta)
         huellas = previo[1] if previo else {}
     huellas = {k: v for k, v in huellas.items() if k in origenes and v}
-    with open(os.path.join(carpeta, REGISTRO_ORIGENES), "w", encoding="utf-8") as f:
-        json.dump({
-            "programa": FIRMA_PROGRAMA,
-            "version": 2,
-            "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
-            "origenes": dict(sorted(origenes.items(), key=lambda par: par[0].lower())),
-            "huellas": dict(sorted(huellas.items(), key=lambda par: par[0].lower())),
-        }, f, indent=2, ensure_ascii=False)
+    datos = json.dumps({
+        "programa": FIRMA_PROGRAMA,
+        "version": 2,
+        "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
+        "origenes": dict(sorted(origenes.items(), key=lambda par: par[0].lower())),
+        "huellas": dict(sorted(huellas.items(), key=lambda par: par[0].lower())),
+    }, indent=2, ensure_ascii=False)
+    with escritura_atomica(os.path.join(carpeta, REGISTRO_ORIGENES)) as f:
+        f.write(datos.encode("utf-8"))
 
 
 def huella_fichero(ruta):
@@ -628,6 +656,84 @@ def copiar_con_huella(origen, destino):
     return h.hexdigest()
 
 
+def decodificar_texto(datos):
+    """El texto de unos bytes, o None si es binario. Primero UTF-8 (con o sin
+    BOM) y, si no cuadra, cp1252, que es lo habitual en proyectos viejos."""
+    if b"\0" in datos[:8192]:
+        return None
+    for codificacion in ("utf-8-sig", "cp1252"):
+        try:
+            return datos.decode(codificacion)
+        except UnicodeDecodeError:
+            pass
+    return None
+
+
+def leer_texto_pequeno(ruta):
+    """Los bytes de un fichero si es texto y no pasa de MAX_BYTES_TEXTO."""
+    try:
+        with open(ruta, "rb") as fichero:
+            datos = fichero.read(MAX_BYTES_TEXTO + 1)
+    except OSError:
+        return None
+    if len(datos) > MAX_BYTES_TEXTO or decodificar_texto(datos) is None:
+        return None
+    return datos
+
+
+def leer_base(carpeta, nombre, huella):
+    """Los bytes del texto base de un fichero, o None si no hay.
+
+    Solo vale si coincide con la huella del registro: si la carpeta la ha
+    tocado despues una version anterior a la 3.0, el registro avanza y la base
+    no, y comparar con una base vieja enganaria."""
+    try:
+        with zipfile.ZipFile(os.path.join(carpeta, FICHERO_BASE)) as z:
+            datos = z.read(nombre)
+    except (OSError, KeyError, zipfile.BadZipFile, zlib.error, RuntimeError,
+            NotImplementedError, EOFError):
+        return None
+    return datos if hashlib.sha1(datos).hexdigest() == huella else None
+
+
+def actualizar_base(carpeta, rutas, conservar=True):
+    """Pone al dia el texto base de una carpeta de copias.
+
+    rutas = {nombre en la carpeta: fichero del que leer el contenido}. Lo que
+    no es texto, o es demasiado grande, se queda sin entrada (y si tenia una
+    vieja, se quita). Con 'conservar' se mantienen las de los demas ficheros.
+    Lanza OSError si no se puede escribir; la base anterior queda como estaba.
+    """
+    destino = os.path.join(carpeta, FICHERO_BASE)
+    if not rutas and conservar:
+        return
+    previa = None
+    if conservar and os.path.isfile(destino):
+        try:
+            previa = zipfile.ZipFile(destino)
+        except (OSError, zipfile.BadZipFile):
+            previa = None                # estropeada: se empieza de cero
+    try:
+        with escritura_atomica(destino) as fichero:
+            with zipfile.ZipFile(fichero, "w", zipfile.ZIP_DEFLATED) as nueva:
+                for nombre in (previa.namelist() if previa else ()):
+                    if nombre in rutas:
+                        continue
+                    try:
+                        nueva.writestr(nombre, previa.read(nombre))
+                    except (zipfile.BadZipFile, zlib.error, EOFError):
+                        pass
+                for nombre in sorted(rutas, key=str.lower):
+                    datos = leer_texto_pequeno(rutas[nombre])
+                    if datos is not None:
+                        nueva.writestr(nombre, datos)
+            if previa:
+                previa.close()           # en Windows no se renombra encima abierto
+    finally:
+        if previa:
+            previa.close()
+
+
 def recorrer_ficheros(raiz, subcarpetas=True):
     """(carpeta, nombre) de cada fichero de 'raiz'. Sin subcarpetas, solo los
     que cuelgan directamente de ella."""
@@ -650,7 +756,7 @@ def ficheros_de_carpeta(carpeta):
     ficheros propios de ExtractJ. Lanza OSError si no se puede leer."""
     nombres = []
     for nombre in os.listdir(carpeta):
-        if nombre.lower() in FICHEROS_IGNORADOS:
+        if nombre.lower() in FICHEROS_IGNORADOS or nombre.endswith(SUFIJO_TEMPORAL):
             continue
         if os.path.isfile(os.path.join(carpeta, nombre)):
             nombres.append(nombre)
@@ -3051,6 +3157,7 @@ class PantallaActualizar(PantallaRevision):
         #    referencia con la que Devolver al origen detecta conflictos.
         registro = leer_registro(carpeta) or ({}, {})
         origenes, huellas = registro
+        bases = {}
         for fila in self.filas:
             if fila["origen"]:
                 origenes[fila["nombre"]] = fila["origen"]
@@ -3058,9 +3165,11 @@ class PantallaActualizar(PantallaRevision):
                     huella = huella_fichero(fila["local"])
                     if huella:
                         huellas[fila["nombre"]] = huella
+                        bases[fila["nombre"]] = fila["local"]
         error_registro = None
         try:
             escribir_registro_origenes(carpeta, origenes, huellas)
+            actualizar_base(carpeta, bases)
         except OSError as error:
             error_registro = str(error)
 
@@ -3619,6 +3728,7 @@ class PantallaDevolver(PantallaRevision):
             if registro is None and not any(f.get("aplicado") for f in filas):
                 continue          # sin registro y sin cambios: no se crea nada
             origenes, huellas = registro or ({}, {})
+            bases = {}
             for fila in filas:
                 if not fila["origen"] or fila["estado"] == "no_registrado":
                     continue
@@ -3626,8 +3736,10 @@ class PantallaDevolver(PantallaRevision):
                 if fila.get("aplicado") or fila["estado"] == "igual":
                     if fila["h_local"]:
                         huellas[fila["nombre"]] = fila["h_local"]
+                        bases[fila["nombre"]] = fila["local"]
             try:
                 escribir_registro_origenes(carpeta, origenes, huellas)
+                actualizar_base(carpeta, bases)
             except OSError as error:
                 errores.append("%s (%s)" % (carpeta, error))
         return errores
@@ -3709,13 +3821,16 @@ def deshacer_devolucion(padre, config, entrada):
         if not registro:
             continue
         origenes, huellas = registro
+        bases = {}
         for fichero in lista:
             nombre = fichero.get("nombre_copia")
             if nombre in origenes and normalizar_ruta(origenes[nombre]) == \
                     normalizar_ruta(fichero["original"]) and fichero.get("huella_previa"):
                 huellas[nombre] = fichero["huella_previa"]
+                bases[nombre] = os.path.join(carpeta, fichero["nombre"])
         try:
             escribir_registro_origenes(carpeta_copia, origenes, huellas)
+            actualizar_base(carpeta_copia, bases)
         except OSError:
             pass
 
@@ -5671,6 +5786,10 @@ class Aplicacion(tk.Tk):
 
             for carpeta, nombre in recorrer_ficheros(entrada["ruta"],
                                                      entrada.get("subcarpetas", True)):
+                # Si el origen es a su vez una carpeta de copias, su registro y
+                # su base no son ficheros del usuario.
+                if nombre.lower() in FICHEROS_PROPIOS:
+                    continue
                 if (extensiones
                         and os.path.splitext(nombre)[1].lower() not in extensiones):
                     continue
@@ -5753,8 +5872,11 @@ class Aplicacion(tk.Tk):
         # El registro va ANTES de la copia guardada, para que esta lo lleve
         # tambien y se pueda devolver al origen desde ella.
         error_registro = None
+        self.cola.put(("estado", "Guardando el registro..."))
         try:
             escribir_registro_origenes(destino, origenes, huellas)
+            actualizar_base(destino, {n: os.path.join(destino, n) for n in origenes},
+                            conservar=False)
         except OSError as error:
             error_registro = str(error)
 
