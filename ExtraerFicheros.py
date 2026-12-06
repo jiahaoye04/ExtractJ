@@ -37,6 +37,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import unicodedata
 from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -143,6 +144,32 @@ VIAS = {
     "elegido": "Elegido a mano",
     "": "",
 }
+
+# Orden de los estados en las tablas: por importancia, no alfabetico. Arriba, lo
+# que pide una decision; abajo, lo que no tiene nada que hacer.
+ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "varios", "no_encontrado",
+                 "error", "devuelto", "actualizado", "origen_nuevo", "no_registrado",
+                 "igual"]
+
+# Pestanas de las tablas: (clave, etiqueta, estados). None = no depende del
+# estado: 'todos' son todos y 'marcados', los que tienen la casilla puesta.
+_PROBLEMAS = ("varios", "no_encontrado", "error")
+GRUPOS_DEVOLVER = [
+    ("todos", "Todos", None),
+    ("marcados", "Marcados", None),
+    ("pendientes", "Para devolver", ("cambiado", "conflicto", "sin_referencia")),
+    ("hechos", "Devueltos", ("devuelto",)),
+    ("sin_cambios", "Sin cambios", ("igual", "origen_nuevo", "no_registrado")),
+    ("problemas", "Problemas", _PROBLEMAS),
+]
+GRUPOS_ACTUALIZAR = [
+    ("todos", "Todos", None),
+    ("marcados", "Marcados", None),
+    ("pendientes", "Para actualizar", ("cambiado",)),
+    ("hechos", "Actualizados", ("actualizado",)),
+    ("sin_cambios", "Sin cambios", ("igual",)),
+    ("problemas", "Problemas", _PROBLEMAS),
+]
 
 # La ventana se ajusta al contenido hasta este porcentaje del alto de pantalla.
 FRACCION_ALTO_MAX = 0.80
@@ -759,6 +786,53 @@ def resolver_fila(fila, origen=None):
         fila["estado"] = "no_encontrado"
     fila["marcado"] = fila["estado"] == "cambiado"
     return fila
+
+
+# ---------------------------------------------------------------------------
+# Tablas de revision: orden y pestanas
+# ---------------------------------------------------------------------------
+
+def texto_orden(texto):
+    """Clave para ordenar texto sin distinguir mayusculas ni tildes."""
+    plano = unicodedata.normalize("NFD", str(texto or ""))
+    return "".join(c for c in plano if not unicodedata.combining(c)).casefold()
+
+
+def ordenar_filas(filas, columna, inverso=False):
+    """Copia ordenada de las filas. El desempate es siempre el nombre del
+    fichero, de la A a la Z, tambien con el orden invertido."""
+    def clave(fila):
+        if columna == "estado":
+            estado = fila["estado"]
+            return ORDEN_ESTADOS.index(estado) if estado in ORDEN_ESTADOS \
+                else len(ORDEN_ESTADOS)
+        if columna == "carpeta":
+            return texto_orden(nombre_carpeta(fila.get("carpeta", "")))
+        if columna == "via":
+            return texto_orden(VIAS.get(fila.get("via", ""), ""))
+        if columna == "origen":
+            # Sin original van juntas al final: su texto es un aviso, no una ruta.
+            return (0 if fila.get("origen") else 1, texto_orden(fila.get("origen")))
+        return texto_orden(fila["nombre"])
+
+    ordenadas = sorted(filas, key=lambda f: texto_orden(f["nombre"]))
+    ordenadas.sort(key=clave, reverse=bool(inverso))      # sort es estable
+    return ordenadas
+
+
+def fila_en_grupo(fila, clave, grupos):
+    if clave == "todos":
+        return True
+    if clave == "marcados":
+        return bool(fila.get("marcado"))
+    estados = next(e for c, _, e in grupos if c == clave)
+    return fila["estado"] in estados
+
+
+def contar_grupos(filas, grupos):
+    """{clave de pestana: cuantas filas tiene}."""
+    return {clave: sum(1 for f in filas if fila_en_grupo(f, clave, grupos))
+            for clave, _, _ in grupos}
 
 
 # ---------------------------------------------------------------------------
@@ -2201,6 +2275,208 @@ class Pantalla(ttk.Frame):
         super().destroy()
 
 
+class TablaRevision(ttk.Frame):
+    """Vista previa comun de Devolver y Actualizar: pestanas por grupos, orden
+    por columnas y casilla por fila.
+
+    Las filas son los dicts del analisis y siguen siendo de la pantalla: aqui
+    solo se ensenan. El iid de cada fila es su posicion en self.filas, asi que
+    ordenar o cambiar de pestana no altera la seleccion.
+    """
+
+    def __init__(self, padre, pantalla, columnas, estados, marcables, grupos,
+                 texto_origen, al_cambiar, al_seleccionar, al_doble_clic):
+        super().__init__(padre)
+        self.pantalla = pantalla
+        self.config_app = pantalla.config_app
+        self.clave = pantalla.CLAVE
+        self.columnas = columnas           # (clave, texto, ancho, anclaje, estira)
+        self.estados = estados
+        self.marcables = marcables
+        self.grupos = grupos
+        self.texto_origen = texto_origen
+        self.al_cambiar = al_cambiar
+        self.al_seleccionar = al_seleccionar
+        self.filas = []
+        self.grupo = "todos"
+
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+
+        barra_grupos = ttk.Frame(self)
+        barra_grupos.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        self.pestanas = {}
+        for clave, _, _ in grupos:
+            boton = ttk.Button(barra_grupos, command=lambda c=clave: self.elegir_grupo(c))
+            boton.pack(side="left", padx=(0, 4))
+            self.pestanas[clave] = boton
+
+        marco = ttk.Frame(self)
+        marco.grid(row=1, column=0, sticky="nsew")
+        marco.columnconfigure(0, weight=1)
+        marco.rowconfigure(0, weight=1)
+        self.marco_tabla = marco
+        self.arbol = ttk.Treeview(marco, columns=[c[0] for c in columnas],
+                                  show="headings", selectmode="browse", height=6)
+        for clave, _, ancho, anclaje, estira in columnas:
+            self.arbol.column(clave, width=ancho, anchor=anclaje, stretch=estira)
+            if clave in COLUMNAS_ORDENABLES[self.clave]:
+                self.arbol.heading(clave, anchor="w",
+                                   command=lambda c=clave: self.ordenar_por(c))
+        barra = ttk.Scrollbar(marco, orient="vertical", command=self.arbol.yview)
+        self.arbol.configure(yscrollcommand=barra.set)
+        self.arbol.grid(row=0, column=0, sticky="nsew")
+        barra.grid(row=0, column=1, sticky="ns")
+
+        self.arbol.bind("<Button-1>", self._clic, add="+")
+        self.arbol.bind("<space>", self._espacio)
+        self.arbol.bind("<Double-1>", lambda e: self._doble_clic(e, al_doble_clic))
+        self.arbol.bind("<<TreeviewSelect>>", lambda _e: self.al_seleccionar())
+
+        self._pintar_cabeceras()
+        self._pintar_pestanas()
+        self.repintar_tema()
+
+    def repintar_tema(self):
+        """Los colores de cada estado van en etiquetas del Treeview, que no
+        siguen a los estilos: se rehacen al cambiar de tema."""
+        for etiqueta, color in (("cambiado", "filtro"), ("igual", "suave"),
+                                ("aviso", "aviso"), ("error", "error")):
+            self.arbol.tag_configure(etiqueta, foreground=P[color])
+
+    # -- orden ------------------------------------------------------------------
+
+    def _orden(self):
+        return self.config_app.interfaz["orden"][self.clave]
+
+    def ordenar_por(self, columna):
+        orden = self._orden()
+        orden["inverso"] = not orden["inverso"] if orden["columna"] == columna else False
+        orden["columna"] = columna
+        self.config_app.guardar()
+        self._pintar_cabeceras()
+        self.pintar()
+
+    def _pintar_cabeceras(self):
+        orden = self._orden()
+        for clave, texto, _, _, _ in self.columnas:
+            if clave == orden["columna"]:
+                texto += "  \u25bc" if orden["inverso"] else "  \u25b2"
+            self.arbol.heading(clave, text=texto)
+
+    # -- pestanas -----------------------------------------------------------------
+
+    def elegir_grupo(self, clave):
+        self.grupo = clave
+        self.pintar()
+
+    def _pintar_pestanas(self):
+        cuenta = contar_grupos(self.filas, self.grupos)
+        for clave, texto, _ in self.grupos:
+            if clave == self.grupo:
+                estilo = "PestanaActiva.TButton"
+            else:
+                estilo = "Pestana.TButton" if cuenta[clave] else "PestanaVacia.TButton"
+            self.pestanas[clave].config(text="%s (%d)" % (texto, cuenta[clave]),
+                                        style=estilo)
+
+    # -- filas --------------------------------------------------------------------
+
+    def poner_filas(self, filas):
+        """Cambia el contenido entero (un analisis nuevo). El orden y la pestana
+        se mantienen; la seleccion no, que era de otras filas."""
+        self.arbol.selection_set(())
+        self.filas = filas
+        self.pintar()
+
+    def visibles(self):
+        return [f for f in self.filas if fila_en_grupo(f, self.grupo, self.grupos)]
+
+    def _marca(self, fila):
+        if fila["estado"] not in self.marcables:
+            return ""
+        return "\u2611" if fila["marcado"] else "\u2610"
+
+    def _valores(self, fila):
+        textos = {"marca": self._marca(fila), "fichero": fila["nombre"],
+                  "carpeta": nombre_carpeta(fila.get("carpeta", "")),
+                  "estado": self.estados[fila["estado"]][0],
+                  "via": VIAS.get(fila.get("via", ""), ""),
+                  "origen": self.texto_origen(fila)}
+        return [textos[c[0]] for c in self.columnas]
+
+    def pintar(self):
+        seleccion = self.arbol.selection()
+        arriba = self.arbol.yview()[0]
+        self.arbol.delete(*self.arbol.get_children())
+        posiciones = {id(f): str(i) for i, f in enumerate(self.filas)}
+        orden = self._orden()
+        for fila in ordenar_filas(self.visibles(), orden["columna"], orden["inverso"]):
+            self.arbol.insert("", "end", iid=posiciones[id(fila)],
+                              tags=(self.estados[fila["estado"]][1],),
+                              values=self._valores(fila))
+        if seleccion and self.arbol.exists(seleccion[0]):
+            self.arbol.selection_set(seleccion[0])
+            self.arbol.focus(seleccion[0])
+            self.arbol.yview_moveto(arriba)
+            self.arbol.see(seleccion[0])
+        self._pintar_pestanas()
+        self.al_cambiar()
+        self.al_seleccionar()
+
+    def seleccionada(self):
+        """La fila seleccionada, o None."""
+        seleccion = self.arbol.selection()
+        if not seleccion or int(seleccion[0]) >= len(self.filas):
+            return None
+        return self.filas[int(seleccion[0])]
+
+    # -- casillas -----------------------------------------------------------------
+
+    def _clic(self, evento):
+        if (self.arbol.identify_region(evento.x, evento.y) == "cell"
+                and self.arbol.identify_column(evento.x) == "#1"):
+            self.alternar(self.arbol.identify_row(evento.y))
+
+    def _doble_clic(self, evento, accion):
+        # Dos clics seguidos en una casilla son dos cambios de casilla, y en la
+        # cabecera, dos cambios de orden: ninguno pide elegir original.
+        if (self.arbol.identify_region(evento.x, evento.y) == "cell"
+                and self.arbol.identify_column(evento.x) != "#1"):
+            accion()
+
+    def _espacio(self, _evento=None):
+        seleccion = self.arbol.selection()
+        if seleccion:
+            self.alternar(seleccion[0])
+        return "break"
+
+    def alternar(self, iid):
+        if not iid:
+            return
+        fila = self.filas[int(iid)]
+        if fila["estado"] not in self.marcables:
+            return
+        fila["marcado"] = not fila["marcado"]
+        if self.grupo == "marcados":
+            self.pintar()                  # la fila sale de la pestana
+            return
+        self.arbol.set(iid, "marca", self._marca(fila))
+        self._pintar_pestanas()
+        self.al_cambiar()
+
+    def marcar_visibles(self, valor):
+        """Solo toca lo que se ve en la pestana. 'Marcar cambiados' solo marca
+        los cambiados: los conflictos y los que no tienen referencia se marcan
+        uno a uno, a proposito."""
+        for fila in self.visibles():
+            if valor and fila["estado"] == "cambiado":
+                fila["marcado"] = True
+            elif not valor:
+                fila["marcado"] = False
+        self.pintar()
+
+
 class PantallaRevision(Pantalla):
     """Lo comun de Devolver y Actualizar: analizar en un hilo y poder dejarlo a
     medias. Cada analisis lleva su propio Event y su propia cola, asi uno
@@ -2210,8 +2486,103 @@ class PantallaRevision(Pantalla):
         super().__init__(app)
         self.filas = []
         self._cancelar = None            # Event del analisis en curso, o None
+        self.tabla = None                # TablaRevision, la crea cada pantalla
         self.var_estado = tk.StringVar(value="")
         self.var_resumen = tk.StringVar(value="")
+
+    # Lo que cambia de una a otra.
+    COLUMNAS = ()
+    ESTADOS = {}
+    MARCABLES = ()
+    GRUPOS = ()
+    TEXTO_APLICAR = ""
+
+    def foco_inicial(self):
+        return self.tabla.arbol
+
+    def repintar_tema(self):
+        self.tabla.repintar_tema()
+
+    def _construir_previa(self, marco, fila):
+        """Vista previa y pie, iguales en las dos pantallas. Ocupa las filas
+        'fila' y 'fila' + 1 de la rejilla de 'marco'."""
+        previa = ttk.Frame(marco)
+        previa.grid(row=fila, column=0, sticky="nsew", pady=(14, 0))
+        previa.columnconfigure(0, weight=1)
+        previa.rowconfigure(2, weight=1)
+        self.marco_previa = previa
+
+        cabecera = ttk.Frame(previa)
+        cabecera.grid(row=0, column=0, sticky="ew", pady=(0, 6))
+        ttk.Label(cabecera, text="Vista previa",
+                  style="Seccion.TLabel").pack(side="left")
+        self.boton_analizar = ttk.Button(cabecera, text="Analizar",
+                                         style="Barra.TButton", command=self._analizar)
+        self.boton_analizar.pack(side="right")
+        ttk.Label(cabecera, textvariable=self.var_resumen,
+                  style="Suave.TLabel").pack(side="left", padx=(10, 0))
+
+        pie = ttk.Frame(marco)
+        pie.grid(row=fila + 1, column=0, sticky="ew", pady=(12, 0))
+        pie.columnconfigure(3, weight=1)
+        ttk.Button(pie, text="Marcar cambiados", style="Barra.TButton",
+                   command=lambda: self.tabla.marcar_visibles(True)).grid(row=0, column=0)
+        ttk.Button(pie, text="Ninguno", style="Barra.TButton",
+                   command=lambda: self.tabla.marcar_visibles(False)).grid(
+                       row=0, column=1, padx=(6, 0))
+        ttk.Button(pie, text="Elegir original...", style="Barra.TButton",
+                   command=self._elegir_origen).grid(row=0, column=2, padx=(6, 0))
+        self.barra_progreso = ttk.Progressbar(pie, mode="indeterminate", length=120)
+        ttk.Label(pie, textvariable=self.var_estado, style="Estado.TLabel").grid(
+            row=0, column=3, sticky="w", padx=(14, 6))
+        self.boton_aplicar = ttk.Button(pie, text=self.TEXTO_APLICAR,
+                                        style="Principal.TButton", command=self._aplicar)
+        self.boton_aplicar.grid(row=0, column=5)
+        self.boton_aplicar.state(["disabled"])
+
+        # La tabla, la ultima: al crearse ya avisa a resumen y botones.
+        self.tabla = TablaRevision(
+            previa, self, self.COLUMNAS, self.ESTADOS, self.MARCABLES, self.GRUPOS,
+            self._texto_origen, self._pintar_resumen, self._al_seleccionar,
+            self._elegir_origen)
+        self.tabla.grid(row=2, column=0, sticky="nsew")
+
+    def _poner_filas(self, filas):
+        self.filas = filas
+        self.tabla.poner_filas(filas)
+
+    def _al_seleccionar(self):
+        """Ha cambiado la fila seleccionada (o su contenido)."""
+
+    @staticmethod
+    def _texto_origen(fila):
+        if fila["origen"]:
+            return fila["origen"]
+        if fila.get("perdido"):
+            return "Ya no existe: %s (doble clic para indicarlo)" % fila["perdido"]
+        if fila["estado"] == "varios":
+            return "%d posibles: doble clic para elegir" % len(fila["candidatos"])
+        if fila["estado"] == "no_encontrado":
+            return "Doble clic para indicarlo a mano"
+        return ""
+
+    def _se_puede_aplicar(self, marcados):
+        return bool(marcados)
+
+    def _pintar_resumen(self):
+        cuenta = {}
+        for fila in self.filas:
+            cuenta[fila["estado"]] = cuenta.get(fila["estado"], 0) + 1
+        piezas = ["%d ficheros" % len(self.filas)] if self.filas else []
+        for clave in self.ESTADOS:
+            if cuenta.get(clave):
+                piezas.append("%d %s" % (cuenta[clave], self.ESTADOS[clave][0].lower()))
+        self.var_resumen.set("   \u00b7   ".join(piezas))
+        marcados = sum(1 for f in self.filas if f["marcado"])
+        self.boton_aplicar.config(text="%s (%d)" % (self.TEXTO_APLICAR, marcados)
+                                  if marcados else self.TEXTO_APLICAR)
+        self.boton_aplicar.state(["!disabled"] if self.filas
+                                 and self._se_puede_aplicar(marcados) else ["disabled"])
 
     def analizando(self):
         return self._cancelar is not None
@@ -2236,8 +2607,7 @@ class PantallaRevision(Pantalla):
         evento, cola = threading.Event(), queue.Queue()
         self._cancelar = evento
 
-        self.filas = []
-        self._pintar_tabla()
+        self._poner_filas([])
         self.boton_analizar.state(["disabled"])
         self.boton_aplicar.state(["disabled"])
         self.barra_progreso.grid(row=0, column=4, padx=(0, 10))
@@ -2417,7 +2787,15 @@ class PantallaActualizar(PantallaRevision):
     NOMBRE = "Actualizar carpeta"
     TAMANO = (1040, 700)
     MINIMO = (820, 520)
-    COLUMNAS = ("marca", "fichero", "estado", "via", "origen")
+    COLUMNAS = (("marca", "", 34, "center", False),
+                ("fichero", "Fichero", 230, "w", False),
+                ("estado", "Estado", 130, "w", False),
+                ("via", "Encontrado por", 138, "w", False),
+                ("origen", "Original", 460, "w", True))
+    ESTADOS = ESTADOS
+    MARCABLES = ("cambiado",)
+    GRUPOS = GRUPOS_ACTUALIZAR
+    TEXTO_APLICAR = "Actualizar marcados"
 
     def __init__(self, app, carpeta=None, analizar=False):
         super().__init__(app)
@@ -2428,7 +2806,6 @@ class PantallaActualizar(PantallaRevision):
             self._poner_carpeta(carpeta)
 
         self._construir()
-        self.repintar_tema()
         self._refrescar_raices()
         self._refrescar_carpeta()
         self.var_base.trace_add("write", lambda *_: self._refrescar_carpeta())
@@ -2489,67 +2866,7 @@ class PantallaActualizar(PantallaRevision):
                        "el resto, por nombre.",
                   style="Suave.TLabel").grid(row=2, column=0, sticky="w", pady=(4, 0))
 
-        # --- Vista previa -----------------------------------------------------
-        previa = ttk.Frame(marco)
-        previa.grid(row=4, column=0, sticky="nsew", pady=(14, 0))
-        previa.columnconfigure(0, weight=1)
-        previa.rowconfigure(1, weight=1)
-
-        cabecera = ttk.Frame(previa)
-        cabecera.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
-        ttk.Label(cabecera, text="Vista previa",
-                  style="Seccion.TLabel").pack(side="left")
-        ttk.Label(cabecera, textvariable=self.var_resumen,
-                  style="Suave.TLabel").pack(side="left", padx=(10, 0))
-        self.boton_analizar = ttk.Button(cabecera, text="Analizar",
-                                         style="Barra.TButton", command=self._analizar)
-        self.boton_analizar.pack(side="right")
-
-        self.tabla = ttk.Treeview(previa, columns=self.COLUMNAS, show="headings",
-                                  selectmode="browse")
-        for clave, texto, ancho, alineacion, estira in (
-                ("marca", "", 34, "center", False),
-                ("fichero", "Fichero", 230, "w", False),
-                ("estado", "Estado", 130, "w", False),
-                ("via", "Encontrado por", 128, "w", False),
-                ("origen", "Original", 460, "w", True)):
-            self.tabla.heading(clave, text=texto)
-            self.tabla.column(clave, width=ancho, anchor=alineacion, stretch=estira)
-        barra = ttk.Scrollbar(previa, orient="vertical", command=self.tabla.yview)
-        self.tabla.configure(yscrollcommand=barra.set)
-        self.tabla.grid(row=1, column=0, sticky="nsew")
-        barra.grid(row=1, column=1, sticky="ns")
-        self.tabla.bind("<Button-1>", self._clic_tabla, add="+")
-        self.tabla.bind("<space>", lambda _e: self._alternar_seleccionada())
-        self.tabla.bind("<Double-1>", lambda _e: self._elegir_origen())
-
-        # --- Pie --------------------------------------------------------------
-        pie = ttk.Frame(marco)
-        pie.grid(row=5, column=0, sticky="ew", pady=(12, 0))
-        pie.columnconfigure(3, weight=1)
-        ttk.Button(pie, text="Marcar todos", style="Barra.TButton",
-                   command=lambda: self._marcar_todos(True)).grid(row=0, column=0)
-        ttk.Button(pie, text="Ninguno", style="Barra.TButton",
-                   command=lambda: self._marcar_todos(False)).grid(row=0, column=1,
-                                                                   padx=(6, 0))
-        ttk.Button(pie, text="Elegir original...", style="Barra.TButton",
-                   command=self._elegir_origen).grid(row=0, column=2, padx=(6, 0))
-        self.barra_progreso = ttk.Progressbar(pie, mode="indeterminate", length=120)
-        ttk.Label(pie, textvariable=self.var_estado, style="Estado.TLabel").grid(
-            row=0, column=3, sticky="w", padx=(14, 6))
-        self.boton_aplicar = ttk.Button(pie, text="Actualizar marcados",
-                                           style="Principal.TButton",
-                                           command=self._actualizar)
-        self.boton_aplicar.grid(row=0, column=5)
-        self.boton_aplicar.state(["disabled"])
-
-    def repintar_tema(self):
-        """Los colores de cada estado van en etiquetas del Treeview, que no
-        siguen a los estilos: se rehacen al cambiar de tema."""
-        self.tabla.tag_configure("cambiado", foreground=P["filtro"])
-        self.tabla.tag_configure("igual", foreground=P["suave"])
-        self.tabla.tag_configure("aviso", foreground=P["aviso"])
-        self.tabla.tag_configure("error", foreground=P["error"])
+        self._construir_previa(marco, 4)
 
     # -- carpeta y raices -------------------------------------------------------
 
@@ -2659,93 +2976,22 @@ class PantallaActualizar(PantallaRevision):
             carpeta, raices, excluir, avisar, cancelar))
 
     def _fin_analisis(self, filas):
-        self.filas = filas
-        self._pintar_tabla()
+        self._poner_filas(filas)
         if not filas:
             messagebox.showinfo(TITULO, "La carpeta no tiene ficheros que actualizar.",
                                 parent=self)
 
     # -- tabla ------------------------------------------------------------------
 
-    def _pintar_tabla(self):
-        seleccion = self.tabla.selection()
-        self.tabla.delete(*self.tabla.get_children())
-        for indice, fila in enumerate(self.filas):
-            etiqueta, tag = ESTADOS[fila["estado"]]
-            if fila["estado"] == "cambiado":
-                marca = "\u2611" if fila["marcado"] else "\u2610"
-            else:
-                marca = ""
-            if fila["origen"]:
-                origen = fila["origen"]
-            elif fila["estado"] == "varios":
-                origen = "%d posibles: doble clic para elegir" % len(fila["candidatos"])
-            elif fila["estado"] == "no_encontrado":
-                origen = "Doble clic para indicarlo a mano"
-            else:
-                origen = ""
-            self.tabla.insert("", "end", iid=str(indice), tags=(tag,), values=(
-                marca, fila["nombre"], etiqueta, VIAS.get(fila["via"], ""), origen))
-        if seleccion and self.tabla.exists(seleccion[0]):
-            self.tabla.selection_set(seleccion[0])
-        self._pintar_resumen()
-
-    def _pintar_resumen(self):
-        if not self.filas:
-            self.var_resumen.set("")
-            self.boton_aplicar.state(["disabled"])
-            return
-        cuenta = {}
-        for fila in self.filas:
-            cuenta[fila["estado"]] = cuenta.get(fila["estado"], 0) + 1
-        piezas = ["%d ficheros" % len(self.filas)]
-        for clave in ("cambiado", "igual", "actualizado", "varios", "no_encontrado", "error"):
-            if cuenta.get(clave):
-                piezas.append("%d %s" % (cuenta[clave], ESTADOS[clave][0].lower()))
-        marcados = sum(1 for f in self.filas if f["marcado"])
-        self.var_resumen.set("   \u00b7   ".join(piezas))
-        self.boton_aplicar.config(text="Actualizar marcados (%d)" % marcados
-                                     if marcados else "Actualizar marcados")
+    def _se_puede_aplicar(self, _marcados):
         # Sin marcados tambien se puede pulsar: guarda el registro de origenes,
         # y es como se apuntan las elecciones hechas a mano.
-        if any(f["origen"] for f in self.filas):
-            self.boton_aplicar.state(["!disabled"])
-        else:
-            self.boton_aplicar.state(["disabled"])
-
-    def _fila_seleccionada(self):
-        seleccion = self.tabla.selection()
-        return int(seleccion[0]) if seleccion else None
-
-    def _clic_tabla(self, evento):
-        if self.tabla.identify_column(evento.x) != "#1":
-            return
-        iid = self.tabla.identify_row(evento.y)
-        if iid:
-            self._alternar(int(iid))
-
-    def _alternar_seleccionada(self):
-        indice = self._fila_seleccionada()
-        if indice is not None:
-            self._alternar(indice)
-
-    def _alternar(self, indice):
-        fila = self.filas[indice]
-        if fila["estado"] == "cambiado":
-            fila["marcado"] = not fila["marcado"]
-            self._pintar_tabla()
-
-    def _marcar_todos(self, valor):
-        for fila in self.filas:
-            if fila["estado"] == "cambiado":
-                fila["marcado"] = valor
-        self._pintar_tabla()
+        return any(f["origen"] for f in self.filas)
 
     def _elegir_origen(self):
-        indice = self._fila_seleccionada()
-        if indice is None:
+        fila = self.tabla.seleccionada()
+        if fila is None:
             return
-        fila = self.filas[indice]
         if len(fila["candidatos"]) > 1:
             dialogo = VentanaElegirOrigen(self, fila["nombre"], fila["candidatos"])
             self.wait_window(dialogo)
@@ -2765,11 +3011,11 @@ class PantallaActualizar(PantallaRevision):
         resolver_fila(fila, elegido)
         if fila["via"] != "package" or fila["origen"] not in fila["candidatos"]:
             fila["via"] = "elegido"
-        self._pintar_tabla()
+        self.tabla.pintar()
 
     # -- aplicar --------------------------------------------------------------
 
-    def _actualizar(self):
+    def _aplicar(self):
         carpeta = self.carpeta()
         if not carpeta or not os.path.isdir(carpeta):
             messagebox.showerror(TITULO, "La carpeta a actualizar ya no existe.",
@@ -2826,7 +3072,7 @@ class PantallaActualizar(PantallaRevision):
         cfg.anadir_historial_actualizacion(carpeta, actualizados)
         cfg.guardar()
         self.app._refrescar_recientes()
-        self._pintar_tabla()
+        self.tabla.pintar()
 
         resumen = "Se han actualizado %d ficheros en:\n%s" % (actualizados, carpeta)
         if guardado:
@@ -2951,7 +3197,15 @@ class PantallaDevolver(PantallaRevision):
     NOMBRE = "Devolver al origen"
     TAMANO = (1080, 720)
     MINIMO = (860, 540)
-    COLUMNAS = ("marca", "fichero", "carpeta", "estado", "origen")
+    COLUMNAS = (("marca", "", 34, "center", False),
+                ("fichero", "Fichero", 220, "w", False),
+                ("carpeta", "Carpeta", 130, "w", False),
+                ("estado", "Estado", 140, "w", False),
+                ("origen", "Original", 440, "w", True))
+    ESTADOS = ESTADOS_DEVOLVER
+    MARCABLES = MARCABLES_DEVOLVER
+    GRUPOS = GRUPOS_DEVOLVER
+    TEXTO_APLICAR = "Devolver marcados"
 
     def __init__(self, app, carpetas=None, analizar=False):
         super().__init__(app)
@@ -2963,7 +3217,6 @@ class PantallaDevolver(PantallaRevision):
         self.var_max = tk.StringVar(value=str(cfg.devoluciones_max))
 
         self._construir()
-        self.repintar_tema()
         for carpeta in carpetas or []:
             self._anadir_carpeta(carpeta)
         self._pintar_carpetas()
@@ -3032,68 +3285,9 @@ class PantallaDevolver(PantallaRevision):
         ttk.Label(retencion, text="devoluciones (lo que llegue antes)",
                   style="Suave.TLabel").pack(side="left", padx=(6, 0))
 
-        # --- Vista previa -----------------------------------------------------
-        previa = ttk.Frame(marco)
-        previa.grid(row=2, column=0, sticky="nsew", pady=(14, 0))
-        previa.columnconfigure(0, weight=1)
-        previa.rowconfigure(1, weight=1)
-
-        cabecera = ttk.Frame(previa)
-        cabecera.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
-        ttk.Label(cabecera, text="Vista previa",
-                  style="Seccion.TLabel").pack(side="left")
-        ttk.Label(cabecera, textvariable=self.var_resumen,
-                  style="Suave.TLabel").pack(side="left", padx=(10, 0))
-        self.boton_analizar = ttk.Button(cabecera, text="Analizar",
-                                         style="Barra.TButton", command=self._analizar)
-        self.boton_analizar.pack(side="right")
-
-        self.tabla = ttk.Treeview(previa, columns=self.COLUMNAS, show="headings",
-                                  selectmode="browse")
-        for clave, texto, ancho, alineacion, estira in (
-                ("marca", "", 34, "center", False),
-                ("fichero", "Fichero", 220, "w", False),
-                ("carpeta", "Carpeta", 130, "w", False),
-                ("estado", "Estado", 140, "w", False),
-                ("origen", "Original", 440, "w", True)):
-            self.tabla.heading(clave, text=texto)
-            self.tabla.column(clave, width=ancho, anchor=alineacion, stretch=estira)
-        barra = ttk.Scrollbar(previa, orient="vertical", command=self.tabla.yview)
-        self.tabla.configure(yscrollcommand=barra.set)
-        self.tabla.grid(row=1, column=0, sticky="nsew")
-        barra.grid(row=1, column=1, sticky="ns")
-        self.tabla.bind("<Button-1>", self._clic_tabla, add="+")
-        self.tabla.bind("<space>", lambda _e: self._alternar_seleccionada())
-        self.tabla.bind("<Double-1>", lambda _e: self._elegir_origen())
-        self.tabla.bind("<<TreeviewSelect>>", lambda _e: self._explicar())
-        ttk.Label(previa, textvariable=self.var_explicacion, style="Suave.TLabel").grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
-
-        # --- Pie --------------------------------------------------------------
-        pie = ttk.Frame(marco)
-        pie.grid(row=3, column=0, sticky="ew", pady=(12, 0))
-        pie.columnconfigure(3, weight=1)
-        ttk.Button(pie, text="Marcar cambiados", style="Barra.TButton",
-                   command=lambda: self._marcar_todos(True)).grid(row=0, column=0)
-        ttk.Button(pie, text="Ninguno", style="Barra.TButton",
-                   command=lambda: self._marcar_todos(False)).grid(row=0, column=1,
-                                                                   padx=(6, 0))
-        ttk.Button(pie, text="Elegir original...", style="Barra.TButton",
-                   command=self._elegir_origen).grid(row=0, column=2, padx=(6, 0))
-        self.barra_progreso = ttk.Progressbar(pie, mode="indeterminate", length=120)
-        ttk.Label(pie, textvariable=self.var_estado, style="Estado.TLabel").grid(
-            row=0, column=3, sticky="w", padx=(14, 6))
-        self.boton_aplicar = ttk.Button(pie, text="Devolver marcados",
-                                         style="Principal.TButton",
-                                         command=self._devolver)
-        self.boton_aplicar.grid(row=0, column=5)
-        self.boton_aplicar.state(["disabled"])
-
-    def repintar_tema(self):
-        self.tabla.tag_configure("cambiado", foreground=P["filtro"])
-        self.tabla.tag_configure("igual", foreground=P["suave"])
-        self.tabla.tag_configure("aviso", foreground=P["aviso"])
-        self.tabla.tag_configure("error", foreground=P["error"])
+        self._construir_previa(marco, 2)
+        ttk.Label(self.marco_previa, textvariable=self.var_explicacion,
+                  style="Suave.TLabel").grid(row=3, column=0, sticky="w", pady=(4, 0))
 
     # -- carpetas -------------------------------------------------------------
 
@@ -3156,10 +3350,9 @@ class PantallaDevolver(PantallaRevision):
         if not seleccion:
             return
         quitada = self.carpetas.pop(int(seleccion[0]))
-        self.filas = [f for f in self.filas
-                      if normalizar_ruta(f["carpeta"]) != normalizar_ruta(quitada)]
         self._pintar_carpetas()
-        self._pintar_tabla()
+        self._poner_filas([f for f in self.filas
+                           if normalizar_ruta(f["carpeta"]) != normalizar_ruta(quitada)])
 
     def _cambiar_retencion(self):
         cfg = self.config_app
@@ -3218,102 +3411,22 @@ class PantallaDevolver(PantallaRevision):
         self._lanzar_analisis(trabajo)
 
     def _fin_analisis(self, filas):
-        self.filas = filas
         self._pintar_carpetas()
-        self._pintar_tabla()
+        self._poner_filas(filas)
         if not filas:
             messagebox.showinfo(TITULO, "Las carpetas no tienen ficheros.", parent=self)
 
     # -- tabla ------------------------------------------------------------------
 
-    def _pintar_tabla(self):
-        seleccion = self.tabla.selection()
-        self.tabla.delete(*self.tabla.get_children())
-        for indice, fila in enumerate(self.filas):
-            etiqueta, tag = ESTADOS_DEVOLVER[fila["estado"]]
-            if fila["estado"] in MARCABLES_DEVOLVER:
-                marca = "☑" if fila["marcado"] else "☐"
-            else:
-                marca = ""
-            if fila["origen"]:
-                origen = fila["origen"]
-            elif fila.get("perdido"):
-                origen = "Ya no existe: %s (doble clic para indicarlo)" % fila["perdido"]
-            elif fila["estado"] == "varios":
-                origen = "%d posibles: doble clic para elegir" % len(fila["candidatos"])
-            elif fila["estado"] == "no_encontrado":
-                origen = "Doble clic para indicarlo a mano"
-            else:
-                origen = ""
-            self.tabla.insert("", "end", iid=str(indice), tags=(tag,), values=(
-                marca, fila["nombre"], nombre_carpeta(fila["carpeta"]), etiqueta, origen))
-        if seleccion and self.tabla.exists(seleccion[0]):
-            self.tabla.selection_set(seleccion[0])
-        self._pintar_resumen()
-
-    def _pintar_resumen(self):
-        if not self.filas:
-            self.var_resumen.set("")
-            self.boton_aplicar.config(text="Devolver marcados")
-            self.boton_aplicar.state(["disabled"])
-            return
-        cuenta = {}
-        for fila in self.filas:
-            cuenta[fila["estado"]] = cuenta.get(fila["estado"], 0) + 1
-        piezas = ["%d ficheros" % len(self.filas)]
-        for clave in ESTADOS_DEVOLVER:
-            if cuenta.get(clave):
-                piezas.append("%d %s" % (cuenta[clave], ESTADOS_DEVOLVER[clave][0].lower()))
-        marcados = sum(1 for f in self.filas if f["marcado"])
-        self.var_resumen.set("   ·   ".join(piezas))
-        self.boton_aplicar.config(text="Devolver marcados (%d)" % marcados
-                                   if marcados else "Devolver marcados")
-        self.boton_aplicar.state(["!disabled"] if marcados else ["disabled"])
-
-    def _explicar(self):
-        indice = self._fila_seleccionada()
-        if indice is None or indice >= len(self.filas):
-            self.var_explicacion.set("")
-            return
-        self.var_explicacion.set(EXPLICACION_DEVOLVER.get(self.filas[indice]["estado"], ""))
-
-    def _fila_seleccionada(self):
-        seleccion = self.tabla.selection()
-        return int(seleccion[0]) if seleccion else None
-
-    def _clic_tabla(self, evento):
-        if self.tabla.identify_column(evento.x) != "#1":
-            return
-        iid = self.tabla.identify_row(evento.y)
-        if iid:
-            self._alternar(int(iid))
-
-    def _alternar_seleccionada(self):
-        indice = self._fila_seleccionada()
-        if indice is not None:
-            self._alternar(indice)
-
-    def _alternar(self, indice):
-        fila = self.filas[indice]
-        if fila["estado"] in MARCABLES_DEVOLVER:
-            fila["marcado"] = not fila["marcado"]
-            self._pintar_tabla()
-
-    def _marcar_todos(self, valor):
-        """'Marcar cambiados' solo marca los cambiados: los conflictos y los
-        que no tienen referencia se marcan uno a uno, a proposito."""
-        for fila in self.filas:
-            if valor and fila["estado"] == "cambiado":
-                fila["marcado"] = True
-            elif not valor:
-                fila["marcado"] = False
-        self._pintar_tabla()
+    def _al_seleccionar(self):
+        fila = self.tabla.seleccionada() if self.tabla else None
+        self.var_explicacion.set(
+            EXPLICACION_DEVOLVER.get(fila["estado"], "") if fila else "")
 
     def _elegir_origen(self):
-        indice = self._fila_seleccionada()
-        if indice is None:
+        fila = self.tabla.seleccionada()
+        if fila is None:
             return
-        fila = self.filas[indice]
         if fila["estado"] == "no_registrado":
             messagebox.showinfo(TITULO, "Este fichero no viene de la extraccion "
                                 "(es nuevo o lo has renombrado), asi que no se "
@@ -3340,12 +3453,11 @@ class PantallaDevolver(PantallaRevision):
         fila["via"] = "elegido"
         fila.pop("perdido", None)
         evaluar_devolucion(fila)
-        self._pintar_tabla()
-        self._explicar()
+        self.tabla.pintar()
 
     # -- aplicar --------------------------------------------------------------
 
-    def _devolver(self):
+    def _aplicar(self):
         cfg = self.config_app
         marcadas = [f for f in self.filas
                     if f["marcado"] and f["estado"] in MARCABLES_DEVOLVER and f["origen"]]
@@ -3415,7 +3527,7 @@ class PantallaDevolver(PantallaRevision):
         for fila in devueltas:
             fila["estado"], fila["marcado"] = "devuelto", False
             fila["h_origen"] = fila["h_local"]
-        self._pintar_tabla()
+        self.tabla.pintar()
 
         resumen = "Se han devuelto %d fichero(s) a su sitio original." % len(devueltas)
         if devueltas:
@@ -4099,6 +4211,19 @@ class Aplicacion(tk.Tk):
         # botones pequenos eso los vuelve enormes y estruja las rutas.
         e.configure("Pequeno.TButton", padding=(7, 2), font=(FUENTE, 9), width=0)
         e.configure("Barra.TButton", padding=(9, 3), width=0)
+        # Pestanas de las tablas de revision. La activa, con el color de
+        # seleccion; las que no tienen nada, en gris (pero siguen ahi).
+        e.configure("Pestana.TButton", padding=(9, 3), width=0)
+        e.configure("PestanaVacia.TButton", padding=(9, 3), width=0,
+                    foreground=P["muy_suave"])
+        e.configure("PestanaActiva.TButton", padding=(9, 3), width=0,
+                    background=P["seleccion"], foreground=P["seleccion_texto"],
+                    bordercolor=P["acento"], lightcolor=P["seleccion"],
+                    darkcolor=P["seleccion"])
+        e.map("PestanaActiva.TButton",
+              background=[("disabled", P["campo_off"]), ("active", P["seleccion"])],
+              lightcolor=[("active", P["seleccion"])],
+              darkcolor=[("active", P["seleccion"])])
 
         e.configure("Principal.TButton", font=(FUENTE, 11, "bold"), padding=(10, 8),
                     background=P["principal"], foreground=P["principal_texto"],
