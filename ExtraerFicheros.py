@@ -47,7 +47,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 TITULO = "Extraer Ficheros"
 VERSION = "2.2.0"
 FICHERO_CONFIG = "config.json"
-VERSION_CONFIG = 4
+VERSION_CONFIG = 5
 
 MAX_HISTORIAL = 200
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
@@ -641,7 +641,17 @@ def _sin_repetidos(rutas):
     return limpias
 
 
-def indexar_por_nombre(raices, nombres, excluir, avisar=None):
+class AnalisisCancelado(Exception):
+    """El usuario ha salido de la pantalla: el hilo deja lo que este haciendo."""
+
+
+def comprobar_cancelado(cancelar):
+    """'cancelar' es una funcion sin argumentos (Event.is_set) o None."""
+    if cancelar is not None and cancelar():
+        raise AnalisisCancelado()
+
+
+def indexar_por_nombre(raices, nombres, excluir, avisar=None, cancelar=None):
     """Recorre las raices UNA vez y apunta donde esta cada nombre buscado.
 
     Solo se guardan los nombres que interesan (en minusculas), asi el indice
@@ -656,6 +666,7 @@ def indexar_por_nombre(raices, nombres, excluir, avisar=None):
         if avisar:
             avisar("Buscando por nombre en " + acortar(raiz, 60) + "...")
         for carpeta, subcarpetas, ficheros in os.walk(raiz):
+            comprobar_cancelado(cancelar)
             subcarpetas[:] = [
                 d for d in subcarpetas
                 if d.lower() not in DIRS_IGNORADOS
@@ -675,7 +686,7 @@ def estado_frente_a(local, origen):
         return "error"
 
 
-def analizar_carpeta(carpeta, raices, excluir=(), avisar=None):
+def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None):
     """Localiza el original de cada fichero de la carpeta y lo compara.
 
     Orden de busqueda por fichero:
@@ -692,6 +703,7 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None):
     filas = []
     pendientes = []
     for nombre in nombres:
+        comprobar_cancelado(cancelar)
         local = os.path.join(carpeta, nombre)
         fila = {"nombre": nombre, "local": local, "candidatos": [], "origen": None,
                 "via": "", "estado": "no_encontrado", "marcado": False}
@@ -715,7 +727,7 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None):
     # Lo que no ha salido por registro ni por package, por nombre.
     if pendientes:
         indice = indexar_por_nombre(raices, [f["nombre"] for f in pendientes],
-                                    list(excluir) + [carpeta], avisar)
+                                    list(excluir) + [carpeta], avisar, cancelar)
         for fila in pendientes:
             encontrados = [c for c in indice.get(fila["nombre"].lower(), [])
                            if normalizar_ruta(os.path.dirname(c)) != propia]
@@ -725,6 +737,7 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None):
     if avisar:
         avisar("Comparando contenidos...")
     for fila in filas:
+        comprobar_cancelado(cancelar)
         resolver_fila(fila)
     return filas
 
@@ -785,7 +798,7 @@ def evaluar_devolucion(fila):
     return fila
 
 
-def analizar_devolucion(carpeta, raices, excluir=(), avisar=None):
+def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None):
     """Filas de 'Devolver al origen' para UNA carpeta de copias.
 
     Si la carpeta trae registro (toda extraccion de la 2.2 lo deja, y las
@@ -798,6 +811,7 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None):
         origenes, huellas = registro
         filas = []
         for nombre in ficheros_de_carpeta(carpeta):
+            comprobar_cancelado(cancelar)
             fila = {"nombre": nombre, "local": os.path.join(carpeta, nombre),
                     "carpeta": carpeta, "candidatos": [], "origen": None,
                     "via": "registro", "base": huellas.get(nombre),
@@ -815,8 +829,9 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None):
             avisar("Comparando contenidos...")
         return filas
 
-    filas = analizar_carpeta(carpeta, raices, excluir, avisar)
+    filas = analizar_carpeta(carpeta, raices, excluir, avisar, cancelar)
     for fila in filas:
+        comprobar_cancelado(cancelar)
         fila["carpeta"] = carpeta
         fila["base"] = None
         evaluar_devolucion(fila)
@@ -993,6 +1008,35 @@ def pintar_barra_titulo(ventana, oscuro):
                                           0x0002 | 0x0001 | 0x0004 | 0x0020)
     except (AttributeError, OSError, tk.TclError):
         pass
+
+
+def area_trabajo(ventana):
+    """(izquierda, arriba, derecha, abajo) del monitor donde esta la ventana,
+    sin la barra de tareas. Tk solo conoce el monitor principal; en Windows se
+    pregunta al sistema por el que toca."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class InfoMonitor(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+            usuario = ctypes.WinDLL("user32")
+            usuario.MonitorFromWindow.restype = ctypes.c_void_p
+            usuario.MonitorFromWindow.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+            usuario.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+            # 2 = MONITOR_DEFAULTTONEAREST
+            monitor = usuario.MonitorFromWindow(ventana.winfo_id(), 2)
+            info = InfoMonitor()
+            info.cbSize = ctypes.sizeof(InfoMonitor)
+            if usuario.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                r = info.rcWork
+                return r.left, r.top, r.right, r.bottom
+        except (AttributeError, OSError, ValueError):
+            pass
+    return 0, 0, ventana.winfo_screenwidth(), ventana.winfo_screenheight()
 
 
 def nombre_carpeta(ruta):
@@ -1227,20 +1271,81 @@ def detalle_grupo(rutas):
 
 
 # ---------------------------------------------------------------------------
+# Preferencias de la interfaz
+# ---------------------------------------------------------------------------
+
+# Columnas por las que se puede ordenar cada tabla de revision.
+COLUMNAS_ORDENABLES = {
+    "devolver": ("fichero", "carpeta", "estado", "origen"),
+    "actualizar": ("fichero", "estado", "via", "origen"),
+}
+PANTALLAS_CON_TAMANO = ("principal", "historial", "devolver", "actualizar", "contenido")
+
+
+def interfaz_por_defecto():
+    return {
+        "orden": {clave: {"columna": "estado", "inverso": False}
+                  for clave in COLUMNAS_ORDENABLES},
+        "diferencias_abierto": True,
+        "ignorar_espacios": True,
+        "reparto": {},           # {pantalla: fraccion del alto para la tabla}
+        "tamanos": {},           # {pantalla: [ancho, alto]}
+    }
+
+
+def normalizar_interfaz(bruto):
+    """Limpia el bloque 'interfaz' del config. Lo que no cuadre vuelve a su
+    valor de fabrica: un config editado a mano no debe romper el arranque."""
+    limpio = interfaz_por_defecto()
+    if not isinstance(bruto, dict):
+        return limpio
+
+    orden = bruto.get("orden")
+    for clave, columnas in COLUMNAS_ORDENABLES.items():
+        valor = orden.get(clave) if isinstance(orden, dict) else None
+        if isinstance(valor, dict) and valor.get("columna") in columnas:
+            limpio["orden"][clave] = {"columna": valor["columna"],
+                                      "inverso": bool(valor.get("inverso", False))}
+
+    for clave in ("diferencias_abierto", "ignorar_espacios"):
+        if isinstance(bruto.get(clave), bool):
+            limpio[clave] = bruto[clave]
+
+    reparto = bruto.get("reparto")
+    if isinstance(reparto, dict):
+        for clave in COLUMNAS_ORDENABLES:
+            valor = reparto.get(clave)
+            if isinstance(valor, (int, float)) and 0.1 <= valor <= 0.9:
+                limpio["reparto"][clave] = round(float(valor), 3)
+
+    tamanos = bruto.get("tamanos")
+    if isinstance(tamanos, dict):
+        for clave in PANTALLAS_CON_TAMANO:
+            valor = tamanos.get(clave)
+            if (isinstance(valor, (list, tuple)) and len(valor) == 2
+                    and all(isinstance(v, int) and 100 <= v <= 20000 for v in valor)):
+                limpio["tamanos"][clave] = list(valor)
+    return limpio
+
+
+# ---------------------------------------------------------------------------
 # Configuracion persistente
 # ---------------------------------------------------------------------------
 
 class Configuracion:
     """Lectura y escritura del config.json situado junto al programa.
 
-    Formato 4: favoritos y recientes son GRUPOS; cada ruta lleva filtros y
-    si baja o no a subcarpetas.
-        favorito = {"nombre": str,
+    Formato 5: favoritos y recientes son GRUPOS; cada ruta lleva filtros y
+    si baja o no a subcarpetas, y cada grupo, el nombre de la carpeta de
+    extraccion ("" = automatico).
+        favorito = {"nombre": str, "nombre_carpeta": str,
                     "rutas": [{"ruta": str, "extensiones": [], "filtros": {},
                                "subcarpetas": bool}]}
-        reciente = {"rutas": [...]}
-    Los formatos 1, 2 y 3 se migran al cargar (sin 'subcarpetas' = True, que
-    es como funcionaba antes).
+        reciente = {"rutas": [...], "nombre_carpeta": str}
+    Ademas, "interfaz" guarda el orden de las tablas, el panel de diferencias
+    y el tamano de cada pantalla.
+    Los formatos 1 a 4 se migran al cargar (sin 'subcarpetas' = True y sin
+    'nombre_carpeta' = "", que es como funcionaba antes).
     """
 
     def __init__(self):
@@ -1259,6 +1364,7 @@ class Configuracion:
         self.constante_nombre = NOMBRE_CONSTANTE_DEFECTO
         self.devoluciones_dias = DIAS_DEVOLUCION_DEFECTO
         self.devoluciones_max = MAX_DEVOLUCIONES_DEFECTO
+        self.interfaz = interfaz_por_defecto()
         self.favoritos = []
         self.recientes = []
         self.historial = []
@@ -1318,6 +1424,8 @@ class Configuracion:
                 valor = defecto
             setattr(self, clave, max(1, min(valor, tope)))
 
+        self.interfaz = normalizar_interfaz(datos.get("interfaz"))
+
         ext_defecto = self.extension or ".java"
         self.favoritos = self._migrar_grupos(datos.get("favoritos", []),
                                              ext_defecto, con_nombre=True)
@@ -1349,6 +1457,7 @@ class Configuracion:
             "constante_nombre": self.constante_nombre,
             "devoluciones_dias": self.devoluciones_dias,
             "devoluciones_max": self.devoluciones_max,
+            "interfaz": self.interfaz,
             "favoritos": self.favoritos,
             "recientes": self.recientes,
             "historial": self.historial,
@@ -1366,11 +1475,12 @@ class Configuracion:
 
     @staticmethod
     def _migrar_grupos(bruto, extension_defecto, con_nombre):
-        """Acepta todos los formatos historicos y los deja como grupos v3.
+        """Acepta todos los formatos historicos y los deja como grupos v5.
 
         1. Cadena suelta con la ruta (lo mas viejo de todo).
         2. Dict con ruta + extension (formato 1).
-        3. Dict con nombre + rutas (formato 2 y 3; el 2 no trae filtros).
+        3. Dict con nombre + rutas (formato 2 en adelante; el 2 no trae
+           filtros y hasta el 4 no hay nombre de carpeta).
         """
         grupos = []
         for elemento in bruto:
@@ -1379,7 +1489,8 @@ class Configuracion:
                     continue
                 grupo = {"rutas": [{"ruta": elemento,
                                     "extensiones": [extension_defecto],
-                                    "filtros": filtros_vacios()}]}
+                                    "filtros": filtros_vacios()}],
+                         "nombre_carpeta": ""}
                 if con_nombre:
                     grupo["nombre"] = elemento
                 grupos.append(grupo)
@@ -1396,7 +1507,9 @@ class Configuracion:
                                   "subcarpetas": bool(entrada.get("subcarpetas", True))})
                 if not rutas:
                     continue
-                grupo = {"rutas": rutas}
+                carpeta = elemento.get("nombre_carpeta")
+                grupo = {"rutas": rutas,
+                         "nombre_carpeta": carpeta if isinstance(carpeta, str) else ""}
                 if con_nombre:
                     grupo["nombre"] = elemento.get("nombre") or resumen_rutas(rutas)
                 else:
@@ -1415,7 +1528,8 @@ class Configuracion:
                 ext = normalizar_extension(elemento.get("extension", extension_defecto)) \
                     or extension_defecto
                 grupo = {"rutas": [{"ruta": elemento["ruta"], "extensiones": [ext],
-                                    "filtros": filtros_vacios()}]}
+                                    "filtros": filtros_vacios()}],
+                         "nombre_carpeta": ""}
                 if con_nombre:
                     grupo["nombre"] = elemento.get("nombre") or elemento["ruta"]
                 grupos.append(grupo)
@@ -1856,6 +1970,7 @@ class VentanaFiltros(tk.Toplevel):
     """
 
     def __init__(self, padre, ruta, filtros):
+        padre = padre.winfo_toplevel()
         super().__init__(padre)
         self.resultado = None
         f = normalizar_filtros(filtros)
@@ -2016,28 +2131,177 @@ class VentanaFiltros(tk.Toplevel):
 
 
 # ---------------------------------------------------------------------------
-# Ventana de historial
+# Pantallas
 # ---------------------------------------------------------------------------
 
-class VentanaContenido(tk.Toplevel):
+class Pantalla(ttk.Frame):
+    """Base de todo lo que se abre encima de la pantalla principal.
+
+    ExtractJ es una sola ventana: abrir algo apila una pantalla y 'Volver' la
+    destruye y ensena la de debajo tal como estaba. La pila la lleva
+    Aplicacion; aqui solo vive lo comun: cabecera, tareas pendientes y avisos
+    de entrada y salida.
+    """
+
+    CLAVE = ""                   # con la que se guarda su tamano en el config
+    NOMBRE = ""
+    TAMANO = (1000, 600)
+    MINIMO = (760, 420)
+
+    def __init__(self, app):
+        super().__init__(app, padding=(16, 12, 16, 14))
+        self.app = app
+        self.config_app = app.config_app
+        self._tareas = set()
+
+        cabecera = ttk.Frame(self)
+        cabecera.pack(side="top", fill="x")
+        self.boton_volver = ttk.Button(cabecera, text="\u2190 Volver",
+                                       style="Barra.TButton", command=app.volver)
+        self.boton_volver.pack(side="left")
+        AyudaEmergente(app, self.boton_volver, "Volver (Esc o Alt+Izquierda)").vincular(
+            self.boton_volver)
+        self.etiqueta_titulo = ttk.Label(cabecera, text=self.NOMBRE, style="Titulo.TLabel")
+        self.etiqueta_titulo.pack(side="left", padx=(12, 0))
+        ttk.Separator(self).pack(side="top", fill="x", pady=(10, 12))
+        self.cuerpo = ttk.Frame(self)
+        self.cuerpo.pack(side="top", fill="both", expand=True)
+
+    def programar(self, ms, funcion):
+        """Como after, pero la tarea muere con la pantalla: al volver no queda
+        nada pendiente que llame a widgets destruidos."""
+        tarea = []
+
+        def lanzar():
+            self._tareas.discard(tarea[0])
+            funcion()
+
+        tarea.append(self.after(ms, lanzar))
+        self._tareas.add(tarea[0])
+        return tarea[0]
+
+    def desprogramar(self, tarea):
+        if tarea in self._tareas:
+            self._tareas.discard(tarea)
+            self.after_cancel(tarea)
+
+    def foco_inicial(self):
+        """Widget que recibe el foco al abrirse."""
+        return self.boton_volver
+
+    def al_salir(self):
+        """Antes de destruirse: cancelar trabajo en curso y guardar lo suyo."""
+
+    def repintar_tema(self):
+        """Lo que no sigue a los estilos ttk."""
+
+    def destroy(self):
+        for tarea in list(self._tareas):
+            self.desprogramar(tarea)
+        super().destroy()
+
+
+class PantallaRevision(Pantalla):
+    """Lo comun de Devolver y Actualizar: analizar en un hilo y poder dejarlo a
+    medias. Cada analisis lleva su propio Event y su propia cola, asi uno
+    abandonado no puede mezclarse con el siguiente."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.filas = []
+        self._cancelar = None            # Event del analisis en curso, o None
+        self.var_estado = tk.StringVar(value="")
+        self.var_resumen = tk.StringVar(value="")
+
+    def analizando(self):
+        return self._cancelar is not None
+
+    def _cancelar_analisis(self):
+        if self._cancelar is not None:
+            self._cancelar.set()
+            self._cancelar = None
+            self._fin_ocupado()
+
+    def al_salir(self):
+        self._cancelar_analisis()
+
+    def _fin_ocupado(self):
+        self.barra_progreso.stop()
+        self.barra_progreso.grid_remove()
+        self.boton_analizar.state(["!disabled"])
+
+    def _lanzar_analisis(self, trabajo):
+        """trabajo(avisar, cancelar) devuelve las filas. Corre en un hilo."""
+        self._cancelar_analisis()
+        evento, cola = threading.Event(), queue.Queue()
+        self._cancelar = evento
+
+        self.filas = []
+        self._pintar_tabla()
+        self.boton_analizar.state(["disabled"])
+        self.boton_aplicar.state(["disabled"])
+        self.barra_progreso.grid(row=0, column=4, padx=(0, 10))
+        self.barra_progreso.start(12)
+        self.var_estado.set("Analizando...")
+
+        def hilo():
+            try:
+                cola.put(("fin", trabajo(lambda t: cola.put(("estado", t)),
+                                         evento.is_set)))
+            except AnalisisCancelado:
+                pass
+            except Exception as error:   # que la pantalla no se quede esperando
+                cola.put(("error", str(error) or error.__class__.__name__))
+
+        threading.Thread(target=hilo, daemon=True).start()
+        self.programar(80, lambda: self._leer_cola(cola, evento))
+
+    def _leer_cola(self, cola, evento):
+        if evento.is_set():
+            return                       # analisis abandonado: nadie lo lee
+        try:
+            while True:
+                tipo, dato = cola.get_nowait()
+                if tipo == "estado":
+                    self.var_estado.set(dato)
+                    continue
+                self._cancelar = None
+                self._fin_ocupado()
+                if tipo == "error":
+                    self.var_estado.set("Error.")
+                    messagebox.showerror(TITULO, "No se ha podido analizar:\n%s" % dato,
+                                         parent=self)
+                else:
+                    self.var_estado.set("")
+                    self._fin_analisis(dato)
+                return
+        except queue.Empty:
+            pass
+        self.programar(80, lambda: self._leer_cola(cola, evento))
+
+
+class PantallaContenido(Pantalla):
     """Lista de los ficheros de una extraccion guardada.
 
     Se rellena con el marcador que ExtractJ deja dentro de cada copia, que
     recuerda de que carpeta original salio cada fichero.
     """
 
-    def __init__(self, padre, carpeta, datos):
-        super().__init__(padre)
+    CLAVE = "contenido"
+    NOMBRE = "Ficheros guardados"
+    TAMANO = (900, 520)
+    MINIMO = (640, 360)
+
+    def __init__(self, app, carpeta, datos):
+        super().__init__(app)
+        self.cargar(carpeta, datos)
+
+    def cargar(self, carpeta, datos):
+        """Rellena la pantalla. Sirve tambien para reutilizarla con otra copia."""
+        for hijo in self.cuerpo.winfo_children():
+            hijo.destroy()
         self.carpeta = carpeta
-
-        self.title(TITULO + " - Ficheros guardados")
-        self.geometry("900x480")
-        self.minsize(640, 320)
-        self.transient(padre)
-        self.configure(bg=P["fondo"])
-
-        marco = ttk.Frame(self, padding=14)
-        marco.pack(fill="both", expand=True)
+        marco = self.cuerpo
 
         ficheros = datos.get("ficheros") or []
         rutas = datos.get("rutas") or []
@@ -2047,7 +2311,6 @@ class VentanaContenido(tk.Toplevel):
             titulo = "Versiones anteriores \u00b7 actualizacion del %s" % datos.get("fecha", "?")
             resumen = "%d ficheros sustituidos en %s" % (
                 len(ficheros), acortar(datos.get("carpeta_actualizada", ""), 80))
-            self.title(TITULO + " - Versiones anteriores")
         else:
             titulo = "Extraccion del %s" % datos.get("fecha", "?")
             resumen = "%d ficheros   \u00b7   %s   \u00b7   %d carpeta(s) de origen" % (
@@ -2059,9 +2322,8 @@ class VentanaContenido(tk.Toplevel):
 
         pie = ttk.Frame(marco)
         pie.pack(side="bottom", fill="x", pady=(10, 0))
-        ttk.Button(pie, text="Cerrar", command=self.destroy).pack(side="right")
         ttk.Button(pie, text="Abrir la carpeta",
-                   command=self._abrir).pack(side="right", padx=(0, 6))
+                   command=self._abrir).pack(side="right")
 
         columnas = ("nombre", "origen", "tamano")
         tabla = ttk.Treeview(marco, columns=columnas, show="headings")
@@ -2094,6 +2356,7 @@ class VentanaElegirOrigen(tk.Toplevel):
     """Dialogo para escoger entre varios originales posibles de un fichero."""
 
     def __init__(self, padre, nombre, candidatos):
+        padre = padre.winfo_toplevel()
         super().__init__(padre)
         self.resultado = None
         self.candidatos = list(candidatos)
@@ -2143,33 +2406,24 @@ class VentanaElegirOrigen(tk.Toplevel):
         self.destroy()
 
 
-class VentanaActualizar(tk.Toplevel):
+class PantallaActualizar(PantallaRevision):
     """Actualiza una carpeta de referencia con los originales de sus ficheros.
 
     Flujo: Analizar (en un hilo) -> vista previa -> Actualizar marcados.
     Nada se toca hasta pulsar el ultimo boton.
     """
 
+    CLAVE = "actualizar"
+    NOMBRE = "Actualizar carpeta"
+    TAMANO = (1040, 700)
+    MINIMO = (820, 520)
     COLUMNAS = ("marca", "fichero", "estado", "via", "origen")
 
     def __init__(self, app, carpeta=None, analizar=False):
         super().__init__(app)
-        self.app = app
-        self.config_app = app.config_app
-        self.filas = []
-        self.cola = queue.Queue()
-        self.hilo = None
-
-        self.title(TITULO + " - Actualizar carpeta")
-        self.geometry("1040x640")
-        self.minsize(820, 480)
-        self.configure(bg=P["fondo"])
-
         cfg = self.config_app
         self.var_base = tk.StringVar(value=cfg.constante_base or cfg.destino)
         self.var_nombre = tk.StringVar(value=cfg.constante_nombre)
-        self.var_estado = tk.StringVar(value="")
-        self.var_resumen = tk.StringVar(value="")
         if carpeta:
             self._poner_carpeta(carpeta)
 
@@ -2179,16 +2433,20 @@ class VentanaActualizar(tk.Toplevel):
         self._refrescar_carpeta()
         self.var_base.trace_add("write", lambda *_: self._refrescar_carpeta())
         self.var_nombre.trace_add("write", lambda *_: self._refrescar_carpeta())
-        self.protocol("WM_DELETE_WINDOW", self._cerrar)
 
         if analizar:
-            self.after(150, self._analizar)
+            self.programar(150, self._analizar)
+
+    def recibir(self, carpeta=None):
+        """Se ha pedido abrir estando ya en la pila."""
+        if carpeta:
+            self._poner_carpeta(carpeta)
+            self._analizar()
 
     # -- construccion ---------------------------------------------------------
 
     def _construir(self):
-        marco = ttk.Frame(self, padding=(16, 14, 16, 14))
-        marco.pack(fill="both", expand=True)
+        marco = self.cuerpo
         marco.columnconfigure(0, weight=1)
         marco.rowconfigure(4, weight=1)
 
@@ -2279,16 +2537,15 @@ class VentanaActualizar(tk.Toplevel):
         self.barra_progreso = ttk.Progressbar(pie, mode="indeterminate", length=120)
         ttk.Label(pie, textvariable=self.var_estado, style="Estado.TLabel").grid(
             row=0, column=3, sticky="w", padx=(14, 6))
-        self.boton_actualizar = ttk.Button(pie, text="Actualizar marcados",
+        self.boton_aplicar = ttk.Button(pie, text="Actualizar marcados",
                                            style="Principal.TButton",
                                            command=self._actualizar)
-        self.boton_actualizar.grid(row=0, column=5)
-        self.boton_actualizar.state(["disabled"])
+        self.boton_aplicar.grid(row=0, column=5)
+        self.boton_aplicar.state(["disabled"])
 
     def repintar_tema(self):
         """Los colores de cada estado van en etiquetas del Treeview, que no
         siguen a los estilos: se rehacen al cambiar de tema."""
-        self.configure(bg=P["fondo"])
         self.tabla.tag_configure("cambiado", foreground=P["filtro"])
         self.tabla.tag_configure("igual", foreground=P["suave"])
         self.tabla.tag_configure("aviso", foreground=P["aviso"])
@@ -2392,66 +2649,17 @@ class VentanaActualizar(tk.Toplevel):
         return carpeta, list(raices)
 
     def _analizar(self):
-        if self.hilo and self.hilo.is_alive():
-            return
         validado = self._validar()
         if not validado:
             return
         carpeta, raices = validado
         self._guardar_config()
-
-        self.filas = []
-        self._pintar_tabla()
-        self.var_resumen.set("")
-        self.boton_analizar.state(["disabled"])
-        self.boton_actualizar.state(["disabled"])
-        self.barra_progreso.grid(row=0, column=4, padx=(0, 10))
-        self.barra_progreso.start(12)
-        self.var_estado.set("Analizando...")
-
         excluir = [self.config_app.almacen()]
-        avisar = lambda texto: self.cola.put(("estado", texto))
+        self._lanzar_analisis(lambda avisar, cancelar: analizar_carpeta(
+            carpeta, raices, excluir, avisar, cancelar))
 
-        def trabajo():
-            try:
-                filas = analizar_carpeta(carpeta, raices, excluir, avisar)
-                self.cola.put(("fin", filas))
-            except OSError as error:
-                self.cola.put(("error", str(error)))
-
-        self.hilo = threading.Thread(target=trabajo, daemon=True)
-        self.hilo.start()
-        self.after(80, self._leer_cola)
-
-    def _leer_cola(self):
-        try:
-            while True:
-                tipo, dato = self.cola.get_nowait()
-                if tipo == "estado":
-                    self.var_estado.set(dato)
-                elif tipo in ("fin", "error"):
-                    self._fin_analisis(dato if tipo == "fin" else None,
-                                       dato if tipo == "error" else None)
-                    return
-        except queue.Empty:
-            pass
-        try:
-            if self.winfo_exists():
-                self.after(80, self._leer_cola)
-        except tk.TclError:
-            pass
-
-    def _fin_analisis(self, filas, error):
-        self.barra_progreso.stop()
-        self.barra_progreso.grid_remove()
-        self.boton_analizar.state(["!disabled"])
-        if error:
-            self.var_estado.set("Error.")
-            messagebox.showerror(TITULO, "No se ha podido analizar la carpeta:\n%s"
-                                 % error, parent=self)
-            return
+    def _fin_analisis(self, filas):
         self.filas = filas
-        self.var_estado.set("")
         self._pintar_tabla()
         if not filas:
             messagebox.showinfo(TITULO, "La carpeta no tiene ficheros que actualizar.",
@@ -2485,7 +2693,7 @@ class VentanaActualizar(tk.Toplevel):
     def _pintar_resumen(self):
         if not self.filas:
             self.var_resumen.set("")
-            self.boton_actualizar.state(["disabled"])
+            self.boton_aplicar.state(["disabled"])
             return
         cuenta = {}
         for fila in self.filas:
@@ -2496,14 +2704,14 @@ class VentanaActualizar(tk.Toplevel):
                 piezas.append("%d %s" % (cuenta[clave], ESTADOS[clave][0].lower()))
         marcados = sum(1 for f in self.filas if f["marcado"])
         self.var_resumen.set("   \u00b7   ".join(piezas))
-        self.boton_actualizar.config(text="Actualizar marcados (%d)" % marcados
+        self.boton_aplicar.config(text="Actualizar marcados (%d)" % marcados
                                      if marcados else "Actualizar marcados")
         # Sin marcados tambien se puede pulsar: guarda el registro de origenes,
         # y es como se apuntan las elecciones hechas a mano.
         if any(f["origen"] for f in self.filas):
-            self.boton_actualizar.state(["!disabled"])
+            self.boton_aplicar.state(["!disabled"])
         else:
-            self.boton_actualizar.state(["disabled"])
+            self.boton_aplicar.state(["disabled"])
 
     def _fila_seleccionada(self):
         seleccion = self.tabla.selection()
@@ -2676,9 +2884,9 @@ class VentanaActualizar(tk.Toplevel):
         return {"carpeta": destino, "fecha": ahora.strftime("%d/%m/%Y %H:%M"),
                 "total": len(contenido)}, None
 
-    def _cerrar(self):
+    def al_salir(self):
+        super().al_salir()
         self._guardar_config()
-        self.destroy()
 
 
 class DialogoOpciones(tk.Toplevel):
@@ -2686,6 +2894,7 @@ class DialogoOpciones(tk.Toplevel):
     textos). self.resultado es la clave del boton pulsado, o None."""
 
     def __init__(self, padre, titulo, texto, opciones, por_defecto=None):
+        padre = padre.winfo_toplevel()
         super().__init__(padre)
         self.resultado = None
         self.title(titulo)
@@ -2728,7 +2937,7 @@ def preguntar_opciones(padre, titulo, texto, opciones, por_defecto=None):
     return dialogo.resultado
 
 
-class VentanaDevolver(tk.Toplevel):
+class PantallaDevolver(PantallaRevision):
     """Devuelve a su sitio original los ficheros cambiados en una o varias
     carpetas de copias (CopiaJAVA, CopiaMIXTO... o una copia guardada).
 
@@ -2738,25 +2947,17 @@ class VentanaDevolver(tk.Toplevel):
     donde se puede deshacer mientras esa copia exista.
     """
 
+    CLAVE = "devolver"
+    NOMBRE = "Devolver al origen"
+    TAMANO = (1080, 720)
+    MINIMO = (860, 540)
     COLUMNAS = ("marca", "fichero", "carpeta", "estado", "origen")
 
     def __init__(self, app, carpetas=None, analizar=False):
         super().__init__(app)
-        self.app = app
-        self.config_app = app.config_app
         self.carpetas = []
-        self.filas = []
-        self.cola = queue.Queue()
-        self.hilo = None
-
-        self.title(TITULO + " - Devolver al origen")
-        self.geometry("1080x660")
-        self.minsize(860, 500)
-        self.configure(bg=P["fondo"])
 
         cfg = self.config_app
-        self.var_estado = tk.StringVar(value="")
-        self.var_resumen = tk.StringVar(value="")
         self.var_explicacion = tk.StringVar(value="")
         self.var_dias = tk.StringVar(value=str(cfg.devoluciones_dias))
         self.var_max = tk.StringVar(value=str(cfg.devoluciones_max))
@@ -2766,16 +2967,22 @@ class VentanaDevolver(tk.Toplevel):
         for carpeta in carpetas or []:
             self._anadir_carpeta(carpeta)
         self._pintar_carpetas()
-        self.protocol("WM_DELETE_WINDOW", self.destroy)
 
         if analizar and self.carpetas:
-            self.after(150, self._analizar)
+            self.programar(150, self._analizar)
+
+    def recibir(self, carpetas=None):
+        """Se ha pedido abrir estando ya en la pila."""
+        for carpeta in carpetas or []:
+            self._anadir_carpeta(carpeta)
+        self._pintar_carpetas()
+        if carpetas:
+            self._analizar()
 
     # -- construccion ---------------------------------------------------------
 
     def _construir(self):
-        marco = ttk.Frame(self, padding=(16, 14, 16, 14))
-        marco.pack(fill="both", expand=True)
+        marco = self.cuerpo
         marco.columnconfigure(0, weight=1)
         marco.rowconfigure(2, weight=1)
 
@@ -2876,14 +3083,13 @@ class VentanaDevolver(tk.Toplevel):
         self.barra_progreso = ttk.Progressbar(pie, mode="indeterminate", length=120)
         ttk.Label(pie, textvariable=self.var_estado, style="Estado.TLabel").grid(
             row=0, column=3, sticky="w", padx=(14, 6))
-        self.boton_devolver = ttk.Button(pie, text="Devolver marcados",
+        self.boton_aplicar = ttk.Button(pie, text="Devolver marcados",
                                          style="Principal.TButton",
                                          command=self._devolver)
-        self.boton_devolver.grid(row=0, column=5)
-        self.boton_devolver.state(["disabled"])
+        self.boton_aplicar.grid(row=0, column=5)
+        self.boton_aplicar.state(["disabled"])
 
     def repintar_tema(self):
-        self.configure(bg=P["fondo"])
         self.tabla.tag_configure("cambiado", foreground=P["filtro"])
         self.tabla.tag_configure("igual", foreground=P["suave"])
         self.tabla.tag_configure("aviso", foreground=P["aviso"])
@@ -2978,8 +3184,6 @@ class VentanaDevolver(tk.Toplevel):
     # -- analisis ---------------------------------------------------------------
 
     def _analizar(self):
-        if self.hilo and self.hilo.is_alive():
-            return
         if not self.carpetas:
             messagebox.showinfo(TITULO, "Anade primero la carpeta donde has hecho "
                                 "los cambios.", parent=self)
@@ -3001,60 +3205,20 @@ class VentanaDevolver(tk.Toplevel):
                 "%s\n\nLas rutas se configuran en Actualizar carpeta."
                 % "\n".join(sin_registro), parent=self)
 
-        self.filas = []
-        self._pintar_tabla()
-        self.boton_analizar.state(["disabled"])
-        self.boton_devolver.state(["disabled"])
-        self.barra_progreso.grid(row=0, column=4, padx=(0, 10))
-        self.barra_progreso.start(12)
-        self.var_estado.set("Analizando...")
-
         excluir = [self.config_app.almacen()] + carpetas
-        avisar = lambda texto: self.cola.put(("estado", texto))
 
-        def trabajo():
-            try:
-                filas = []
-                for carpeta in carpetas:
-                    avisar("Analizando " + nombre_carpeta(carpeta) + "...")
-                    filas.extend(analizar_devolucion(carpeta, raices, excluir, avisar))
-                self.cola.put(("fin", filas))
-            except OSError as error:
-                self.cola.put(("error", str(error)))
+        def trabajo(avisar, cancelar):
+            filas = []
+            for carpeta in carpetas:
+                avisar("Analizando " + nombre_carpeta(carpeta) + "...")
+                filas.extend(analizar_devolucion(carpeta, raices, excluir, avisar,
+                                                 cancelar))
+            return filas
 
-        self.hilo = threading.Thread(target=trabajo, daemon=True)
-        self.hilo.start()
-        self.after(80, self._leer_cola)
+        self._lanzar_analisis(trabajo)
 
-    def _leer_cola(self):
-        try:
-            while True:
-                tipo, dato = self.cola.get_nowait()
-                if tipo == "estado":
-                    self.var_estado.set(dato)
-                elif tipo in ("fin", "error"):
-                    self._fin_analisis(dato if tipo == "fin" else None,
-                                       dato if tipo == "error" else None)
-                    return
-        except queue.Empty:
-            pass
-        try:
-            if self.winfo_exists():
-                self.after(80, self._leer_cola)
-        except tk.TclError:
-            pass
-
-    def _fin_analisis(self, filas, error):
-        self.barra_progreso.stop()
-        self.barra_progreso.grid_remove()
-        self.boton_analizar.state(["!disabled"])
-        if error:
-            self.var_estado.set("Error.")
-            messagebox.showerror(TITULO, "No se ha podido analizar:\n%s" % error,
-                                 parent=self)
-            return
+    def _fin_analisis(self, filas):
         self.filas = filas
-        self.var_estado.set("")
         self._pintar_carpetas()
         self._pintar_tabla()
         if not filas:
@@ -3090,8 +3254,8 @@ class VentanaDevolver(tk.Toplevel):
     def _pintar_resumen(self):
         if not self.filas:
             self.var_resumen.set("")
-            self.boton_devolver.config(text="Devolver marcados")
-            self.boton_devolver.state(["disabled"])
+            self.boton_aplicar.config(text="Devolver marcados")
+            self.boton_aplicar.state(["disabled"])
             return
         cuenta = {}
         for fila in self.filas:
@@ -3102,9 +3266,9 @@ class VentanaDevolver(tk.Toplevel):
                 piezas.append("%d %s" % (cuenta[clave], ESTADOS_DEVOLVER[clave][0].lower()))
         marcados = sum(1 for f in self.filas if f["marcado"])
         self.var_resumen.set("   ·   ".join(piezas))
-        self.boton_devolver.config(text="Devolver marcados (%d)" % marcados
+        self.boton_aplicar.config(text="Devolver marcados (%d)" % marcados
                                    if marcados else "Devolver marcados")
-        self.boton_devolver.state(["!disabled"] if marcados else ["disabled"])
+        self.boton_aplicar.state(["!disabled"] if marcados else ["disabled"])
 
     def _explicar(self):
         indice = self._fila_seleccionada()
@@ -3456,28 +3620,25 @@ def deshacer_devolucion(padre, config, entrada):
     return bool(restaurados)
 
 
-class VentanaHistorial(tk.Toplevel):
+class PantallaHistorial(Pantalla):
     """Historial con filtro (texto, tipo y fechas), exportacion a CSV y
     Deshacer para las devoluciones al origen."""
 
-    def __init__(self, padre, config):
-        super().__init__(padre)
-        self.config_app = config
-        self.visibles = []            # indices de config.historial en pantalla
+    CLAVE = "historial"
+    NOMBRE = "Historial"
+    TAMANO = (1060, 560)
+    MINIMO = (800, 380)
 
-        self.title(TITULO + " - Historial")
-        self.geometry("1000x500")
-        self.minsize(760, 340)
-        self.transient(padre)
-        self.configure(bg=P["fondo"])
+    def __init__(self, app):
+        super().__init__(app)
+        self.visibles = []            # indices de config.historial en pantalla
 
         self.var_texto = tk.StringVar()
         self.var_tipo = tk.StringVar(value=TIPOS_HISTORIAL[0][1])
         self.var_desde = tk.StringVar()
         self.var_hasta = tk.StringVar()
 
-        marco = ttk.Frame(self, padding=12)
-        marco.pack(fill="both", expand=True)
+        marco = self.cuerpo
 
         # --- Filtros ----------------------------------------------------------
         filtros = ttk.Frame(marco)
@@ -3509,9 +3670,8 @@ class VentanaHistorial(tk.Toplevel):
         pie.pack(side="bottom", fill="x", pady=(10, 0))
         self.etiqueta_total = ttk.Label(pie, text="")
         self.etiqueta_total.pack(side="left")
-        ttk.Button(pie, text="Cerrar", command=self.destroy).pack(side="right")
         ttk.Button(pie, text="Vaciar historial",
-                   command=self.vaciar).pack(side="right", padx=(0, 6))
+                   command=self.vaciar).pack(side="right")
         ttk.Button(pie, text="Exportar CSV...",
                    command=self.exportar).pack(side="right", padx=(0, 6))
         self.boton_deshacer = ttk.Button(pie, text="Deshacer devolucion",
@@ -3729,6 +3889,13 @@ class Aplicacion(tk.Tk):
 
         self._ancho_fijado = False
 
+        # Pantallas abiertas encima de la principal, la visible al final.
+        self.pila = []
+        self._ancho_principal = None     # el que tenia al abrir una pantalla
+        self._foco_previo = []           # foco de cada nivel, para devolverlo
+        self._extrayendo = False         # con una copia en marcha no se navega
+        self._cerrar_al_terminar = False
+
         # Extensiones que la global escribio en las lineas la ultima vez que se
         # aplico. Al arrancar no se ha aplicado nada, aunque el campo traiga
         # un valor guardado del config.
@@ -3777,13 +3944,14 @@ class Aplicacion(tk.Tk):
         self.bind_all("<Button-4>", self._rueda_global)    # Linux
         self.bind_all("<Button-5>", self._rueda_global)
 
-        # Cualquier Toplevel que se abra (filtros, historial, el dialogo de
+        # Cualquier Toplevel que se abra (filtros, opciones, el dialogo de
         # nombre de favorito) recibe la barra de titulo del tema al mostrarse.
         self.bind_class("Toplevel", "<Map>", self._al_mostrar_toplevel, add="+")
         self.after(50, lambda: pintar_barra_titulo(self, self._tema_aplicado == "oscuro"))
         self.after(SEGUNDOS_VIGILAR_SISTEMA * 1000, self._vigilar_tema_sistema)
 
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
+        self._enlazar_atajos()
 
         # Copias de devoluciones caducadas: se limpian al arrancar, ademas de
         # tras cada devolucion, por si el programa ha estado dias cerrado.
@@ -3804,7 +3972,8 @@ class Aplicacion(tk.Tk):
 
         Los widgets ttk se actualizan solos al reconfigurar sus estilos. Lo que
         NO es ttk hay que tocarlo a mano: la ventana raiz, los lienzos de los
-        paneles, las estrellas de recientes y los Toplevel abiertos.
+        paneles, las estrellas de recientes, las pantallas abiertas y los
+        dialogos.
         """
         nombre = self._tema_efectivo()
         P.clear()
@@ -3823,12 +3992,12 @@ class Aplicacion(tk.Tk):
             except tk.TclError:
                 PanelDesplazable.instancias.remove(panel)
         self._refrescar_recientes()          # las estrellas son tk.Button
+        for pantalla in self.pila:
+            pantalla.repintar_tema()
         pintar_barra_titulo(self, nombre == "oscuro")
         for hijo in self.winfo_children():
             if isinstance(hijo, tk.Toplevel) and not hijo.overrideredirect():
                 hijo.configure(bg=P["fondo"])
-                if hasattr(hijo, "repintar_tema"):
-                    hijo.repintar_tema()
                 pintar_barra_titulo(hijo, nombre == "oscuro")
 
     def _opciones_tk_clasico(self):
@@ -4080,14 +4249,14 @@ class Aplicacion(tk.Tk):
         self.combo_tema.grid(row=0, column=2, padx=(0, 14))
         self.combo_tema.bind("<<ComboboxSelected>>", self._cambiar_tema)
 
-        ttk.Button(cabecera, text="Actualizar carpeta...",
-                   command=lambda: self._abrir_actualizar()).grid(
-                       row=0, column=3, sticky="e", padx=(0, 6))
-        ttk.Button(cabecera, text="Devolver al origen...",
-                   command=lambda: self._abrir_devolver()).grid(
-                       row=0, column=4, sticky="e", padx=(0, 6))
-        ttk.Button(cabecera, text="Historial",
-                   command=self._abrir_historial).grid(row=0, column=5, sticky="e")
+        self.botones_navegar = []
+        for columna, (texto, orden) in enumerate((
+                ("Actualizar carpeta", self._abrir_actualizar),
+                ("Devolver al origen", self._abrir_devolver),
+                ("Historial", self._abrir_historial)), start=3):
+            boton = ttk.Button(cabecera, text=texto, command=lambda o=orden: o())
+            boton.grid(row=0, column=columna, sticky="e", padx=(6 if columna > 3 else 0, 0))
+            self.botones_navegar.append(boton)
 
         ttk.Separator(padre).grid(row=1, column=0, sticky="ew", pady=(10, 12))
 
@@ -4296,6 +4465,161 @@ class Aplicacion(tk.Tk):
                 return
             widget = getattr(widget, "master", None)
 
+    # -- pantallas ----------------------------------------------------------
+    #
+    # Una sola ventana. self.pila guarda las pantallas abiertas encima de la
+    # principal; solo se ve la ultima. La principal (marco_raiz) no se destruye
+    # nunca: se oculta y al volver sigue como estaba.
+
+    def pantalla_actual(self):
+        return self.pila[-1] if self.pila else None
+
+    def _hay_modal(self):
+        """True con un dialogo modal (o una lista desplegable) abierto. Se
+        pregunta a Tk directamente: grab_current() de tkinter falla con la
+        lista de los Combobox, que no es un widget suyo."""
+        try:
+            return bool(self.tk.call("grab", "current"))
+        except tk.TclError:
+            return False
+
+    def navegacion_libre(self):
+        return not self._extrayendo and not self._hay_modal()
+
+    def mostrar_pantalla(self, clase, crear, recibir):
+        """Abre una pantalla encima de la actual. Si ya hay una de esa clase en
+        la pila, no se duplica: se vuelve a ella y 'recibir' le pasa lo nuevo."""
+        if not self.navegacion_libre():
+            return None
+        existente = next((p for p in self.pila if type(p) is clase), None)
+        if existente is not None:
+            if existente is not self.pantalla_actual():
+                self._guardar_tamano()
+                while self.pila[-1] is not existente:
+                    self._quitar_superior()
+                self._presentar()
+            recibir(existente)
+            return existente
+
+        nueva = crear()                  # si falla, la actual sigue a la vista
+        self._guardar_tamano()
+        self._foco_previo.append(self._foco_actual())
+        self._ocultar_actual()
+        self.pila.append(nueva)
+        self._presentar()
+        nueva.foco_inicial().focus_set()
+        return nueva
+
+    def volver(self):
+        """Cierra la pantalla visible y ensena la de debajo."""
+        if not self.pila or not self.navegacion_libre():
+            return
+        self._guardar_tamano()
+        foco = self._quitar_superior()
+        self._presentar()
+        self.config_app.guardar()
+        try:
+            if foco is not None and foco.winfo_exists():
+                foco.focus_set()
+            else:
+                self.focus_set()
+        except tk.TclError:
+            pass
+
+    def _foco_actual(self):
+        try:
+            return self.focus_get()
+        except (KeyError, tk.TclError):  # el foco esta en un widget interno de Tk
+            return None
+
+    def _quitar_superior(self):
+        pantalla = self.pila.pop()
+        pantalla.al_salir()
+        pantalla.destroy()
+        return self._foco_previo.pop()
+
+    def _ocultar_actual(self):
+        actual = self.pantalla_actual()
+        if actual is None:
+            self._ancho_principal = max(self.winfo_width(), ANCHO_MINIMO)
+            self.marco_raiz.pack_forget()
+        else:
+            actual.pack_forget()
+
+    def _presentar(self):
+        """Pone a la vista la pantalla de arriba, con su titulo y su tamano."""
+        pantalla = self.pantalla_actual()
+        if pantalla is None:
+            self.title(TITULO)
+            self.minsize(ANCHO_MINIMO, ALTO_MINIMO)
+            self.marco_raiz.pack(fill="both", expand=True)
+            self._ajustar_altura()
+            return
+        self.title("%s - %s" % (TITULO, pantalla.NOMBRE))
+        self.minsize(*pantalla.MINIMO)
+        ancho, alto = self.config_app.interfaz["tamanos"].get(
+            pantalla.CLAVE, pantalla.TAMANO)
+        self._fijar_tamano(max(ancho, pantalla.MINIMO[0]), max(alto, pantalla.MINIMO[1]))
+        pantalla.pack(fill="both", expand=True)
+
+    def _guardar_tamano(self):
+        """Apunta el tamano de lo que se ve. Maximizada no cuenta: al restaurar
+        interesa el tamano que tenia antes."""
+        if self.state() != "normal":
+            return
+        pantalla = self.pantalla_actual()
+        self.config_app.interfaz["tamanos"][pantalla.CLAVE if pantalla else "principal"] = [
+            self.winfo_width(), self.winfo_height()]
+
+    def _fijar_tamano(self, ancho, alto):
+        """Cambia el tamano sin que la ventana se salga de su monitor. Con la
+        ventana maximizada no se toca nada."""
+        if self.state() == "zoomed":
+            return
+        self.update_idletasks()
+        izquierda, arriba, derecha, abajo = area_trabajo(self)
+        borde = max(self.winfo_rootx() - self.winfo_x(), 0)
+        titulo = max(self.winfo_rooty() - self.winfo_y(), 0)
+        ancho = min(ancho, derecha - izquierda - 2 * borde)
+        alto = min(alto, abajo - arriba - titulo - borde)
+        geometria = "%dx%d" % (ancho, alto)
+        x, y = self.winfo_x(), self.winfo_y()
+        x_bueno = max(min(x, derecha - ancho - borde), izquierda - borde)
+        y_bueno = max(min(y, abajo - alto - titulo - borde), arriba)
+        if self.winfo_viewable() and (x_bueno < x or y_bueno < y):
+            geometria += "+%d+%d" % (min(x, x_bueno), min(y, y_bueno))
+        self.geometry(geometria)
+
+    # -- atajos ---------------------------------------------------------------
+
+    def _enlazar_atajos(self):
+        for secuencia in ("<Escape>", "<Alt-Left>"):
+            self._atajo(secuencia, self.volver)
+
+    def _atajo(self, secuencia, funcion):
+        def manejador(evento):
+            if not self._atajo_valido(evento):
+                return None
+            funcion()
+            return "break"
+        self.bind_all(secuencia, manejador)
+
+    def _atajo_valido(self, evento):
+        """Los atajos solo valen en la ventana principal, sin nada modal.
+
+        La lista de un Combobox es interna de Tk y llega como texto: su Escape
+        la cierra a ella, no a la pantalla. Y el Escape que cierra un dialogo
+        llega aqui con el dialogo ya destruido."""
+        widget = evento.widget
+        if isinstance(widget, str):
+            return False
+        try:
+            if widget.winfo_toplevel() is not self:
+                return False
+        except (KeyError, tk.TclError):
+            return False
+        return self.navegacion_libre()
+
     # -- altura de la ventana -----------------------------------------------
 
     def _ajustar_altura(self):
@@ -4306,7 +4630,11 @@ class Aplicacion(tk.Tk):
         filas. Si aun asi se pasa del tope de pantalla, se recorta cada
         columna por separado hasta el mismo objetivo: a la izquierda las
         recientes y luego las lineas de origen; a la derecha, favoritos.
+
+        Con otra pantalla delante no se hace nada: al volver se ajusta.
         """
+        if self.pila:
+            return
         self.update_idletasks()
 
         topes = [
@@ -4346,14 +4674,20 @@ class Aplicacion(tk.Tk):
             alto_pedido = self.winfo_reqheight()
 
         alto = max(min(alto_pedido, alto_max), ALTO_MINIMO)
-        # El ancho solo se impone la primera vez; despues se respeta el que
-        # haya dejado el usuario al redimensionar.
+        # El ancho solo se impone la primera vez (el de la ultima sesion) y al
+        # volver de otra pantalla; despues se respeta el que haya dejado el
+        # usuario al redimensionar.
         if not self._ancho_fijado:
-            ancho = min(ANCHO_INICIAL, int(self.winfo_screenwidth() * 0.95))
+            ancho = self.config_app.interfaz["tamanos"].get(
+                "principal", (ANCHO_INICIAL, 0))[0]
+            ancho = max(min(ancho, int(self.winfo_screenwidth() * 0.95)), ANCHO_MINIMO)
             self._ancho_fijado = True
+        elif self._ancho_principal:
+            ancho = self._ancho_principal
+            self._ancho_principal = None
         else:
             ancho = max(self.winfo_width(), ANCHO_MINIMO)
-        self.geometry("%dx%d" % (ancho, alto))
+        self._fijar_tamano(ancho, alto)
 
         for panel, _ in topes:
             panel.programar_revision()
@@ -4903,7 +5237,12 @@ class Aplicacion(tk.Tk):
             self.config_app.guardar()
             self._refrescar_recientes()
             return
-        VentanaContenido(self, carpeta, datos)
+        self._abrir_contenido(carpeta, datos)
+
+    def _abrir_contenido(self, carpeta, datos):
+        self.mostrar_pantalla(PantallaContenido,
+                              lambda: PantallaContenido(self, carpeta, datos),
+                              lambda p: p.cargar(carpeta, datos))
 
     # -- preferencias sueltas ----------------------------------------------
 
@@ -4951,7 +5290,8 @@ class Aplicacion(tk.Tk):
             self.etiqueta_destino_final.config(text="")
 
     def _abrir_historial(self):
-        VentanaHistorial(self, self.config_app)
+        self.mostrar_pantalla(PantallaHistorial, lambda: PantallaHistorial(self),
+                              lambda p: p.rellenar())
 
     def ultima_extraccion(self):
         """Carpeta destino de la extraccion mas reciente que siga en el disco."""
@@ -4964,46 +5304,20 @@ class Aplicacion(tk.Tk):
         return ""
 
     def _abrir_devolver(self, carpetas=None):
-        """Una sola ventana de devolver. Sin carpetas, se abre con la de la
-        ultima extraccion ya puesta (sin analizar: que se vea primero)."""
-        ventana = getattr(self, "ventana_devolver", None)
-        try:
-            abierta = ventana is not None and ventana.winfo_exists()
-        except tk.TclError:
-            abierta = False
-        if abierta:
-            for carpeta in carpetas or []:
-                ventana._anadir_carpeta(carpeta)
-            ventana._pintar_carpetas()
-            if carpetas:
-                ventana._analizar()
-            ventana.deiconify()
-            ventana.lift()
-            ventana.focus_force()
-            return
-        analizar = bool(carpetas)
-        if not carpetas:
-            ultima = self.ultima_extraccion()
-            carpetas = [ultima] if ultima else []
-        self.ventana_devolver = VentanaDevolver(self, carpetas, analizar=analizar)
+        """Sin carpetas, se abre con la de la ultima extraccion ya puesta (sin
+        analizar: que se vea primero)."""
+        def crear():
+            ultima = "" if carpetas else self.ultima_extraccion()
+            return PantallaDevolver(self, carpetas or ([ultima] if ultima else []),
+                                    analizar=bool(carpetas))
+        self.mostrar_pantalla(PantallaDevolver, crear, lambda p: p.recibir(carpetas))
 
     def _abrir_actualizar(self, carpeta=None):
-        """Una sola ventana de actualizar: si ya esta abierta, se trae delante.
-        Desde un reciente llega con su carpeta y analiza directamente."""
-        ventana = getattr(self, "ventana_actualizar", None)
-        try:
-            abierta = ventana is not None and ventana.winfo_exists()
-        except tk.TclError:
-            abierta = False
-        if abierta:
-            if carpeta:
-                ventana._poner_carpeta(carpeta)
-                ventana._analizar()
-            ventana.deiconify()
-            ventana.lift()
-            ventana.focus_force()
-            return
-        self.ventana_actualizar = VentanaActualizar(self, carpeta, analizar=bool(carpeta))
+        """Desde un reciente llega con su carpeta y analiza directamente."""
+        self.mostrar_pantalla(
+            PantallaActualizar,
+            lambda: PantallaActualizar(self, carpeta, analizar=bool(carpeta)),
+            lambda p: p.recibir(carpeta))
 
     # -- extraccion ---------------------------------------------------------
 
@@ -5075,7 +5389,7 @@ class Aplicacion(tk.Tk):
         return fusionadas, None
 
     def _iniciar_extraccion(self):
-        if self.hilo and self.hilo.is_alive():
+        if self._extrayendo or self.pila:
             return
 
         rutas, error = self._recoger_lineas()
@@ -5148,6 +5462,9 @@ class Aplicacion(tk.Tk):
 
         # El boton de extraer pasa a ser el de cancelar mientras dura la copia.
         self._evento_cancelar.clear()
+        self._extrayendo = True
+        for boton in self.botones_navegar:
+            boton.state(["disabled"])
         self.boton_extraer.config(text="Cancelar extraccion",
                                   command=self._cancelar_extraccion)
         self.barra.config(maximum=len(ficheros), value=0)
@@ -5195,12 +5512,15 @@ class Aplicacion(tk.Tk):
         return eleccion == "extraer"
 
     def _cancelar_extraccion(self):
-        if self.hilo and self.hilo.is_alive():
+        if self._extrayendo:
             self._evento_cancelar.set()
             self.boton_extraer.state(["disabled"])
             self.var_estado.set("Cancelando...")
 
     def _restaurar_boton_extraer(self):
+        self._extrayendo = False
+        for boton in self.botones_navegar:
+            boton.state(["!disabled"])
         self.boton_extraer.config(text="Extraer ficheros",
                                   command=self._iniciar_extraccion)
         self.boton_extraer.state(["!disabled"])
@@ -5363,6 +5683,15 @@ class Aplicacion(tk.Tk):
                 mensaje = self.cola.get_nowait()
                 tipo = mensaje[0]
 
+                if self._cerrar_al_terminar and tipo in ("error", "cancelado", "fin"):
+                    # Se pidio salir a media copia: el hilo ya ha dejado todo en
+                    # su sitio, asi que ahora si.
+                    if tipo == "fin":
+                        self._apuntar_extraccion(*mensaje[1:])
+                    self._extrayendo = False
+                    self._cerrar()
+                    return
+
                 if tipo == "avance":
                     _, indice, total, nombre = mensaje
                     self.barra.config(value=indice)
@@ -5400,17 +5729,20 @@ class Aplicacion(tk.Tk):
 
         self.after(60, self._procesar_cola)
 
-    def _finalizar(self, copiados, fallidos, destino, rutas, muestras,
-                   guardado=None, error_guardado=None, error_registro=None):
-        self._restaurar_boton_extraer()
-        self.var_estado.set("Hecho. %d ficheros copiados." % copiados)
-
-        # Recientes se apunta al TERMINAR: una extraccion cancelada no cuenta.
+    def _apuntar_extraccion(self, copiados, _fallidos, destino, rutas, _muestras,
+                            guardado=None, *_resto):
+        """Recientes se apunta al TERMINAR: una extraccion cancelada no cuenta."""
         self.config_app.anadir_reciente(rutas)
         self.config_app.anadir_historial(copiados, rutas, destino)
         if guardado:
             self.config_app.asignar_guardado(rutas, guardado)
         self.config_app.guardar()
+
+    def _finalizar(self, copiados, fallidos, destino, rutas, muestras,
+                   guardado=None, error_guardado=None, error_registro=None):
+        self._restaurar_boton_extraer()
+        self.var_estado.set("Hecho. %d ficheros copiados." % copiados)
+        self._apuntar_extraccion(copiados, fallidos, destino, rutas, muestras, guardado)
         self._refrescar_recientes()
         self._refrescar_estrella()
 
@@ -5448,6 +5780,20 @@ class Aplicacion(tk.Tk):
     # -- cierre --------------------------------------------------------------
 
     def _cerrar(self):
+        if self._extrayendo:
+            # Cortar el hilo en seco dejaria la carpeta a medias: se cancela
+            # bien y la ventana se cierra cuando haya terminado de recoger.
+            if not self._cerrar_al_terminar and messagebox.askyesno(
+                    TITULO, "Hay una extraccion en marcha.\n\nCancelarla y salir?"):
+                if self._extrayendo:
+                    self._cerrar_al_terminar = True
+                    self._cancelar_extraccion()
+                else:
+                    self._cerrar()       # ha terminado mientras se preguntaba
+            return
+        self._guardar_tamano()
+        for pantalla in reversed(self.pila):
+            pantalla.al_salir()
         self.config_app.extension = normalizar_extension(self.var_extension.get())
         destino = self.var_destino.get().strip()
         if destino:
