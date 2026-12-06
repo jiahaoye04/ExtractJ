@@ -24,6 +24,7 @@ Solo usa la biblioteca estandar de Python (tkinter incluido).
 
 import contextlib
 import csv
+import difflib
 import filecmp
 import hashlib
 import json
@@ -42,7 +43,7 @@ import unicodedata
 import zipfile
 import zlib
 from datetime import datetime
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 
 # ---------------------------------------------------------------------------
 # Constantes
@@ -204,6 +205,7 @@ TEXTO_TODOS = "todos los tipos"
 MS_APLICAR_GLOBAL = 500
 
 FUENTE = "Segoe UI"
+FUENTE_CODIGO = "Consolas"
 
 # Temas. "sistema" sigue al de Windows; los otros dos lo fuerzan.
 TEMAS = [
@@ -248,6 +250,13 @@ PALETAS = {
         "desactivado": "#a3a3a3",
         "aviso": "#9a6700",
         "error": "#b3261e",
+        # Panel de diferencias: fondo de cada tipo de linea y, mas fuerte, el
+        # trozo que cambia dentro de una linea.
+        "dif_borrada": "#fbdfdc",
+        "dif_anadida": "#daf2dd",
+        "dif_cambiada": "#fdf1d0",
+        "dif_trozo": "#f4cb6a",
+        "dif_hueco": "#e8e8e8",
     },
     # Gris carbon, no negro puro: el negro absoluto cansa y hace que los
     # bordes de las tarjetas se pierdan. Las tarjetas van un punto mas
@@ -288,6 +297,11 @@ PALETAS = {
         "desactivado": "#6a7078",
         "aviso": "#e3b341",
         "error": "#ff8a80",
+        "dif_borrada": "#4d2c2e",
+        "dif_anadida": "#25432d",
+        "dif_cambiada": "#423820",
+        "dif_trozo": "#7d6420",
+        "dif_hueco": "#222427",
     },
 }
 
@@ -939,6 +953,274 @@ def contar_grupos(filas, grupos):
     """{clave de pestana: cuantas filas tiene}."""
     return {clave: sum(1 for f in filas if fila_en_grupo(f, clave, grupos))
             for clave, _, _ in grupos}
+
+
+# ---------------------------------------------------------------------------
+# Diferencias lado a lado
+# ---------------------------------------------------------------------------
+#
+# Todo esto es calculo puro, sin interfaz: corre en un hilo. El resultado es una
+# lista de filas ya alineadas, una por renglon del panel:
+#   (tipo, numero izq, texto izq, numero der, texto der, trozos izq, trozos der)
+# tipo: 'igual', 'cambiada', 'borrada' (solo a la izquierda) o 'anadida' (solo a
+# la derecha). Donde no hay linea, numero y texto son None. Los trozos son
+# parejas (inicio, fin) de lo que cambia dentro de la linea.
+
+_PATRON_LINEA = re.compile(r"([^\r\n]*)(\r\n|\r|\n|$)")
+_PATRON_PIEZA = re.compile(r"\w+|\s+|[^\w\s]")
+_NOMBRE_SALTO = {"\r\n": " [CRLF]", "\n": " [LF]", "\r": " [CR]", "": " [sin salto final]"}
+
+# Por encima de esto se renuncia a afinar, para no tardar segundos.
+MAX_LINEAS_SIN_ATAJOS = 4000         # SequenceMatcher sin autojunk
+MAX_PAREJAS_AFINADAS = 600           # emparejar por parecido en un bloque
+MAX_LARGO_AFINADO = 4000             # detalle por palabras dentro de una linea
+
+TEXTO_SOLO_ESPACIOS = "Solo cambian espacios o finales de linea"
+TEXTO_SOLO_CODIFICACION = "El texto es el mismo: solo cambia la codificacion del fichero"
+TEXTO_IDENTICOS = "Son iguales"
+TEXTO_BINARIO = "Fichero binario: no se puede comparar"
+
+
+def partir_lineas(texto):
+    """[(linea, salto)] conservando que salto lleva cada una. No se usa
+    splitlines porque corta tambien por caracteres que no son saltos."""
+    lineas = [m.groups() for m in _PATRON_LINEA.finditer(texto)]
+    if lineas and lineas[-1] == ("", ""):
+        lineas.pop()                     # tras el ultimo salto no hay linea
+    return lineas
+
+
+def linea_sin_espacios(linea):
+    """La linea como la ve 'Ignorar espacios': sin los del final y con los
+    repetidos (o tabuladores) reducidos a uno."""
+    return re.sub(r"\s+", " ", linea).rstrip()
+
+
+def opcodes_lineas(a, b):
+    """Como SequenceMatcher.get_opcodes, quitando antes lo comun del principio
+    y del final, que en un fichero retocado es casi todo."""
+    inicio, tope = 0, min(len(a), len(b))
+    while inicio < tope and a[inicio] == b[inicio]:
+        inicio += 1
+    fin = 0
+    while fin < tope - inicio and a[len(a) - 1 - fin] == b[len(b) - 1 - fin]:
+        fin += 1
+    medio_a, medio_b = a[inicio:len(a) - fin], b[inicio:len(b) - fin]
+    opcodes = [("equal", 0, inicio, 0, inicio)] if inicio else []
+    if medio_a or medio_b:
+        # autojunk ignora las lineas muy repetidas (llaves, blancos) y alinea
+        # peor; solo se deja para ficheros enormes, donde sin el tarda mucho.
+        comparador = difflib.SequenceMatcher(
+            None, medio_a, medio_b,
+            autojunk=max(len(medio_a), len(medio_b)) > MAX_LINEAS_SIN_ATAJOS)
+        opcodes.extend((t, i1 + inicio, i2 + inicio, j1 + inicio, j2 + inicio)
+                       for t, i1, i2, j1, j2 in comparador.get_opcodes())
+    if fin:
+        opcodes.append(("equal", len(a) - fin, len(a), len(b) - fin, len(b)))
+    return opcodes
+
+
+def emparejar_bloque(a, b):
+    """Parejas (i, j) de un bloque sustituido; None en el lado que no tiene.
+
+    Con las mismas lineas en los dos lados, una a una. Si no, se buscan las que
+    mas se parecen: cambiar una linea y anadir otra encima no debe pintar las
+    dos como si no tuvieran nada que ver.
+    """
+    n, m = len(a), len(b)
+    if n != m and n * m <= MAX_PAREJAS_AFINADAS:
+        parecido = [[0.0] * m for _ in range(n)]
+        for i in range(n):
+            for j in range(m):
+                valor = difflib.SequenceMatcher(None, a[i][:200], b[j][:200],
+                                                autojunk=False).ratio()
+                parecido[i][j] = valor if valor >= 0.4 else 0.0
+        mejor = [[0.0] * (m + 1) for _ in range(n + 1)]
+        for i in range(n - 1, -1, -1):
+            for j in range(m - 1, -1, -1):
+                mejor[i][j] = max(mejor[i + 1][j], mejor[i][j + 1],
+                                  mejor[i + 1][j + 1] + parecido[i][j])
+        if mejor[0][0] > 0:
+            parejas, i, j = [], 0, 0
+            while i < n and j < m:
+                if parecido[i][j] and mejor[i][j] == mejor[i + 1][j + 1] + parecido[i][j]:
+                    parejas.append((i, j))
+                    i, j = i + 1, j + 1
+                elif mejor[i][j] == mejor[i + 1][j]:
+                    parejas.append((i, None))
+                    i += 1
+                else:
+                    parejas.append((None, j))
+                    j += 1
+            parejas.extend((k, None) for k in range(i, n))
+            parejas.extend((None, k) for k in range(j, m))
+            return parejas
+    return [(k if k < n else None, k if k < m else None) for k in range(max(n, m))]
+
+
+def _unir_trozos(trozos):
+    unidos = []
+    for inicio, fin in trozos:
+        if inicio == fin:
+            continue
+        if unidos and unidos[-1][1] == inicio:
+            unidos[-1] = (unidos[-1][0], fin)
+        else:
+            unidos.append((inicio, fin))
+    return tuple(unidos)
+
+
+def trozos_cambiados(izq, der, ignorar_espacios):
+    """Que parte de cada linea cambia, por palabras: (trozos izq, trozos der)."""
+    if max(len(izq), len(der)) > MAX_LARGO_AFINADO:
+        # Lineas kilometricas (js minificado): desde donde empiezan a diferir
+        # hasta donde vuelven a coincidir.
+        inicio, tope = 0, min(len(izq), len(der))
+        while inicio < tope and izq[inicio] == der[inicio]:
+            inicio += 1
+        fin = 0
+        while fin < tope - inicio and izq[-1 - fin] == der[-1 - fin]:
+            fin += 1
+        return (_unir_trozos([(inicio, len(izq) - fin)]),
+                _unir_trozos([(inicio, len(der) - fin)]))
+
+    piezas_i, piezas_d = _PATRON_PIEZA.findall(izq), _PATRON_PIEZA.findall(der)
+
+    def claves(piezas):
+        if not ignorar_espacios:
+            return piezas
+        return [" " if pieza.isspace() else pieza for pieza in piezas]
+
+    def posiciones(piezas):
+        lugares, total = [0], 0
+        for pieza in piezas:
+            total += len(pieza)
+            lugares.append(total)
+        return lugares
+
+    pos_i, pos_d = posiciones(piezas_i), posiciones(piezas_d)
+    trozos_i, trozos_d = [], []
+    comparador = difflib.SequenceMatcher(None, claves(piezas_i), claves(piezas_d),
+                                         autojunk=False)
+    for tipo, i1, i2, j1, j2 in comparador.get_opcodes():
+        if tipo != "equal":
+            trozos_i.append((pos_i[i1], pos_i[i2]))
+            trozos_d.append((pos_d[j1], pos_d[j2]))
+    if ignorar_espacios:                 # los espacios del final no cuentan
+        trozos_i = [t for t in trozos_i if izq[t[0]:t[1]].strip() or izq[t[1]:].strip()]
+        trozos_d = [t for t in trozos_d if der[t[0]:t[1]].strip() or der[t[1]:].strip()]
+    return _unir_trozos(trozos_i), _unir_trozos(trozos_d)
+
+
+def construir_filas(texto_izq, texto_der, ignorar_espacios=True):
+    """Las filas alineadas de los dos textos."""
+    izq, der = partir_lineas(texto_izq), partir_lineas(texto_der)
+    if ignorar_espacios:
+        claves_i = [linea_sin_espacios(t) for t, _ in izq]
+        claves_d = [linea_sin_espacios(t) for t, _ in der]
+    else:
+        claves_i = [t + s for t, s in izq]
+        claves_d = [t + s for t, s in der]
+
+    filas = []
+    for tipo, i1, i2, j1, j2 in opcodes_lineas(claves_i, claves_d):
+        if tipo == "equal":
+            filas.extend(("igual", i + 1, izq[i][0], j + 1, der[j][0], (), ())
+                         for i, j in zip(range(i1, i2), range(j1, j2)))
+            continue
+        for i, j in emparejar_bloque(claves_i[i1:i2], claves_d[j1:j2]):
+            if j is None:
+                filas.append(("borrada", i1 + i + 1, izq[i1 + i][0], None, None, (), ()))
+            elif i is None:
+                filas.append(("anadida", None, None, j1 + j + 1, der[j1 + j][0], (), ()))
+            else:
+                (t_i, s_i), (t_d, s_d) = izq[i1 + i], der[j1 + j]
+                if claves_i[i1 + i] == claves_d[j1 + j]:
+                    filas.append(("igual", i1 + i + 1, t_i, j1 + j + 1, t_d, (), ()))
+                    continue
+                trozos_i, trozos_d = trozos_cambiados(t_i, t_d, ignorar_espacios)
+                if not ignorar_espacios and s_i != s_d:
+                    # El salto no se ve: se escribe al final de la linea.
+                    for texto, salto, trozos in ((t_i, s_i, "i"), (t_d, s_d, "d")):
+                        nota = _NOMBRE_SALTO[salto]
+                        extra = ((len(texto), len(texto) + len(nota)),)
+                        if trozos == "i":
+                            t_i, trozos_i = texto + nota, trozos_i + extra
+                        else:
+                            t_d, trozos_d = texto + nota, trozos_d + extra
+                filas.append(("cambiada", i1 + i + 1, t_i, j1 + j + 1, t_d,
+                              trozos_i, trozos_d))
+    return filas
+
+
+def bloques_de_filas(filas):
+    """Posicion de la primera fila de cada bloque de cambios seguidos."""
+    bloques, dentro = [], False
+    for indice, fila in enumerate(filas):
+        if fila[0] == "igual":
+            dentro = False
+        elif not dentro:
+            bloques.append(indice)
+            dentro = True
+    return bloques
+
+
+def contar_cambios(filas):
+    """(anadidas, borradas). Una linea cambiada cuenta en los dos, como en git."""
+    anadidas = sum(1 for f in filas if f[0] in ("anadida", "cambiada"))
+    borradas = sum(1 for f in filas if f[0] in ("borrada", "cambiada"))
+    return anadidas, borradas
+
+
+def _leer_fuente(fuente):
+    """Los bytes de una ruta (str) o los propios bytes."""
+    if isinstance(fuente, bytes):
+        return fuente
+    with open(fuente, "rb") as fichero:
+        return fichero.read()
+
+
+def comparar_fuentes(izquierda, derecha, ignorar_espacios=True, forzar=False):
+    """Compara dos ficheros (rutas o bytes). Devuelve un dict:
+
+        {"filas": [...], "nota": str}        nota: si no hay diferencias, por que
+        {"mensaje": str, "forzar": bool}     no se ha comparado; con 'forzar',
+                                             se puede pedir igualmente
+    """
+    try:
+        if not forzar:
+            for fuente in (izquierda, derecha):
+                octetos = len(fuente) if isinstance(fuente, bytes) else os.path.getsize(fuente)
+                if octetos > MAX_BYTES_TEXTO:
+                    return {"mensaje": "Fichero grande (%s): no se compara solo"
+                                       % formatear_tamano(octetos), "forzar": True}
+        bytes_i, bytes_d = _leer_fuente(izquierda), _leer_fuente(derecha)
+    except OSError as error:
+        return {"mensaje": "No se ha podido leer: %s" % error, "forzar": False}
+
+    texto_i, texto_d = decodificar_texto(bytes_i), decodificar_texto(bytes_d)
+    if texto_i is None or texto_d is None:
+        return {"mensaje": TEXTO_BINARIO, "forzar": False}
+
+    filas = construir_filas(texto_i, texto_d, ignorar_espacios)
+    nota = ""
+    if not bloques_de_filas(filas):
+        if bytes_i == bytes_d:
+            nota = TEXTO_IDENTICOS
+        elif texto_i == texto_d:
+            nota = TEXTO_SOLO_CODIFICACION
+        else:
+            nota = TEXTO_SOLO_ESPACIOS
+    return {"filas": filas, "nota": nota}
+
+
+def firma_fichero(ruta):
+    """(fecha, tamano), para saber si hay que volver a comparar."""
+    try:
+        datos = os.stat(ruta)
+        return datos.st_mtime_ns, datos.st_size
+    except (OSError, TypeError, ValueError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -2381,6 +2663,382 @@ class Pantalla(ttk.Frame):
         super().destroy()
 
 
+class PanelDiferencias(ttk.Frame):
+    """Dos ficheros lado a lado, con las lineas alineadas.
+
+    Son cuatro Text de solo lectura (numeros y texto de cada lado) con el mismo
+    numero de renglones, asi que basta con igualar su desplazamiento. Para que
+    tambien cuadre el horizontal, cada pareja de renglones se rellena con
+    espacios hasta el mismo largo: Text calcula su recorrido con lo que tiene a
+    la vista.
+    """
+
+    COLUMNAS_TABULADOR = 4
+    MS_ESPERA = 120                      # recorrer la tabla con las flechas no
+    #                                      debe lanzar una comparacion por fila
+
+    def __init__(self, padre, pantalla, al_plegar):
+        super().__init__(padre)
+        self.pantalla = pantalla
+        self.config_app = pantalla.config_app
+        self.cola = queue.Queue()
+        self.peticion = None             # lo que se esta ensenando
+        self.modo = "actual"             # comparacion elegida en un conflicto
+        self.filas, self.bloques, self.bloque = [], [], -1
+        self._turno = 0                  # cada comparacion anula a las anteriores
+        self._clave = None
+        self._tarea = None
+        self._leyendo = False
+
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(2, weight=1)
+
+        # --- Cabecera -----------------------------------------------------------
+        cabecera = ttk.Frame(self)
+        cabecera.grid(row=0, column=0, sticky="ew", pady=(6, 4))
+        ttk.Button(cabecera, text="\u25be Diferencias", style="Barra.TButton",
+                   command=al_plegar).pack(side="left")
+        self.etiqueta_resumen = ttk.Label(cabecera, text="", style="Suave.TLabel")
+        self.boton_siguiente = ttk.Button(cabecera, text="\u2193", style="Pequeno.TButton",
+                                          command=lambda: self.ir_a_bloque(1))
+        self.boton_siguiente.pack(side="right")
+        self.boton_anterior = ttk.Button(cabecera, text="\u2191", style="Pequeno.TButton",
+                                         command=lambda: self.ir_a_bloque(-1))
+        self.boton_anterior.pack(side="right", padx=(10, 4))
+        for boton, texto in ((self.boton_siguiente, "Cambio siguiente (Alt+Abajo)"),
+                             (self.boton_anterior, "Cambio anterior (Alt+Arriba)")):
+            AyudaEmergente(pantalla.app, boton, texto).vincular(boton)
+        self.var_ignorar = tk.BooleanVar(value=self.config_app.interfaz["ignorar_espacios"])
+        ttk.Checkbutton(cabecera, text="Ignorar espacios y finales de linea",
+                        variable=self.var_ignorar,
+                        command=self._cambiar_ignorar).pack(side="right")
+        self.etiqueta_resumen.pack(side="left", padx=(10, 0))
+
+        # --- Que se compara (solo en los conflictos) ------------------------------
+        self.marco_modos = ttk.Frame(self)
+        self.botones_modo, self.ayudas_modo = {}, {}
+        for clave, texto in (("actual", "Copia y original actual"),
+                             ("tuyo", "Lo que cambiaste tu"),
+                             ("original", "Lo que cambio el original")):
+            boton = ttk.Button(self.marco_modos, text=texto, style="Pestana.TButton",
+                               command=lambda c=clave: self.elegir_modo(c))
+            boton.pack(side="left", padx=(0, 4))
+            self.botones_modo[clave] = boton
+            self.ayudas_modo[clave] = AyudaEmergente(pantalla.app, boton, "")
+            self.ayudas_modo[clave].vincular(boton)
+
+        # --- Textos -------------------------------------------------------------
+        zona = ttk.Frame(self)
+        zona.grid(row=2, column=0, sticky="nsew")
+        zona.columnconfigure(1, weight=1, uniform="lados")
+        zona.columnconfigure(3, weight=1, uniform="lados")
+        zona.rowconfigure(1, weight=1)
+        self.zona = zona
+        self.titulo_izq = ttk.Label(zona, text="", style="Suave.TLabel")
+        self.titulo_izq.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.titulo_der = ttk.Label(zona, text="", style="Suave.TLabel")
+        self.titulo_der.grid(row=0, column=2, columnspan=2, sticky="w", padx=(6, 0))
+
+        self.fuente = tkfont.Font(self, family=FUENTE_CODIGO, size=10)
+        tabulador = self.fuente.measure(" " * self.COLUMNAS_TABULADOR)
+        opciones = dict(height=3, wrap="none", bd=0, highlightthickness=0, padx=4, pady=0,
+                        font=self.fuente, cursor="arrow", state="disabled", undo=False)
+        self.num_izq = tk.Text(zona, width=5, takefocus=0, **opciones)
+        self.texto_izq = tk.Text(zona, width=20, tabs=(tabulador,), **opciones)
+        self.num_der = tk.Text(zona, width=5, takefocus=0, **opciones)
+        self.texto_der = tk.Text(zona, width=20, tabs=(tabulador,), **opciones)
+        self.todos = (self.num_izq, self.texto_izq, self.num_der, self.texto_der)
+        for columna, texto in enumerate(self.todos):
+            texto.grid(row=1, column=columna, sticky="nsew",
+                       padx=(6, 0) if columna == 2 else 0)
+            texto.configure(yscrollcommand=self._al_mover_y)
+        for texto in (self.num_izq, self.num_der):
+            texto.tag_configure("derecha", justify="right")
+        for texto in (self.texto_izq, self.texto_der):
+            texto.configure(xscrollcommand=self._al_mover_x, cursor="xterm")
+            texto.bind("<Button-1>", lambda e: e.widget.focus_set(), add="+")
+            texto.bind("<<Copy>>", self._copiar)
+        self.barra_y = ttk.Scrollbar(zona, orient="vertical", command=self._mover_y)
+        self.barra_y.grid(row=1, column=4, sticky="ns")
+        self.barra_x = ttk.Scrollbar(zona, orient="horizontal", command=self._mover_x)
+        self.barra_x.grid(row=2, column=0, columnspan=4, sticky="ew")
+
+        # --- Mensaje, cuando no hay nada que ensenar ------------------------------
+        self.marco_mensaje = ttk.Frame(self)
+        self.etiqueta_mensaje = ttk.Label(self.marco_mensaje, text="", style="Suave.TLabel",
+                                          justify="center", wraplength=700)
+        self.etiqueta_mensaje.pack(pady=(24, 8))
+        self.boton_forzar = ttk.Button(self.marco_mensaje, text="Comparar igualmente",
+                                       command=lambda: self._comparar(forzar=True))
+        for secuencia, paso in (("<Alt-Down>", 1), ("<Alt-Up>", -1)):
+            for widget in (self.texto_izq, self.texto_der):
+                widget.bind(secuencia, lambda _e, s=paso: self.ir_a_bloque(s))
+
+        self.repintar_tema()
+        self.mostrar(None)
+
+    def repintar_tema(self):
+        for texto in self.todos:
+            es_numero = texto in (self.num_izq, self.num_der)
+            texto.configure(bg=P["fondo"] if es_numero else P["campo"],
+                            fg=P["muy_suave"] if es_numero else P["texto"],
+                            selectbackground=P["seleccion"],
+                            selectforeground=P["seleccion_texto"],
+                            inactiveselectbackground=P["seleccion"])
+            for tipo in ("borrada", "anadida", "cambiada", "hueco", "trozo"):
+                texto.tag_configure(tipo, background=P["dif_" + tipo])
+            texto.tag_raise("trozo")
+            texto.tag_raise("sel")
+
+    # -- desplazamiento comun ------------------------------------------------------
+
+    def _mover_y(self, *orden):
+        self.texto_izq.yview(*orden)     # los demas le siguen por _al_mover_y
+
+    def _mover_x(self, *orden):
+        self.texto_izq.xview(*orden)
+
+    def _al_mover_y(self, primero, ultimo):
+        self.barra_y.set(primero, ultimo)
+        for texto in self.todos:
+            if abs(texto.yview()[0] - float(primero)) > 1e-6:
+                texto.yview_moveto(primero)
+
+    def _al_mover_x(self, primero, ultimo):
+        self.barra_x.set(primero, ultimo)
+        for texto in (self.texto_izq, self.texto_der):
+            if abs(texto.xview()[0] - float(primero)) > 1e-6:
+                texto.xview_moveto(primero)
+
+    def _copiar(self, evento):
+        """Al portapapeles, sin los espacios de relleno de cada renglon."""
+        try:
+            elegido = evento.widget.get("sel.first", "sel.last")
+        except tk.TclError:
+            return "break"
+        self.clipboard_clear()
+        self.clipboard_append("\n".join(l.rstrip() for l in elegido.split("\n")))
+        return "break"
+
+    # -- que se ensena ---------------------------------------------------------------
+
+    def mostrar(self, peticion):
+        """peticion = None (nada seleccionado) o un dict:
+
+            izquierda, derecha   rutas que comparar
+            titulo_izq, titulo_der
+            entra_izquierda      True si lo de la izquierda es lo que va a entrar
+                                 (Actualizar): sus lineas son las que se anaden
+            motivo               texto si no hay con que comparar
+            conflicto            True para ofrecer las tres comparaciones
+            base                 bytes del texto base, o None
+        """
+        anterior = self.peticion
+        self.peticion = peticion
+        if peticion is None or anterior is None \
+                or anterior.get("derecha") != peticion.get("derecha"):
+            self.modo = "actual"
+        if peticion and peticion.get("base") is None:
+            self.modo = "actual"
+        self._pintar_modos()
+        self._preparar()
+
+    def _pintar_modos(self):
+        peticion = self.peticion
+        if not peticion or not peticion.get("conflicto") or peticion.get("motivo"):
+            self.marco_modos.grid_remove()
+            return
+        self.marco_modos.grid(row=1, column=0, sticky="w", pady=(0, 4))
+        hay_base = peticion.get("base") is not None
+        for clave, boton in self.botones_modo.items():
+            boton.config(style="PestanaActiva.TButton" if clave == self.modo
+                         else "Pestana.TButton")
+            boton.state(["!disabled"] if clave == "actual" or hay_base else ["disabled"])
+        explicaciones = {
+            "actual": "Los dos ficheros tal como estan ahora.",
+            "tuyo": "De como se extrajo a como esta tu copia.",
+            "original": "De como se extrajo a como esta ahora el original.",
+        }
+        for clave, ayuda in self.ayudas_modo.items():
+            ayuda.texto = explicaciones[clave] if clave == "actual" or hay_base else (
+                "No disponible: no se guardo el texto de este fichero al extraerlo\n"
+                "(carpeta de antes de la 3.0, binario o de mas de 2 MB).")
+
+    def elegir_modo(self, modo):
+        self.modo = modo
+        self._pintar_modos()
+        self._preparar()
+
+    def _cambiar_ignorar(self):
+        self.config_app.interfaz["ignorar_espacios"] = bool(self.var_ignorar.get())
+        self.config_app.guardar()
+        self._preparar()
+
+    def _fuentes(self):
+        """(izquierda, derecha, titulo izq, titulo der) segun el modo."""
+        q = self.peticion
+        if self.modo == "tuyo":
+            return q["base"], q["derecha"], "Como se extrajo", "Tu copia"
+        if self.modo == "original":
+            return q["base"], q["izquierda"], "Como se extrajo", "Original actual"
+        return q["izquierda"], q["derecha"], q["titulo_izq"], q["titulo_der"]
+
+    def _preparar(self):
+        """Decide si hay que comparar y lo programa. Si lo pedido es justo lo
+        que ya se ve, no se toca: se perderia el punto de lectura."""
+        peticion = self.peticion
+        if not self.config_app.interfaz["diferencias_abierto"]:
+            self._clave = None           # plegado: ya se comparara al abrirlo
+            return
+        if peticion is None or peticion.get("motivo"):
+            self._anular()
+            self._clave = None
+            self._mensaje(peticion["motivo"] if peticion
+                          else "Selecciona un fichero para ver sus diferencias")
+            return
+        clave = (peticion["izquierda"], firma_fichero(peticion["izquierda"]),
+                 peticion["derecha"], firma_fichero(peticion["derecha"]),
+                 self.modo, bool(self.var_ignorar.get()))
+        if clave == self._clave:
+            return
+        self._anular()
+        self._clave = clave
+        self.etiqueta_resumen.config(text="Comparando...")
+        self._tarea = self.pantalla.programar(self.MS_ESPERA, self._comparar)
+
+    def _anular(self):
+        self._turno += 1
+        if self._tarea is not None:
+            self.pantalla.desprogramar(self._tarea)
+            self._tarea = None
+
+    def _comparar(self, forzar=False):
+        self._anular()
+        turno = self._turno
+        izquierda, derecha, _, _ = self._fuentes()
+        ignorar = bool(self.var_ignorar.get())
+        self.etiqueta_resumen.config(text="Comparando...")
+        self.boton_forzar.pack_forget()
+
+        def hilo():
+            try:
+                resultado = comparar_fuentes(izquierda, derecha, ignorar, forzar)
+            except Exception as error:   # que no se quede en 'Comparando...'
+                resultado = {"mensaje": "No se ha podido comparar: %s" % error,
+                             "forzar": False}
+            self.cola.put((turno, resultado))
+
+        threading.Thread(target=hilo, daemon=True).start()
+        if not self._leyendo:
+            self._leyendo = True
+            self.pantalla.programar(30, self._leer_cola)
+
+    def _leer_cola(self):
+        try:
+            while True:
+                turno, resultado = self.cola.get_nowait()
+                if turno != self._turno:
+                    continue             # ya se ha seleccionado otra cosa
+                self._leyendo = False
+                if "filas" in resultado:
+                    self._pintar(resultado)
+                else:
+                    self._mensaje(resultado["mensaje"], resultado["forzar"])
+                return
+        except queue.Empty:
+            pass
+        self.pantalla.programar(30, self._leer_cola)
+
+    # -- pintar ------------------------------------------------------------------------
+
+    def _mensaje(self, texto, forzar=False):
+        self.filas, self.bloques, self.bloque = [], [], -1
+        self.zona.grid_remove()
+        self.marco_mensaje.grid(row=2, column=0, sticky="nsew")
+        self.etiqueta_mensaje.config(text=texto)
+        self.boton_forzar.pack_forget()
+        if forzar:
+            self.boton_forzar.pack()
+        self.etiqueta_resumen.config(text="")
+        self._pintar_botones()
+
+    def _pintar_botones(self):
+        for boton in (self.boton_anterior, self.boton_siguiente):
+            boton.state(["!disabled"] if self.bloques else ["disabled"])
+
+    def _pintar(self, resultado):
+        filas = resultado["filas"]
+        self.filas = filas
+        self.bloques = bloques_de_filas(filas)
+        self.bloque = -1
+        _, _, titulo_izq, titulo_der = self._fuentes()
+        self.titulo_izq.config(text=titulo_izq)
+        self.titulo_der.config(text=titulo_der)
+        self.marco_mensaje.grid_remove()
+        self.zona.grid()
+
+        # En Actualizar lo que entra es lo de la izquierda: esas lineas son las
+        # que se anaden, aunque al comparar salgan como 'solo a la izquierda'.
+        invertir = self.modo == "actual" and self.peticion.get("entra_izquierda")
+        color = {"borrada": "anadida", "anadida": "borrada"} if invertir else {}
+        anadidas, borradas = contar_cambios(filas)
+        if invertir:
+            anadidas, borradas = borradas, anadidas
+        if resultado["nota"]:
+            self.etiqueta_resumen.config(text=resultado["nota"])
+        else:
+            self.etiqueta_resumen.config(text="+%d \u2212%d \u00b7 %s" % (
+                anadidas, borradas, "1 bloque" if len(self.bloques) == 1
+                else "%d bloques" % len(self.bloques)))
+
+        piezas = {texto: [] for texto in self.todos}
+        for tipo, n_izq, t_izq, n_der, t_der, trozos_izq, trozos_der in filas:
+            largo = max(self._largo(t_izq), self._largo(t_der))
+            etiqueta = color.get(tipo, tipo)
+            for numero, contenido, trozos, num, texto in (
+                    (n_izq, t_izq, trozos_izq, self.num_izq, self.texto_izq),
+                    (n_der, t_der, trozos_der, self.num_der, self.texto_der)):
+                tag = "hueco" if numero is None else etiqueta
+                piezas[num] += ["%s\n" % ("" if numero is None else numero),
+                                ("derecha", tag)]
+                contenido = contenido or ""
+                previo = 0
+                for inicio, fin in trozos:
+                    if inicio > previo:
+                        piezas[texto] += [contenido[previo:inicio], (tag,)]
+                    piezas[texto] += [contenido[inicio:fin], (tag, "trozo")]
+                    previo = fin
+                relleno = " " * (largo - self._largo(contenido))
+                piezas[texto] += [contenido[previo:] + relleno + "\n", (tag,)]
+
+        ancho = max(4, len(str(len(filas))) + 1)
+        for texto in self.todos:
+            texto.configure(state="normal")
+            texto.delete("1.0", "end")
+            if piezas[texto]:
+                texto.insert("end", *piezas[texto])
+                texto.delete("end-1c")   # el ultimo salto pintaria un renglon vacio
+            texto.configure(state="disabled")
+            texto.xview_moveto(0)
+            texto.yview_moveto(0)
+        self.num_izq.configure(width=ancho)
+        self.num_der.configure(width=ancho)
+        self._pintar_botones()
+        if self.bloques:
+            self.ir_a_bloque(1)
+
+    def _largo(self, texto):
+        return len((texto or "").expandtabs(self.COLUMNAS_TABULADOR))
+
+    def ir_a_bloque(self, paso):
+        """Al cambio siguiente (1) o anterior (-1), dejando algo de contexto."""
+        if self.bloques:
+            self.bloque = max(0, min(self.bloque + paso, len(self.bloques) - 1))
+            fila = self.bloques[self.bloque]
+            self.texto_izq.yview(max(fila - 2, 0))
+        return "break"
+
+
 class TablaRevision(ttk.Frame):
     """Vista previa comun de Devolver y Actualizar: pestanas por grupos, orden
     por columnas y casilla por fila.
@@ -2417,13 +3075,15 @@ class TablaRevision(ttk.Frame):
             boton.pack(side="left", padx=(0, 4))
             self.pestanas[clave] = boton
 
-        marco = ttk.Frame(self)
-        marco.grid(row=1, column=0, sticky="nsew")
+        # Tabla arriba y diferencias debajo, con el reparto que se quiera.
+        self.reparto = ttk.PanedWindow(self, orient="vertical")
+        self.reparto.grid(row=1, column=0, sticky="nsew")
+        marco = ttk.Frame(self.reparto)
         marco.columnconfigure(0, weight=1)
         marco.rowconfigure(0, weight=1)
-        self.marco_tabla = marco
+        self.reparto.add(marco, weight=1)
         self.arbol = ttk.Treeview(marco, columns=[c[0] for c in columnas],
-                                  show="headings", selectmode="browse", height=6)
+                                  show="headings", selectmode="browse", height=4)
         for clave, _, ancho, anclaje, estira in columnas:
             self.arbol.column(clave, width=ancho, anchor=anclaje, stretch=estira)
             if clave in COLUMNAS_ORDENABLES[self.clave]:
@@ -2439,6 +3099,15 @@ class TablaRevision(ttk.Frame):
         self.arbol.bind("<Double-1>", lambda e: self._doble_clic(e, al_doble_clic))
         self.arbol.bind("<<TreeviewSelect>>", lambda _e: self.al_seleccionar())
 
+        self.panel = PanelDiferencias(self.reparto, pantalla, self.alternar_panel)
+        # Con el panel plegado queda esta barra para volver a abrirlo.
+        self.barra_plegada = ttk.Button(self, text="\u25b8 Diferencias",
+                                        style="Barra.TButton", command=self.alternar_panel)
+        # Alt+flecha es del panel; sin esto moveria tambien la seleccion.
+        self.arbol.bind("<Alt-Down>", lambda _e: self.panel.ir_a_bloque(1))
+        self.arbol.bind("<Alt-Up>", lambda _e: self.panel.ir_a_bloque(-1))
+        self._colocar_panel()
+
         self._pintar_cabeceras()
         self._pintar_pestanas()
         self.repintar_tema()
@@ -2449,6 +3118,48 @@ class TablaRevision(ttk.Frame):
         for etiqueta, color in (("cambiado", "filtro"), ("igual", "suave"),
                                 ("aviso", "aviso"), ("error", "error")):
             self.arbol.tag_configure(etiqueta, foreground=P[color])
+        self.panel.repintar_tema()
+
+    # -- panel de diferencias -------------------------------------------------------
+
+    def _colocar_panel(self):
+        if self.config_app.interfaz["diferencias_abierto"]:
+            self.barra_plegada.grid_remove()
+            self.reparto.add(self.panel, weight=1)
+            self.pantalla.programar(1, self._aplicar_reparto)
+        else:
+            self.barra_plegada.grid(row=2, column=0, sticky="w", pady=(6, 0))
+
+    def _aplicar_reparto(self, intentos=20):
+        """La barra divisoria solo se puede colocar con la pantalla ya visible y
+        con su tamano bueno."""
+        self.update_idletasks()
+        alto = self.reparto.winfo_height()
+        if len(self.reparto.panes()) < 2:
+            return
+        if alto <= 10 or not self.reparto.winfo_ismapped():
+            if intentos:
+                self.pantalla.programar(30, lambda: self._aplicar_reparto(intentos - 1))
+            return
+        fraccion = self.config_app.interfaz["reparto"].get(self.clave, 0.38)
+        self.reparto.sashpos(0, int(alto * fraccion))
+
+    def guardar_reparto(self):
+        alto = self.reparto.winfo_height()
+        if len(self.reparto.panes()) == 2 and alto > 10 and self.reparto.winfo_ismapped():
+            fraccion = self.reparto.sashpos(0) / float(alto)
+            self.config_app.interfaz["reparto"][self.clave] = round(
+                max(0.1, min(fraccion, 0.9)), 3)
+
+    def alternar_panel(self):
+        interfaz = self.config_app.interfaz
+        if interfaz["diferencias_abierto"]:
+            self.guardar_reparto()
+            self.reparto.forget(self.panel)
+        interfaz["diferencias_abierto"] = not interfaz["diferencias_abierto"]
+        self.config_app.guardar()
+        self._colocar_panel()
+        self.al_seleccionar()
 
     # -- orden ------------------------------------------------------------------
 
@@ -2657,8 +3368,40 @@ class PantallaRevision(Pantalla):
         self.filas = filas
         self.tabla.poner_filas(filas)
 
+    # Titulos de los dos lados del panel de diferencias.
+    TITULOS_DIFERENCIAS = ("Original", "Copia")
+    ENTRA_IZQUIERDA = False
+
     def _al_seleccionar(self):
         """Ha cambiado la fila seleccionada (o su contenido)."""
+        if self.tabla:
+            fila = self.tabla.seleccionada()
+            self.tabla.panel.mostrar(self._peticion(fila) if fila else None)
+
+    def _peticion(self, fila):
+        """Lo que tiene que ensenar el panel de diferencias para una fila."""
+        motivo = None
+        if not fila["origen"]:
+            if fila.get("perdido"):
+                motivo = "El original ya no existe:\n%s" % fila["perdido"]
+            else:
+                motivo = {
+                    "varios": "Hay %d originales posibles. Elige uno con doble clic para "
+                              "ver las diferencias." % len(fila["candidatos"]),
+                    "no_registrado": "No viene de la extraccion (nuevo o renombrado): no "
+                                     "tiene original con el que comparar.",
+                }.get(fila["estado"], "No se ha encontrado el original. Indicalo con "
+                                      "doble clic para ver las diferencias.")
+        conflicto = fila["estado"] == "conflicto"
+        return {
+            "izquierda": fila["origen"], "derecha": fila["local"],
+            "titulo_izq": self.TITULOS_DIFERENCIAS[0],
+            "titulo_der": self.TITULOS_DIFERENCIAS[1],
+            "entra_izquierda": self.ENTRA_IZQUIERDA,
+            "motivo": motivo, "conflicto": conflicto,
+            "base": leer_base(fila["carpeta"], fila["nombre"], fila.get("base"))
+            if conflicto else None,
+        }
 
     @staticmethod
     def _texto_origen(fila):
@@ -2701,6 +3444,7 @@ class PantallaRevision(Pantalla):
 
     def al_salir(self):
         self._cancelar_analisis()
+        self.tabla.guardar_reparto()
 
     def _fin_ocupado(self):
         self.barra_progreso.stop()
@@ -2891,8 +3635,8 @@ class PantallaActualizar(PantallaRevision):
 
     CLAVE = "actualizar"
     NOMBRE = "Actualizar carpeta"
-    TAMANO = (1040, 700)
-    MINIMO = (820, 520)
+    TAMANO = (1180, 860)
+    MINIMO = (900, 600)
     COLUMNAS = (("marca", "", 34, "center", False),
                 ("fichero", "Fichero", 230, "w", False),
                 ("estado", "Estado", 130, "w", False),
@@ -2902,6 +3646,9 @@ class PantallaActualizar(PantallaRevision):
     MARCABLES = ("cambiado",)
     GRUPOS = GRUPOS_ACTUALIZAR
     TEXTO_APLICAR = "Actualizar marcados"
+    TITULOS_DIFERENCIAS = ("Original (lo que va a entrar)",
+                           "Copia (lo que se va a sobrescribir)")
+    ENTRA_IZQUIERDA = True
 
     def __init__(self, app, carpeta=None, analizar=False):
         super().__init__(app)
@@ -3304,8 +4051,8 @@ class PantallaDevolver(PantallaRevision):
 
     CLAVE = "devolver"
     NOMBRE = "Devolver al origen"
-    TAMANO = (1080, 720)
-    MINIMO = (860, 540)
+    TAMANO = (1180, 860)
+    MINIMO = (900, 600)
     COLUMNAS = (("marca", "", 34, "center", False),
                 ("fichero", "Fichero", 220, "w", False),
                 ("carpeta", "Carpeta", 130, "w", False),
@@ -3366,7 +4113,7 @@ class PantallaDevolver(PantallaRevision):
                    command=self._elegir_carpeta).pack(side="right", padx=(0, 6))
 
         self.tabla_carpetas = ttk.Treeview(bloque, columns=("ruta", "registro"),
-                                           show="tree", height=3, selectmode="browse")
+                                           show="tree", height=2, selectmode="browse")
         self.tabla_carpetas.column("#0", width=0, stretch=False)
         self.tabla_carpetas.column("ruta", anchor="w", stretch=True)
         self.tabla_carpetas.column("registro", anchor="w", width=300, stretch=False)
@@ -3531,6 +4278,7 @@ class PantallaDevolver(PantallaRevision):
         fila = self.tabla.seleccionada() if self.tabla else None
         self.var_explicacion.set(
             EXPLICACION_DEVOLVER.get(fila["estado"], "") if fila else "")
+        super()._al_seleccionar()
 
     def _elegir_origen(self):
         fila = self.tabla.seleccionada()
@@ -4401,6 +5149,10 @@ class Aplicacion(tk.Tk):
         e.configure("Horizontal.TProgressbar", background=P["acento"],
                     troughcolor=P["canal"], bordercolor=P["borde"],
                     lightcolor=P["acento"], darkcolor=P["acento"])
+
+        e.configure("TPanedwindow", background=P["fondo"])
+        e.configure("Sash", sashthickness=7, gripcount=12, background=P["boton"],
+                    bordercolor=P["borde"], lightcolor=P["borde"], darkcolor=P["borde"])
 
         # -- tabla del historial -----------------------------------------------
         e.configure("Treeview", background=P["tarjeta"], fieldbackground=P["tarjeta"],
