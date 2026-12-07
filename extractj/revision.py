@@ -14,6 +14,7 @@ from extractj.registro import (
 )
 from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
+from extractj.textos import tx
 
 PREFIJO_CONSTANTE = "Constante"
 
@@ -30,52 +31,21 @@ SUBCARPETA_ANTES_DESHACER = "_antes_de_deshacer"
 DIRS_IGNORADOS = {".git", ".svn", ".hg", ".idea", ".settings", ".metadata",
                   "node_modules", "bin", "build", "target", "out", "classes"}
 
-# Estados de cada fichero en la vista previa: (etiqueta, etiqueta de color).
+# Estados de cada fichero y el tono con que se pinta. Su nombre esta en los
+# textos ('estado.cambiado') y, al devolver, tambien lo que significa.
 ESTADOS = {
-    "cambiado": ("Cambiado", "cambiado"),
-    "igual": ("Igual", "igual"),
-    "actualizado": ("Actualizado", "igual"),
-    "varios": ("Varios candidatos", "aviso"),
-    "no_encontrado": ("No encontrado", "error"),
-    "error": ("Error al leer", "error"),
+    "cambiado": "cambiado", "igual": "normal", "actualizado": "hecho",
+    "varios": "aviso", "no_encontrado": "error", "error": "error",
 }
 
 # Estados al devolver al origen. Los MARCABLES son los que se pueden enviar;
 # solo 'cambiado' sale marcado de serie.
 ESTADOS_DEVOLVER = {
-    "cambiado": ("Cambiado", "cambiado"),
-    "igual": ("Igual", "igual"),
-    "devuelto": ("Devuelto", "igual"),
-    "conflicto": ("Conflicto", "aviso"),
-    "sin_referencia": ("Sin referencia", "aviso"),
-    "origen_nuevo": ("Cambio el original", "igual"),
-    "no_registrado": ("No registrado", "igual"),
-    "varios": ("Varios candidatos", "aviso"),
-    "no_encontrado": ("No encontrado", "error"),
-    "error": ("Error al leer", "error"),
+    "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho",
+    "conflicto": "aviso", "sin_referencia": "aviso", "origen_nuevo": "normal",
+    "no_registrado": "normal", "varios": "aviso", "no_encontrado": "error", "error": "error",
 }
 MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia"}
-EXPLICACION_DEVOLVER = {
-    "cambiado": "Solo ha cambiado la copia: se puede devolver sin riesgo.",
-    "conflicto": "Han cambiado la copia Y el original. Si lo devuelves, se pierde "
-                 "lo del original (queda en la copia de seguridad).",
-    "sin_referencia": "No hay registro de como era al extraerlo: no se sabe si el "
-                      "original ha cambiado por su lado.",
-    "origen_nuevo": "Solo ha cambiado el original: no hay nada que devolver.",
-    "no_registrado": "No viene de la extraccion (nuevo o renombrado): se ignora.",
-    "igual": "La copia y el original son iguales: no hay nada que devolver.",
-    "devuelto": "Devuelto en esta sesion. Se puede deshacer desde el historial.",
-    "varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
-    "no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
-    "error": "No se ha podido leer la copia o el original.",
-}
-VIAS = {
-    "registro": "Registro",
-    "package": "Package",
-    "nombre": "Nombre",
-    "elegido": "Elegido a mano",
-    "": "",
-}
 
 # Orden de los estados en las tablas: por importancia, no alfabetico. Arriba, lo
 # que pide una decision; abajo, lo que no tiene nada que hacer.
@@ -83,24 +53,24 @@ ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "varios", "no_encont
                  "error", "devuelto", "actualizado", "origen_nuevo", "no_registrado",
                  "igual"]
 
-# Pestanas de las tablas: (clave, etiqueta, estados). None = no depende del
-# estado: 'todos' son todos y 'marcados', los que tienen la casilla puesta.
+# Pestanas de las tablas: (clave, estados). None = no depende del estado: 'todos'
+# son todos y 'marcados', los que tienen la casilla puesta.
 _PROBLEMAS = ("varios", "no_encontrado", "error")
 GRUPOS_DEVOLVER = [
-    ("todos", "Todos", None),
-    ("marcados", "Marcados", None),
-    ("pendientes", "Para devolver", ("cambiado", "conflicto", "sin_referencia")),
-    ("hechos", "Devueltos", ("devuelto",)),
-    ("sin_cambios", "Sin cambios", ("igual", "origen_nuevo", "no_registrado")),
-    ("problemas", "Problemas", _PROBLEMAS),
+    ("todos", None),
+    ("marcados", None),
+    ("pendientes", ("cambiado", "conflicto", "sin_referencia")),
+    ("hechos", ("devuelto",)),
+    ("sin_cambios", ("igual", "origen_nuevo", "no_registrado")),
+    ("problemas", _PROBLEMAS),
 ]
 GRUPOS_ACTUALIZAR = [
-    ("todos", "Todos", None),
-    ("marcados", "Marcados", None),
-    ("pendientes", "Para actualizar", ("cambiado",)),
-    ("hechos", "Actualizados", ("actualizado",)),
-    ("sin_cambios", "Sin cambios", ("igual",)),
-    ("problemas", "Problemas", _PROBLEMAS),
+    ("todos", None),
+    ("marcados", None),
+    ("pendientes", ("cambiado",)),
+    ("hechos", ("actualizado",)),
+    ("sin_cambios", ("igual",)),
+    ("problemas", _PROBLEMAS),
 ]
 _PATRON_PACKAGE = re.compile(
     rb"^\s*package\s+([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*;", re.M)
@@ -152,7 +122,7 @@ def indexar_por_nombre(raices, nombres, excluir, avisar=None, cancelar=None):
     indice = {}
     for raiz in raices:
         if avisar:
-            avisar("Buscando por nombre en " + acortar(raiz, 60) + "...")
+            avisar(tx("analisis.buscando", ruta=acortar(raiz, 60)))
         for carpeta, subcarpetas, ficheros in os.walk(raiz):
             comprobar_cancelado(cancelar)
             subcarpetas[:] = [
@@ -197,11 +167,11 @@ def aviso_ramas(filas):
     varios = len(cambios) > 1 or sum(cambios.values()) < len(filas)
     lineas = []
     for (antes, ahora), cuantos in sorted(cambios.items(), key=lambda c: -c[1]):
-        linea = "Extrajiste en '%s' y ahora el repo esta en '%s'" % (antes, ahora)
-        lineas.append(linea + "  (%d de %d ficheros)" % (cuantos, len(filas))
+        linea = tx("rama.aviso", antes=antes, ahora=ahora)
+        lineas.append(tx("rama.aviso_parte", aviso=linea, n=cuantos, total=len(filas))
                       if varios else linea)
     if len(lineas) > 3:
-        lineas = lineas[:3] + ["... y %d cambios de rama mas" % (len(lineas) - 3)]
+        lineas = lineas[:3] + [tx("rama.aviso_mas", n=len(lineas) - 3)]
     return "\n".join(lineas)
 
 
@@ -263,7 +233,7 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
                 fila["candidatos"], fila["via"] = _sin_repetidos(encontrados), "nombre"
 
     if avisar:
-        avisar("Comparando contenidos...")
+        avisar(tx("analisis.comparando"))
     for fila in filas:
         comprobar_cancelado(cancelar)
         resolver_fila(fila)
@@ -306,7 +276,7 @@ def ordenar_filas(filas, columna, inverso=False):
         if columna == "carpeta":
             return texto_orden(nombre_carpeta(fila.get("carpeta", "")))
         if columna == "via":
-            return texto_orden(VIAS.get(fila.get("via", ""), ""))
+            return texto_orden(fila.get("via") and tx("via.%s" % fila["via"]))
         if columna == "origen":
             # Sin original van juntas al final: su texto es un aviso, no una ruta.
             return (0 if fila.get("origen") else 1, texto_orden(fila.get("origen")))
@@ -322,14 +292,14 @@ def fila_en_grupo(fila, clave, grupos):
         return True
     if clave == "marcados":
         return bool(fila.get("marcado"))
-    estados = next(e for c, _, e in grupos if c == clave)
+    estados = next(e for c, e in grupos if c == clave)
     return fila["estado"] in estados
 
 
 def contar_grupos(filas, grupos):
     """{clave de pestana: cuantas filas tiene}."""
     return {clave: sum(1 for f in filas if fila_en_grupo(f, clave, grupos))
-            for clave, _, _ in grupos}
+            for clave, _ in grupos}
 
 
 def estado_devolucion(local_h, origen_h, base_h):
@@ -405,7 +375,7 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
                     hallados[fila["nombre"]] = evaluar_devolucion(fila)
             filas = [hallados.get(f["nombre"], f) for f in filas]
         if avisar:
-            avisar("Comparando contenidos...")
+            avisar(tx("analisis.comparando"))
         return anotar_ramas(filas, carpeta)
 
     filas = analizar_carpeta(carpeta, raices, excluir, avisar, cancelar)

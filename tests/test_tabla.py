@@ -52,7 +52,7 @@ class Pestanas(unittest.TestCase):
         for grupos, estados in ((GRUPOS_DEVOLVER, ESTADOS_DEVOLVER),
                                 (GRUPOS_ACTUALIZAR, ESTADOS)):
             for estado in estados:
-                en = [c for c, _, e in grupos if e and estado in e]
+                en = [c for c, e in grupos if e and estado in e]
                 self.assertEqual(len(en), 1, estado)
 
     def test_contadores(self):

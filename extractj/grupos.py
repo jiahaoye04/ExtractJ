@@ -2,9 +2,10 @@
 
 import os
 
-from extractj.filtros import clave_filtros, normalizar_filtros, resumen_filtros
-from extractj.nombres import TEXTO_TODOS, formatear_extensiones, nombre_carpeta_destino
-from extractj.rutas import acortar, normalizar_ruta
+from extractj.filtros import clave_filtros, filtros_activos, normalizar_filtros, resumen_filtros
+from extractj.nombres import formatear_extensiones, nombre_carpeta_destino
+from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
+from extractj.textos import plural, tx
 
 
 def clave_reciente(grupo):
@@ -66,7 +67,7 @@ def resumen_originales(originales):
 def resumen_rutas(rutas, maximo=52):
     """'C:\\...\\proyecto  (+2)' para mostrar un grupo en una sola linea."""
     if not rutas:
-        return "(sin rutas)"
+        return tx("grupo.sin_rutas")
     texto = acortar(rutas[0].get("ruta", ""), maximo)
     if len(rutas) > 1:
         texto += "  (+%d)" % (len(rutas) - 1)
@@ -87,7 +88,8 @@ def resumen_extensiones(rutas):
                 todas.append(ext)
     texto = formatear_extensiones(sorted(todas))
     if alguna_todas:
-        texto = (texto + " + " + TEXTO_TODOS) if texto else TEXTO_TODOS
+        todos = tx("nombre.todos")
+        texto = (texto + " + " + todos) if texto else todos
     return texto
 
 
@@ -97,13 +99,32 @@ def detalle_grupo(rutas, carpeta=""):
     for numero, entrada in enumerate(rutas, start=1):
         lineas.append("%d. %s" % (numero, entrada.get("ruta", "")))
         texto = "     " + (formatear_extensiones(entrada.get("extensiones", []))
-                           or TEXTO_TODOS)
+                           or tx("nombre.todos"))
         filtros = resumen_filtros(entrada.get("filtros"))
         if filtros:
-            texto += "  \u00b7  " + filtros
+            texto += "  ·  " + filtros
         if not entrada.get("subcarpetas", True):
-            texto += "  \u00b7  solo este nivel"
+            texto += "  ·  " + tx("grupo.solo_nivel")
         lineas.append(texto)
     if carpeta:
-        lineas.append("Carpeta de extraccion: " + nombre_carpeta_destino(rutas, carpeta))
+        lineas.append(tx("grupo.carpeta", carpeta=nombre_carpeta_destino(rutas, carpeta)))
     return "\n".join(lineas)
+
+
+def titulo_grupo(rutas):
+    """Nombre de la primera carpeta, con (+N) si hay mas."""
+    texto = nombre_carpeta(rutas[0]["ruta"])
+    return texto + " (+%d)" % (len(rutas) - 1) if len(rutas) > 1 else texto
+
+
+def info_grupo(rutas, carpeta=""):
+    """'.java .jsp  ·  3 carpetas  ·  con filtros', bajo el nombre de un grupo."""
+    piezas = [resumen_extensiones(rutas),
+              rutas[0]["ruta"] if len(rutas) == 1 else plural("carpetas", len(rutas))]
+    if any(filtros_activos(r.get("filtros")) for r in rutas):
+        piezas.append(tx("grupo.con_filtros"))
+    if any(not r.get("subcarpetas", True) for r in rutas):
+        piezas.append(tx("grupo.sin_subcarpetas"))
+    if carpeta:
+        piezas.append(tx("grupo.en", carpeta=nombre_carpeta_destino(rutas, carpeta)))
+    return "  ·  ".join(piezas)

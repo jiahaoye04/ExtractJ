@@ -1,0 +1,17 @@
+{
+  "base": "oscuro",
+  "tokens": {
+    "fondo": "#202020",
+    "superficie": "#2b2b2b",
+    "texto": "#e8e8e8",
+    "texto_tenue": "#9c9c9c",
+    "borde": "#3d3d3d",
+    "boton": "#2f2f2f",
+    "boton_activo": "#3b3b3b",
+    "acento": "#4c9aff",
+    "acento_texto": "#06182e",
+    "error": "#ff7b72",
+    "tooltip_fondo": "#101010",
+    "tooltip_texto": "#f0f0f0"
+  }
+}

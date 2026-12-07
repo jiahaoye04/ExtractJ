@@ -19,6 +19,7 @@ def _leer_head(git):
         # Con el formato reftable HEAD lleva un valor de relleno.
         return "" if rama == ".invalid" else rama
     if re.match(r"[0-9a-fA-F]{40}", texto):
+        # Se guarda en los registros y se compara: no es un texto de la interfaz.
         return "separado en " + texto[:7].lower()
     return ""
 

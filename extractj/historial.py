@@ -3,13 +3,7 @@
 from datetime import datetime
 
 # Tipos de entrada del historial, para filtrar y exportar.
-TIPOS_HISTORIAL = [
-    ("", "Todos"),
-    ("extraccion", "Extracciones"),
-    ("actualizacion", "Actualizaciones"),
-    ("devolucion", "Devoluciones"),
-    ("deshacer", "Deshacer"),
-]
+TIPOS_HISTORIAL = ("", "extraccion", "actualizacion", "devolucion", "deshacer")
 
 
 def tipo_historial(entrada):

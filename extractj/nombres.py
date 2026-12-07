@@ -2,13 +2,14 @@
 
 import re
 
+from extractj.textos import tx
+
 PREFIJO_CARPETA = "Copia"
 SUFIJO_MIXTO = "MIXTO"
 SUFIJO_TODO = "TODO"
 MARCA_EXTENSION = "{EXT}"    # en un nombre propio, se cambia por el sufijo
 NOMBRES_RESERVADOS = ({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
                       | {d + n for d in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3"})
-TEXTO_TODOS = "todos los tipos"
 
 # Lista blanca de extensiones admitidas. Si la extension escrita no esta aqui,
 # se considera invalida y no se lanza la extraccion.
@@ -120,17 +121,17 @@ def error_nombre_carpeta(nombre):
         return ""
     prohibidos = sorted({c for c in nombre if c in '\\/:*?"<>|'})
     if prohibidos:
-        return "El nombre de carpeta no puede llevar  %s" % " ".join(prohibidos)
+        return tx("nombre.prohibidos", caracteres=" ".join(prohibidos))
     if any(ord(c) < 32 for c in nombre):
-        return "El nombre de carpeta lleva caracteres no validos"
+        return tx("nombre.no_validos")
     if nombre in (".", ".."):
-        return "'%s' no es un nombre de carpeta" % nombre
+        return tx("nombre.no_es", nombre=nombre)
     if nombre[-1] in " .":
-        return "El nombre de carpeta no puede acabar en espacio ni en punto"
+        return tx("nombre.acaba")
     if nombre.split(".")[0].rstrip().upper() in NOMBRES_RESERVADOS:
-        return "'%s' es un nombre reservado de Windows" % nombre
+        return tx("nombre.reservado", nombre=nombre)
     if len(nombre) > 200:
-        return "El nombre de carpeta es demasiado largo"
+        return tx("nombre.largo")
     return ""
 
 

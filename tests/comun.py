@@ -9,9 +9,13 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
-from extractj import rutas
+from extractj import rutas, winapi
+from extractj.formulario import linea_vacia
+from extractj.puente import Puente
 
 PROGRAMA = os.path.realpath(tempfile.mkdtemp(prefix="extractj_pruebas_"))
 atexit.register(shutil.rmtree, PROGRAMA, True)
@@ -52,3 +56,74 @@ class CasoTemporal(unittest.TestCase):
     def leer_config(self):
         with open(os.path.join(PROGRAMA, "config.json"), "r", encoding="utf-8") as f:
             return json.load(f)
+
+
+class VentanaFalsa:
+    """Lo que el Puente le pide a la ventana."""
+
+    def __init__(self):
+        self.cerrada = threading.Event()
+        self.elegida = None
+
+    def ensenar(self):
+        pass
+
+    def barra_titulo(self, oscura):
+        self.oscura = oscura
+
+    def elegir_carpeta(self, inicial):
+        return self.elegida
+
+    def geometria(self):
+        return (10, 20, 900, 700, False)
+
+    def cerrar(self):
+        self.cerrada.set()
+
+
+class CasoPuente(CasoTemporal):
+    """El Puente sin ventana. `respuestas` contesta a las preguntas por orden: un
+    valor, o una función que recibe el diálogo. Si faltan, la prueba falla."""
+
+    def setUp(self):
+        super().setUp()
+        self.eventos, self.dialogos, self.respuestas = [], [], []
+        self.acabada = threading.Event()
+        self.ultimo = None
+        self.abrir_puente()
+        for nombre in ("abrir_ruta", "mostrar_en_carpeta", "abrir_carpeta"):
+            doble = mock.patch.object(winapi, nombre, return_value=True)
+            setattr(self, nombre, doble.start())
+            self.addCleanup(doble.stop)
+
+    def abrir_puente(self):
+        self.ventana = VentanaFalsa()
+        self.puente = Puente(self.recibir, self.ventana)
+
+    def recibir(self, evento):
+        json.dumps(evento)                   # todo lo que sale tiene que caber en JSON
+        self.eventos.append(evento)
+        if evento["tipo"] == "pregunta":
+            self.dialogos.append(evento["dialogo"])
+            respuesta = self.respuestas.pop(0) if self.respuestas else None
+            if callable(respuesta):
+                respuesta = respuesta(evento["dialogo"])
+            self.puente.responder(evento["tarea"], respuesta)
+        elif evento["tipo"] in ("fin", "cancelada", "error"):
+            self.ultimo = evento
+            self.acabada.set()
+
+    def hacer(self, metodo, *argumentos, tipo="fin"):
+        """Lanza una tarea, espera a que acabe y devuelve su resultado."""
+        self.acabada.clear()
+        getattr(self.puente, metodo)("t", *argumentos)
+        self.assertTrue(self.acabada.wait(20), "la tarea no acaba")
+        self.assertEqual(self.ultimo["tipo"], tipo, self.ultimo)
+        self.assertEqual(self.respuestas, [], "quedan respuestas sin usar")
+        return self.ultimo.get("resultado")
+
+    def formulario(self, *rutas, **cambios):
+        return {"extension": "", "filtro_modo": "contiene", "incluir": "", "excluir": "",
+                "destino": self.tmp, "nombre_carpeta": "",
+                "lineas": [{**linea_vacia(), "ruta": r, "extensiones": e} for r, e in rutas],
+                **cambios}

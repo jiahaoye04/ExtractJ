@@ -14,8 +14,9 @@ from extractj.nombres import formatear_extensiones, normalizar_extension, parsea
 from extractj.registro import borrar_carpeta_guardada, escritura_atomica
 from extractj.revision import PREFIJO_CONSTANTE
 from extractj.rutas import FICHERO_CONFIG, almacen_por_defecto, directorio_programa, normalizar_ruta
+from extractj.temas import TEMAS_APP, normalizar_semillas
 
-VERSION_CONFIG = 5
+VERSION_CONFIG = 6
 MAX_HISTORIAL = 200
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
 RECIENTES_POR_DEFECTO = 3
@@ -26,19 +27,11 @@ MAX_DEVOLUCIONES_DEFECTO = 10
 TOPE_DIAS_DEVOLUCION = 365
 TOPE_DEVOLUCIONES = 100
 
-# Temas. "sistema" sigue al de Windows; los otros dos lo fuerzan.
-TEMAS = [
-    ("sistema", "Sistema"),
-    ("claro", "Claro"),
-    ("oscuro", "Oscuro"),
-]
-
 # Columnas por las que se puede ordenar cada tabla de revision.
 COLUMNAS_ORDENABLES = {
     "devolver": ("fichero", "carpeta", "estado", "origen"),
     "actualizar": ("fichero", "estado", "via", "origen"),
 }
-PANTALLAS_CON_TAMANO = ("principal", "historial", "devolver", "actualizar", "contenido")
 
 
 def interfaz_por_defecto():
@@ -48,7 +41,8 @@ def interfaz_por_defecto():
         "diferencias_abierto": True,
         "ignorar_espacios": True,
         "reparto": {},           # {pantalla: fraccion del alto para la tabla}
-        "tamanos": {},           # {pantalla: [ancho, alto]}
+        "ventana": None,         # [x, y, ancho, alto] en píxeles físicos
+        "maximizada": False,
     }
 
 
@@ -66,7 +60,7 @@ def normalizar_interfaz(bruto):
             limpio["orden"][clave] = {"columna": valor["columna"],
                                       "inverso": bool(valor.get("inverso", False))}
 
-    for clave in ("diferencias_abierto", "ignorar_espacios"):
+    for clave in ("diferencias_abierto", "ignorar_espacios", "maximizada"):
         if isinstance(bruto.get(clave), bool):
             limpio[clave] = bruto[clave]
 
@@ -77,29 +71,28 @@ def normalizar_interfaz(bruto):
             if isinstance(valor, (int, float)) and 0.1 <= valor <= 0.9:
                 limpio["reparto"][clave] = round(float(valor), 3)
 
-    tamanos = bruto.get("tamanos")
-    if isinstance(tamanos, dict):
-        for clave in PANTALLAS_CON_TAMANO:
-            valor = tamanos.get(clave)
-            if (isinstance(valor, (list, tuple)) and len(valor) == 2
-                    and all(isinstance(v, int) and 100 <= v <= 20000 for v in valor)):
-                limpio["tamanos"][clave] = list(valor)
+    ventana = bruto.get("ventana")
+    if (isinstance(ventana, list) and len(ventana) == 4
+            and all(type(v) is int and abs(v) <= 100000 for v in ventana)
+            and min(ventana[2:]) >= 100):
+        limpio["ventana"] = list(ventana)
     return limpio
 
 
 class Configuracion:
     """Lectura y escritura del config.json situado junto al programa.
 
-    Formato 5: favoritos y recientes son GRUPOS; cada ruta lleva filtros y
+    Formato 6: favoritos y recientes son GRUPOS; cada ruta lleva filtros y
     si baja o no a subcarpetas, y cada grupo, el nombre de la carpeta de
     extraccion ("" = automatico).
         favorito = {"nombre": str, "nombre_carpeta": str,
                     "rutas": [{"ruta": str, "extensiones": [], "filtros": {},
                                "subcarpetas": bool}]}
         reciente = {"rutas": [...], "nombre_carpeta": str}
-    Ademas, "interfaz" guarda el orden de las tablas, el panel de diferencias
-    y el tamano de cada pantalla.
-    Los formatos 1 a 4 se migran al cargar (sin 'subcarpetas' = True y sin
+    Ademas, "tema_propio" son las semillas de Mi tema (los colores se calculan) e
+    "interfaz" guarda el orden de las tablas, el panel de diferencias y el sitio
+    de la ventana. Hasta el 5 guardaba un tamano por pantalla, que ya no se usa.
+    Los formatos 1 a 5 se migran al cargar (sin 'subcarpetas' = True y sin
     'nombre_carpeta' = "", que es como funcionaba antes).
     """
 
@@ -114,6 +107,7 @@ class Configuracion:
         self.sustituir_al_cargar = False     # False = anadir por encima
         self.filtro_modo = "contiene"
         self.tema = "sistema"
+        self.tema_propio = normalizar_semillas(None)
         self.raices_busqueda = []            # vacio = Actualizar no funciona
         self.constante_base = ""             # vacio = carpeta de destino
         self.constante_nombre = NOMBRE_CONSTANTE_DEFECTO
@@ -145,12 +139,13 @@ class Configuracion:
         self.sustituir_al_cargar = bool(datos.get("sustituir_al_cargar", False))
 
         modo = datos.get("filtro_modo", "contiene")
-        if modo in dict(MODOS_FILTRO):
+        if modo in MODOS_FILTRO:
             self.filtro_modo = modo
 
         tema = datos.get("tema", "sistema")
-        if tema in dict(TEMAS):
+        if tema in TEMAS_APP:
             self.tema = tema
+        self.tema_propio = normalizar_semillas(datos.get("tema_propio"))
 
         try:
             tope = int(datos.get("max_recientes", RECIENTES_POR_DEFECTO))
@@ -220,6 +215,7 @@ class Configuracion:
             "carpeta_guardados": self.carpeta_guardados,
             "filtro_modo": self.filtro_modo,
             "tema": self.tema,
+            "tema_propio": self.tema_propio,
             "raices_busqueda": self.raices_busqueda,
             "constante_base": self.constante_base,
             "constante_nombre": self.constante_nombre,
@@ -241,7 +237,7 @@ class Configuracion:
 
     @staticmethod
     def _migrar_grupos(bruto, extension_defecto, con_nombre):
-        """Acepta todos los formatos historicos y los deja como grupos v5.
+        """Acepta todos los formatos historicos y los deja como grupos.
 
         1. Cadena suelta con la ruta (lo mas viejo de todo).
         2. Dict con ruta + extension (formato 1).

@@ -6,6 +6,7 @@ import re
 
 from extractj.registro import MAX_BYTES_TEXTO, decodificar_texto
 from extractj.rutas import formatear_tamano
+from extractj.textos import tx
 
 # Todo esto es calculo puro, sin interfaz: corre en un hilo. El resultado es una
 # lista de filas ya alineadas, una por renglon del panel:
@@ -15,16 +16,16 @@ from extractj.rutas import formatear_tamano
 # parejas (inicio, fin) de lo que cambia dentro de la linea.
 _PATRON_LINEA = re.compile(r"([^\r\n]*)(\r\n|\r|\n|$)")
 _PATRON_PIEZA = re.compile(r"\w+|\s+|[^\w\s]")
-_NOMBRE_SALTO = {"\r\n": " [CRLF]", "\n": " [LF]", "\r": " [CR]", "": " [sin salto final]"}
+_NOMBRE_SALTO = {"\r\n": " [CRLF]", "\n": " [LF]", "\r": " [CR]", "": " [%s]" % tx("dif.sin_salto")}
 
 # Por encima de esto se renuncia a afinar, para no tardar segundos.
 MAX_LINEAS_SIN_ATAJOS = 4000         # SequenceMatcher sin autojunk
 MAX_PAREJAS_AFINADAS = 600           # emparejar por parecido en un bloque
 MAX_LARGO_AFINADO = 4000             # detalle por palabras dentro de una linea
-TEXTO_SOLO_ESPACIOS = "Solo cambian espacios o finales de linea"
-TEXTO_SOLO_CODIFICACION = "El texto es el mismo: solo cambia la codificacion del fichero"
-TEXTO_IDENTICOS = "Son iguales"
-TEXTO_BINARIO = "Fichero binario: no se puede comparar"
+TEXTO_SOLO_ESPACIOS = tx("dif.solo_espacios")
+TEXTO_SOLO_CODIFICACION = tx("dif.solo_codificacion")
+TEXTO_IDENTICOS = tx("dif.identicos")
+TEXTO_BINARIO = tx("dif.binario")
 
 
 def partir_lineas(texto):
@@ -238,11 +239,11 @@ def comparar_fuentes(izquierda, derecha, ignorar_espacios=True, forzar=False):
             for fuente in (izquierda, derecha):
                 octetos = len(fuente) if isinstance(fuente, bytes) else os.path.getsize(fuente)
                 if octetos > MAX_BYTES_TEXTO:
-                    return {"mensaje": "Fichero grande (%s): no se compara solo"
-                                       % formatear_tamano(octetos), "forzar": True}
+                    return {"mensaje": tx("dif.grande", tamano=formatear_tamano(octetos)),
+                            "forzar": True}
         bytes_i, bytes_d = _leer_fuente(izquierda), _leer_fuente(derecha)
     except OSError as error:
-        return {"mensaje": "No se ha podido leer: %s" % error, "forzar": False}
+        return {"mensaje": tx("dif.no_leido", error=error), "forzar": False}
 
     texto_i, texto_d = decodificar_texto(bytes_i), decodificar_texto(bytes_d)
     if texto_i is None or texto_d is None:

@@ -53,5 +53,5 @@ class Rama(CasoTemporal):
             return {"rama": rama, "rama_actual": actual}
         self.assertEqual(aviso_ramas([fila("a", "a"), fila("", "b"), fila("a", "")]), "")
         self.assertEqual(aviso_ramas([fila("x", "master")]),
-                         "Extrajiste en 'x' y ahora el repo esta en 'master'")
+                         "Extrajiste en «x» y ahora el repo está en «master»")
         self.assertIn("(1 de 2 ficheros)", aviso_ramas([fila("x", "m"), fila("", "m")]))

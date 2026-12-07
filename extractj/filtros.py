@@ -4,19 +4,13 @@ import math
 import os
 import random
 
+from extractj.textos import tx
+
 # Modos del filtro global de nombre. La clave es lo que se guarda en config.
-MODOS_FILTRO = [
-    ("contiene", "Contiene"),
-    ("empieza", "Empieza por"),
-    ("termina", "Termina por"),
-]
+MODOS_FILTRO = ("contiene", "empieza", "termina")
 
 # Modos de la muestra aleatoria por carpeta.
-MODOS_AZAR = [
-    ("", "Todos los ficheros"),
-    ("numero", "Numero fijo al azar"),
-    ("porcentaje", "Porcentaje al azar"),
-]
+MODOS_AZAR = ("", "numero", "porcentaje")
 
 
 def nombre_base(nombre_fichero):
@@ -128,22 +122,22 @@ def filtros_activos(filtros):
 
 
 def resumen_filtros(filtros):
-    """'>= 10 KB · <= 500 KB · "cocina" · 10 al azar'. Vacio si no hay nada."""
+    """'≥ 10 KB · nombre con «cocina» · 10 al azar'. Vacio si no hay nada."""
     f = normalizar_filtros(filtros)
     piezas = []
     if f["min_kb"] is not None and f["max_kb"] is not None:
-        piezas.append("%s-%s KB" % (formatear_numero(f["min_kb"]),
-                                    formatear_numero(f["max_kb"])))
+        piezas.append(tx("filtros.entre_kb", min=formatear_numero(f["min_kb"]),
+                         max=formatear_numero(f["max_kb"])))
     elif f["min_kb"] is not None:
-        piezas.append(">= %s KB" % formatear_numero(f["min_kb"]))
+        piezas.append(tx("filtros.desde_kb", min=formatear_numero(f["min_kb"])))
     elif f["max_kb"] is not None:
-        piezas.append("<= %s KB" % formatear_numero(f["max_kb"]))
+        piezas.append(tx("filtros.hasta_kb", max=formatear_numero(f["max_kb"])))
     if f["contiene"]:
-        piezas.append('nombre con "%s"' % f["contiene"])
+        piezas.append(tx("filtros.con_texto", texto=f["contiene"]))
     if f["azar_modo"] == "numero":
-        piezas.append("%d al azar" % f["azar_valor"])
+        piezas.append(tx("filtros.al_azar", n=f["azar_valor"]))
     elif f["azar_modo"] == "porcentaje":
-        piezas.append("%d %% al azar" % f["azar_valor"])
+        piezas.append(tx("filtros.por_ciento", n=f["azar_valor"]))
     return " \u00b7 ".join(piezas)
 
 
@@ -181,3 +175,31 @@ def aplicar_muestra(ficheros, filtros):
         # 1, no 0. Una muestra vacia no le sirve a nadie.
         cuantos = min(total, max(1, int(math.ceil(total * filtros["azar_valor"] / 100.0))))
     return random.sample(list(ficheros), cuantos)
+
+
+def leer_filtros(escrito):
+    """Valida lo escrito en el dialogo de filtros: (filtros, '') o (None, error)."""
+    try:
+        minimo, maximo = leer_numero(escrito.get("min_kb")), leer_numero(escrito.get("max_kb"))
+        if not all(v is None or math.isfinite(v) for v in (minimo, maximo)):
+            raise ValueError
+    except ValueError:
+        return None, tx("filtros.error_tamano")
+    if (minimo is not None and minimo < 0) or (maximo is not None and maximo < 0):
+        return None, tx("filtros.error_negativo")
+    if minimo is not None and maximo is not None and minimo > maximo:
+        return None, tx("filtros.error_orden")
+
+    modo, valor = escrito.get("azar_modo") or "", 0
+    if modo:
+        texto = str(escrito.get("azar_valor") or "").strip()
+        if not (texto.isascii() and texto.isdigit()):
+            return None, tx("filtros.error_entero")
+        valor = int(texto)
+        if modo == "numero" and valor < 1:
+            return None, tx("filtros.error_uno")
+        if modo == "porcentaje" and not 1 <= valor <= 100:
+            return None, tx("filtros.error_porcentaje")
+    return normalizar_filtros({"min_kb": minimo, "max_kb": maximo,
+                               "contiene": escrito.get("contiene"),
+                               "azar_modo": modo, "azar_valor": valor}), ""

@@ -1,6 +1,8 @@
 import os
 
+from extractj import temas
 from extractj.config import Configuracion, interfaz_por_defecto
+from tests import comun
 from tests.comun import CasoTemporal
 
 CONFIG_V4 = {
@@ -36,7 +38,65 @@ CONFIG_V4 = {
 }
 
 
-class MigracionV5(CasoTemporal):
+CONFIG_V5 = {
+    **CONFIG_V4,
+    "version": 5,
+    "tema": "claro",
+    "favoritos": [{**CONFIG_V4["favoritos"][0], "nombre_carpeta": "Revision{EXT}"}],
+    "recientes": [{**CONFIG_V4["recientes"][0], "nombre_carpeta": "Mia",
+                   "destino": r"C:\destino\Mia"}, CONFIG_V4["recientes"][1]],
+    "interfaz": {
+        "orden": {"devolver": {"columna": "fichero", "inverso": True},
+                  "actualizar": {"columna": "via", "inverso": False}},
+        "diferencias_abierto": False, "ignorar_espacios": False,
+        "reparto": {"devolver": 0.5}, "tamanos": {"principal": [1200, 800]}},
+}
+
+
+class Migracion(CasoTemporal):
+
+    def test_v5_se_abre_sin_perder_nada(self):
+        self.poner_config(CONFIG_V5)
+        cfg = Configuracion()
+        self.assertEqual(cfg.tema, "claro")
+        self.assertEqual(cfg.favoritos, CONFIG_V5["favoritos"])
+        self.assertEqual(cfg.recientes[0]["nombre_carpeta"], "Mia")
+        self.assertEqual(cfg.recientes[0]["destino"], r"C:\destino\Mia")
+        self.assertEqual(cfg.historial, CONFIG_V5["historial"])
+        antes = CONFIG_V5["interfaz"]
+        for clave in ("orden", "diferencias_abierto", "ignorar_espacios", "reparto"):
+            self.assertEqual(cfg.interfaz[clave], antes[clave], clave)
+
+        cfg.guardar()
+        datos = self.leer_config()
+        self.assertEqual(datos["version"], 6)
+        self.assertNotIn("tamanos", datos["interfaz"])
+        self.assertIsNone(datos["interfaz"]["ventana"])
+        self.assertEqual(datos["tema_propio"], temas.SEMILLAS_DE_FABRICA)
+        for clave in set(CONFIG_V5) - {"version", "interfaz", "recientes"}:
+            self.assertEqual(datos[clave], CONFIG_V5[clave], clave)
+
+    def test_v6_ida_y_vuelta(self):
+        cfg = Configuracion()
+        cfg.tema = "propio"
+        cfg.tema_propio = {"base": "claro", "acento": "#aa3366", "tinte": "#112233"}
+        cfg.interfaz.update(ventana=[-1200, 40, 1100, 800], maximizada=True)
+        self.assertEqual(cfg.guardar(), "")
+        otra = Configuracion()
+        self.assertEqual(vars(otra), vars(cfg))
+
+    def test_tema_desconocido_es_sistema(self):
+        for tema in ("inventado", 7, None, ["claro"]):
+            self.poner_config({"tema": tema})
+            self.assertEqual(Configuracion().tema, "sistema")
+
+    def test_config_ilegible_se_aparta_antes_de_pisarlo(self):
+        ruta = os.path.join(comun.PROGRAMA, "config.json")
+        comun.escribir(ruta, '{"favoritos": [')
+        Configuracion().guardar()
+        self.assertEqual(comun.leer(os.path.join(comun.PROGRAMA, "config.estropeado.json")),
+                         b'{"favoritos": [')
+        self.assertEqual(self.leer_config()["version"], 6)
 
     def test_v4_se_abre_sin_perder_nada(self):
         self.poner_config(CONFIG_V4)
@@ -60,7 +120,7 @@ class MigracionV5(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 5)
+        self.assertEqual(datos["version"], 6)
         self.assertEqual(datos["interfaz"], interfaz_por_defecto())
         self.assertEqual(datos["favoritos"][0]["nombre_carpeta"], "")
 
@@ -77,7 +137,7 @@ class MigracionV5(CasoTemporal):
                       "actualizar": {"columna": "via", "inverso": True}},
             "diferencias_abierto": "si", "ignorar_espacios": False,
             "reparto": {"devolver": 7, "actualizar": 0.4},
-            "tamanos": {"devolver": [1200, 800], "historial": ["a", 2], "otra": [1, 1]}}})
+            "ventana": [0, 0, "a", 600], "maximizada": 1}})
         interfaz = Configuracion().interfaz
         self.assertEqual(interfaz["orden"]["devolver"],
                          {"columna": "estado", "inverso": False})
@@ -85,7 +145,8 @@ class MigracionV5(CasoTemporal):
         self.assertTrue(interfaz["diferencias_abierto"])
         self.assertFalse(interfaz["ignorar_espacios"])
         self.assertEqual(interfaz["reparto"], {"actualizar": 0.4})
-        self.assertEqual(interfaz["tamanos"], {"devolver": [1200, 800]})
+        self.assertIsNone(interfaz["ventana"])
+        self.assertFalse(interfaz["maximizada"])
 
     def test_la_configuracion_de_pruebas_es_la_temporal(self):
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
