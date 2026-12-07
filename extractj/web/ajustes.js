@@ -130,6 +130,7 @@ VISTAS.ajustes = {
         carpetaAjuste("constante_base", t("ajustes.constante_base"), () => A.constante_base_real, "ajustes.constante_base_defecto", t("ajustes.constante_restaurar")))))];
   },
   async entrar({ en } = {}) {
+    await constanteGuardada;              // puede venir de Actualizar, que la cambia al salir
     A = await pedir("ajustes");           // la Constante depende del destino de Extraer
     refrescar();
     if (en) VISTAS.ajustes.raiz.querySelector(`[data-en="${en}"]`).scrollIntoView({ block: "start" });

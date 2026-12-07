@@ -154,22 +154,17 @@ function revisarRecientes() {
 
 /* ------------------------------------------------------------------- extraer */
 function ponerProgreso(n, total) {
-  X.barra.hidden = total == null;
-  X.barra.classList.toggle("sin_fin", !total);
-  X.barra.firstChild.style.transform = `scaleX(${total ? n / total : 1})`;
-  X.barra.setAttribute("aria-valuenow", total ? Math.round(100 * n / total) : 0);
+  X.barra.poner(n, total);
   X.contador.textContent = total ? `${n} / ${total}` : "";
 }
 
 function ponerOcupado(si) {
-  ocupado = si;
-  X.cuerpo.inert = X.campos.inert = $("#menu").inert = si;
-  document.body.classList.toggle("ocupado", si);
+  bloquear(si, X.cuerpo, X.campos);
   X.boton.replaceChildren(t(si ? "extraer.parar" : "extraer.boton"));
   X.boton.classList.toggle("principal", !si);
   X.boton.disabled = false;
   ponerAyuda(X.boton, t(si ? "extraer.parar_ayuda" : "extraer.boton_ayuda"));
-  ponerProgreso(0, si ? 0 : null);
+  ponerProgreso(si ? 0 : null, 0);
 }
 
 async function extraer() {
@@ -206,7 +201,7 @@ VISTAS.extraer = {
       nombre: campo({ value: F.nombre_carpeta, ayuda: t("extraer.nombre_ayuda"), oninput: () => { F.nombre_carpeta = X.nombre.value; cambioFormulario(); } }),
       aviso: h("div", { className: "aviso_destino pista" }),
       estado: h("span", { className: "estado", role: "status" }, t("extraer.listo")), contador: h("span", { className: "contador" }),
-      barra: h("div", { className: "progreso", role: "progressbar", "aria-label": t("extraer.progreso"), hidden: true }, h("i")),
+      barra: barraProgreso(t("extraer.progreso")),
       boton: h("button", { className: "boton principal grande", onclick: extraer, ayuda: t("extraer.boton_ayuda") }, t("extraer.boton")),
     });
     X.buscador = h("div", { className: "buscador" }, icono("buscar"), X.buscar);

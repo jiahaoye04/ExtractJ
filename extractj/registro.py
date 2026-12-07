@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import zipfile
 import zlib
 from datetime import datetime
@@ -48,6 +49,18 @@ def leer_contenido_guardado(carpeta):
     return datos
 
 
+def borrar_carpeta(carpeta, ignore_errors=False):
+    """shutil.rmtree que tambien puede con los ficheros de solo lectura: las copias
+    heredan ese atributo del original y Windows no deja borrarlos."""
+    for raiz, _, ficheros in os.walk(carpeta):
+        for nombre in ficheros:
+            ruta = os.path.join(raiz, nombre)
+            if not os.access(ruta, os.W_OK):
+                with contextlib.suppress(OSError):
+                    os.chmod(ruta, stat.S_IWRITE)
+    shutil.rmtree(carpeta, ignore_errors=ignore_errors)
+
+
 def borrar_carpeta_guardada(carpeta):
     """Borra una copia guardada SOLO si lleva el marcador de ExtractJ.
 
@@ -57,7 +70,7 @@ def borrar_carpeta_guardada(carpeta):
     """
     if not carpeta or leer_contenido_guardado(carpeta) is None:
         return False
-    shutil.rmtree(carpeta, ignore_errors=True)
+    borrar_carpeta(carpeta, ignore_errors=True)
     return True
 
 

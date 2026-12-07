@@ -13,7 +13,8 @@ from extractj.textos import tx
 from extractj.version import NOMBRE_APP, VERSION
 
 CARPETA_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
-GUIONES = ("base.js", "dialogos.js", "extraer.js", "ajustes.js", "inicio.js")
+GUIONES = ("base.js", "dialogos.js", "tabla.js", "extraer.js", "diferencias.js", "revision.js",
+           "ajustes.js", "inicio.js")
 ANCHO, ALTO = 1180, 800              # a 96 ppp
 ANCHO_MIN, ALTO_MIN = 760, 520
 # Para probar sin molestar a quien usa el equipo: con EXTRACTJ_MONITOR=secundario (o
@@ -128,6 +129,11 @@ class Ventana:
         import webview
         elegidas = self._web.create_file_dialog(webview.FileDialog.FOLDER, directory=inicial)
         return elegidas[0] if elegidas else None
+
+    def elegir_fichero(self, inicial):
+        import webview
+        elegidos = self._web.create_file_dialog(webview.FileDialog.OPEN, directory=inicial)
+        return elegidos[0] if elegidos else None
 
     def cerrar(self):
         self._web.destroy()

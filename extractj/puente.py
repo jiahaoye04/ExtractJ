@@ -13,19 +13,21 @@ from extractj.config import Configuracion, normalizar_interfaz
 from extractj.filtros import MODOS_AZAR, MODOS_FILTRO
 from extractj.puente_ajustes import PuenteAjustes
 from extractj.puente_extraer import PuenteExtraer
+from extractj.puente_revision import PuenteRevision
 from extractj.revision import limpiar_devoluciones
 from extractj.tareas import Tareas
 from extractj.textos import ES, tx
 from extractj.version import NOMBRE_APP, VERSION
 
 
-class Puente(PuenteExtraer, PuenteAjustes, Tareas):
+class Puente(PuenteExtraer, PuenteRevision, PuenteAjustes, Tareas):
 
     def __init__(self, emitir, ventana=None):
         Tareas.__init__(self, emitir)
         self._cfg = Configuracion()
         self._ventana = ventana              # lo que hace falta de la ventana: ventana.Ventana
         self._preparar_extraer()
+        self._preparar_revision()
 
     # ---------------------------------------------------------------- arranque
     def _datos(self):
@@ -67,6 +69,10 @@ class Puente(PuenteExtraer, PuenteAjustes, Tareas):
         inicial = inicial if os.path.isdir(inicial or "") else ""
         elegida = self._ventana.elegir_carpeta(inicial)
         return os.path.normpath(elegida) if elegida else None
+
+    def existen(self, rutas):
+        """Cuáles siguen en el disco, para el menú de una fila."""
+        return [bool(r) and os.path.exists(r) for r in rutas]
 
     def abrir(self, ruta, como="abrir"):
         """Abre una ruta, la enseña en su carpeta o la copia. Devuelve '' o el error."""

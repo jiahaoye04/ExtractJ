@@ -14,8 +14,9 @@ from extractj.filtros import (
 from extractj.git import rama_git
 from extractj.grupos import copiar_entrada, resumen_extensiones
 from extractj.registro import (
-    FICHEROS_PROPIOS, FIRMA_PROGRAMA, MARCADOR_GUARDADO, SUFIJO_TEMPORAL, actualizar_base, borrar_carpeta_guardada,
-    copiar_con_huella, escribir_registro_origenes, huella_fichero, leer_registro_completo,
+    FICHEROS_PROPIOS, FIRMA_PROGRAMA, MARCADOR_GUARDADO, SUFIJO_TEMPORAL, actualizar_base,
+    borrar_carpeta, borrar_carpeta_guardada, copiar_con_huella, escribir_registro_origenes,
+    huella_fichero, leer_registro_completo,
 )
 from extractj.rutas import acortar, esta_dentro, nombre_carpeta, normalizar_ruta
 from extractj.tareas import AnalisisCancelado, comprobar_cancelado
@@ -171,7 +172,7 @@ def guardar_sustituidos(items, destino, almacen, cancelar=None):
                 "ficheros": ficheros,
             }, f, indent=2, ensure_ascii=False)
     except BaseException:
-        shutil.rmtree(carpeta, ignore_errors=True)
+        borrar_carpeta(carpeta, ignore_errors=True)
         raise
     return carpeta
 
@@ -309,7 +310,7 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
     """Extraccion en una carpeta de ExtractJ, nueva o vaciada antes. Lanza OSError
     si no se puede preparar la carpeta. 'almacen' es None si no se guardan copias."""
     if vaciar:
-        shutil.rmtree(destino)
+        borrar_carpeta(destino)
     os.makedirs(destino)                 # si ha aparecido entretanto, no es nuestra
 
     fallidos = []
@@ -331,7 +332,7 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
     except AnalisisCancelado:
         # Lo copiado a medias no sirve. Se borra la carpeta, que la acaba de
         # crear esta misma funcion.
-        shutil.rmtree(destino, ignore_errors=True)
+        borrar_carpeta(destino, ignore_errors=True)
         return {"copiados": len(origenes), "total": len(ficheros), "destino": destino,
                 "cancelado": tx("extraer.cancelada_borrada", destino=destino)}
 
@@ -433,7 +434,7 @@ def guardar_copia(destino, almacen, rutas, contenido, items=None):
         # A medio copiar no sirve: se limpia. Aqui si se puede borrar sin marcador
         # porque la carpeta la acaba de crear esta misma funcion.
         if carpeta:
-            shutil.rmtree(carpeta, ignore_errors=True)
+            borrar_carpeta(carpeta, ignore_errors=True)
         return None, str(error)
     return {"carpeta": carpeta, "fecha": ahora.strftime("%d/%m/%Y %H:%M"),
             "total": len(contenido)}, None

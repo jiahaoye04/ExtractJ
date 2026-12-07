@@ -1,7 +1,6 @@
 /* Menú, navegación, atajos y arranque. */
 
 const SECCIONES = ["extraer", "devolver", "actualizar", "historial", "ajustes"];
-const TITULOS = {};                       // el de cada vista, si cambia con lo que enseña
 let anteriores = [];                      // de dónde se ha entrado en un detalle
 
 /* `detalle`: se entra desde otra vista y «Volver» lleva de vuelta a ella. */

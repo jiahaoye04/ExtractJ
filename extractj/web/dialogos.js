@@ -22,7 +22,7 @@ function dialogo({ titulo, tono = "", cuerpo = [], botones, defecto, alAceptar, 
     document.body.append(caja);
     caja.showModal();
     (caja.querySelector("[data-foco]") ?? bs[botones.findIndex(([v]) => v === defecto)])?.focus();
-    caja.querySelector("input[data-foco]")?.select();
+    caja.querySelector("input[type=text][data-foco]")?.select();
   });
 }
 const hayDialogo = () => !!$("dialog[open]");
@@ -42,6 +42,18 @@ const PREGUNTAS = {
       botones: [["si", d.boton], ["no", t("comun.cancelar")]], defecto: "si",
     });
     return r === "si" ? i.value : null;
+  },
+
+  /* Elegir una ruta de una lista. */
+  async lista(d) {
+    let elegida = d.elegida;
+    const r = await dialogo({
+      titulo: d.titulo, clase: "ancho",
+      cuerpo: [parrafos(d.texto), h("div", { className: "opciones tarjeta", role: "radiogroup", "aria-label": d.titulo, ondblclick: (e) => e.target.closest("dialog").querySelector(".principal").click() },
+        d.opciones.map((o) => h("label", {}, h("input", { type: "radio", name: "opcion", checked: o === elegida, onchange: () => { elegida = o; }, ...(o === elegida && { "data-foco": "" }) }), h("span", {}, o))))],
+      botones: [["si", d.boton], ["no", t("comun.cancelar")]], defecto: "si",
+    });
+    return r === "si" ? elegida : null;
   },
 
   /* Una a una, con «aplicar a los restantes». Se decide todo antes de copiar. */

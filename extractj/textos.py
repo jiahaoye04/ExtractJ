@@ -34,6 +34,8 @@ ES = {
     "comun.no_copiado": "No se ha podido copiar la ruta: otro programa está usando el portapapeles.",
     "ficheros.uno": "1 fichero",
     "ficheros.varios": "{n} ficheros",
+    "dias.uno": "1 día",
+    "dias.varios": "{n} días",
     "carpetas.uno": "1 carpeta",
     "carpetas.varios": "{n} carpetas",
 
@@ -435,6 +437,10 @@ ES = {
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
+    "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
+    "origen.perdido": "Ya no existe: {ruta} (doble clic para indicarlo)",
+    "origen.varios": "{n} posibles: doble clic para elegir",
+    "origen.no_encontrado": "Doble clic para indicarlo a mano",
     "via.registro": "Registro",
     "via.package": "Package",
     "via.nombre": "Nombre",
@@ -444,6 +450,181 @@ ES = {
     "rama.aviso_mas": "… y {n} cambios de rama más",
     "analisis.buscando": "Buscando por nombre en {ruta}…",
     "analisis.comparando": "Comparando contenidos…",
+    "analisis.carpeta": "Analizando {carpeta}…",
+    "analisis.no_se_puede": "No se puede analizar",
+    "analisis.vacio": "No hay ficheros",
+
+    # ------------------------------------------------ Devolver y Actualizar: tabla
+    "revision.previa": "Vista previa",
+    "revision.analizar": "Analizar",
+    "revision.analizando": "Analizando…",
+    "revision.marcar": "Marcar cambiados",
+    "revision.marcar_ayuda": "Marcar los cambiados de esta pestaña. Los demás se marcan uno a uno",
+    "revision.ninguno": "Ninguno",
+    "revision.ninguno_ayuda": "Quitar la marca a los de esta pestaña",
+    "revision.elegir": "Elegir original…",
+    "revision.elegir_ayuda": "Indicar a mano el original del fichero seleccionado (doble clic o Enter)",
+    "revision.progreso": "Progreso",
+    "revision.pestanas": "Qué ficheros se ven",
+    "revision.marcado": "Marcado",
+    "revision.nada_en_pestana": "No hay ningún fichero en esta pestaña.",
+    "revision.reparto": "Reparto entre la tabla y las diferencias",
+    "columna.marcado": "",
+    "columna.fichero": "Fichero",
+    "columna.carpeta": "Carpeta",
+    "columna.estado": "Estado",
+    "columna.via": "Encontrado por",
+    "columna.origen": "Original",
+    "columna.ordenar": "Ordenar por {columna}",
+    "pestana.devolver_todos": "Todos",
+    "pestana.devolver_marcados": "Marcados",
+    "pestana.devolver_pendientes": "Para devolver",
+    "pestana.devolver_hechos": "Devueltos",
+    "pestana.devolver_sin_cambios": "Sin cambios",
+    "pestana.devolver_problemas": "Problemas",
+    "pestana.actualizar_todos": "Todos",
+    "pestana.actualizar_marcados": "Marcados",
+    "pestana.actualizar_pendientes": "Para actualizar",
+    "pestana.actualizar_hechos": "Actualizados",
+    "pestana.actualizar_sin_cambios": "Sin cambios",
+    "pestana.actualizar_problemas": "Problemas",
+    "original.varios": "Hay varios ficheros llamados {nombre}",
+    "original.varios_texto": "Elige cuál es el original. La elección se recuerda en la carpeta.",
+    "original.no_tiene": "No tiene original",
+    "original.no_registrado": (
+        "Este fichero no viene de la extracción (es nuevo o lo has renombrado), así que no se "
+        "devuelve a ningún sitio."
+    ),
+    "original.es_la_copia": "Ese es el propio fichero de la copia, no su original.",
+    "menu.abrir_copia": "Abrir la copia",
+    "menu.abrir_original": "Abrir el original",
+    "menu.mostrar_copia": "Mostrar la copia en su carpeta",
+    "menu.mostrar_original": "Mostrar el original en su carpeta",
+    "menu.copiar_copia": "Copiar la ruta de la copia",
+    "menu.copiar_original": "Copiar la ruta del original",
+
+    # --------------------------------------------------------------- devolver
+    "devolver.carpetas": "Carpetas con los cambios",
+    "devolver.anadir": "Añadir carpeta…",
+    "devolver.ultima": "Última extracción",
+    "devolver.ultima_ayuda": "Añadir la carpeta de la última extracción",
+    "devolver.constante": "Carpeta Constante",
+    "devolver.constante_ayuda": "Añadir la carpeta que se pone al día en Actualizar carpeta",
+    "devolver.vacio": "Ninguna todavía: añade la carpeta donde has hecho los cambios.",
+    "revision_sin_analizar.devolver": "Pulsa Analizar para ver qué ha cambiado.",
+    "revision_sin_analizar_pista.devolver": "No se toca nada hasta que pulses Devolver marcados.",
+    "devolver.retencion": (
+        "Antes de sobrescribir un original se guarda una copia, que se conserva {dias} "
+        "(máximo, {n} copias)."
+    ),
+    "devolver.retencion_cambiar": "Cambiar en Ajustes",
+    "revision_boton.devolver": "Devolver marcados",
+    "revision_boton_n.devolver": "Devolver marcados ({n})",
+    "revision_boton_ayuda.devolver": "Escribir en los originales las copias marcadas",
+    "nota_carpeta.no_existe": "no existe",
+    "nota_carpeta.con_registro": "con registro de la extracción",
+    "nota_carpeta.sin_huellas": "registro sin huellas (de la 2.1)",
+    "nota_carpeta.sin_registro": "sin registro: se busca por nombre y nada sale marcado",
+    "devolver.sin_ultima": "No hay ninguna extracción reciente cuya carpeta siga en el disco.",
+    "devolver.sin_constante": "La carpeta Constante no existe:\n\n{ruta}",
+    "devolver.falta_carpeta": "Añade primero la carpeta donde has hecho los cambios.",
+    "devolver.no_existen": "Estas carpetas no existen:\n\n{carpetas}",
+    "devolver.sin_registro": "Sin registro y sin dónde buscar",
+    "devolver.sin_registro_texto": (
+        "Estas carpetas no tienen registro de la extracción, y no hay ninguna carpeta donde "
+        "buscar los originales, así que no se encontrarán:\n\n{carpetas}\n\n"
+        "Se añaden en Ajustes → Búsqueda de originales."
+    ),
+    "devolver.vacias": "Las carpetas no tienen ficheros.",
+    "devolver.otra_rama": "El repositorio está en otra rama",
+    "devolver.otra_rama_texto.uno": (
+        "Ya no está en la rama de la que extrajiste. Vas a devolver 1 fichero a otra rama:\n\n{ficheros}"
+    ),
+    "devolver.otra_rama_texto.varios": (
+        "Ya no está en la rama de la que extrajiste. Vas a devolver {n} ficheros a otra rama:"
+        "\n\n{ficheros}"
+    ),
+    "devolver.otra_rama_linea": "· {nombre}: de «{antes}» a «{ahora}»",
+    "devolver.igualmente": "Devolver igualmente",
+    "devolver.arriesgado": "Hay originales que se van a perder",
+    "devolver.arriesgado_texto.uno": (
+        "Vas a sobrescribir 1 original que también ha cambiado por su lado, o del que no se "
+        "sabe:\n\n{ficheros}\n\nLo que tiene ahora se guarda en la copia de seguridad y se "
+        "puede deshacer desde el historial."
+    ),
+    "devolver.arriesgado_texto.varios": (
+        "Vas a sobrescribir {n} originales que también han cambiado por su lado, o de los que "
+        "no se sabe:\n\n{ficheros}\n\nLo que tienen ahora se guarda en la copia de seguridad y "
+        "se puede deshacer desde el historial."
+    ),
+    "devolver.sobrescribir": "Sobrescribir",
+    "devolver.nada": "No se ha devuelto nada",
+    "devolver.movidos_todos": "Los ficheros han cambiado desde el análisis. Vuelve a analizar.",
+    "devolver.sin_copia": (
+        "No se ha podido guardar la copia de seguridad de los originales, y sin ella no se toca "
+        "nada:\n\n{error}"
+    ),
+    "devolver.hecho.uno": "1 fichero devuelto a su sitio",
+    "devolver.hecho.varios": "{n} ficheros devueltos a su sitio",
+    "devolver.copia_en": "Los originales anteriores están guardados en:\n{carpeta}",
+    "devolver.se_puede_deshacer": (
+        "Se puede deshacer desde el historial mientras exista esa copia: {dias} (máximo, {n} copias)."
+    ),
+    "devolver.movidos": "No se han tocado porque han cambiado desde el análisis:\n{ficheros}",
+    "devolver.fallidos": "No se han podido escribir:\n{ficheros}",
+    "devolver.error_registro": "No se ha podido actualizar el registro de:\n{carpetas}",
+
+    # ------------------------------------------------------------- actualizar
+    "actualizar.carpeta": "Carpeta a actualizar",
+    "actualizar.base": "Dentro de",
+    "actualizar.nombre": "Nombre",
+    "actualizar.falta": "Indica dónde está la carpeta y cómo se llama.",
+    "actualizar.se_actualizara": "Se actualizará:",
+    "actualizar.no_existe": "No existe todavía:",
+    "actualizar.raices": "Los originales se buscan en",
+    "actualizar.raices_ayuda": (
+        "Los .java, por su package dentro de cada carpeta (por ejemplo, la src del proyecto). "
+        "El resto, por nombre."
+    ),
+    "actualizar.raices_vacio": "Falta decir dónde buscar los originales.",
+    "actualizar.raices_anadir": "Añadir en Ajustes",
+    "actualizar.raices_cambiar": "Cambiar en Ajustes",
+    "actualizar.raiz_no_existe": "{ruta} (no existe)",
+    "revision_sin_analizar.actualizar": "Pulsa Analizar para comparar la carpeta con sus originales.",
+    "revision_sin_analizar_pista.actualizar": "No se toca nada hasta que pulses Actualizar marcados.",
+    "revision_boton.actualizar": "Actualizar marcados",
+    "revision_boton_n.actualizar": "Actualizar marcados ({n})",
+    "revision_boton_ayuda.actualizar": (
+        "Cambiar las copias marcadas por su original.\n"
+        "Sin ninguna marcada, solo se apunta cuál es el original de cada una."
+    ),
+    "actualizar.sin_raices": (
+        "No hay ninguna carpeta donde buscar los originales.\n\nAñade al menos una en Ajustes → "
+        "Búsqueda de originales, por ejemplo la carpeta src del proyecto: los .java se localizan "
+        "a partir de ella con su package."
+    ),
+    "actualizar.raices_no_existen": "Estas carpetas donde buscar los originales no existen:\n\n{carpetas}",
+    "actualizar.carpeta_no_existe": "La carpeta a actualizar no existe:\n\n{ruta}",
+    "actualizar.ya_no_existe": "La carpeta a actualizar ya no existe:\n\n{ruta}",
+    "actualizar.vacia": "La carpeta no tiene ficheros que actualizar.",
+    "actualizar.guardando": "Guardando las versiones anteriores…",
+    "actualizar.sin_copia": "No se han podido guardar las versiones anteriores",
+    "actualizar.sin_copia_texto": "{error}\n\n¿Actualizar igualmente, sin copia?",
+    "actualizar.sin_copia_boton": "Actualizar sin copia",
+    "actualizar.hecho.uno": "1 fichero actualizado",
+    "actualizar.hecho.varios": "{n} ficheros actualizados",
+    "actualizar.hecho_en": "Carpeta:\n{carpeta}",
+    "actualizar.registrado": "Originales apuntados",
+    "actualizar.solo_registro": (
+        "No había nada marcado. Se ha apuntado cuál es el original de cada fichero de:\n{carpeta}"
+    ),
+    "actualizar.viejas_en": "Versiones anteriores guardadas en:\n{carpeta}",
+    "actualizar.viejas_no": (
+        "No se han guardado las versiones anteriores: en Ajustes, «Guardar los ficheros de las "
+        "últimas» está a 0."
+    ),
+    "actualizar.fallidos": "No se han podido actualizar:\n{ficheros}",
+    "actualizar.error_registro": "No se ha podido guardar el registro de orígenes:\n{error}",
 
     # ------------------------------------------------------------ diferencias
     "dif.solo_espacios": "Solo cambian espacios o finales de línea",
@@ -453,6 +634,42 @@ ES = {
     "dif.grande": "Fichero grande ({tamano}): no se compara solo",
     "dif.no_leido": "No se ha podido leer: {error}",
     "dif.sin_salto": "sin salto final",
+    "dif.titulo": "Diferencias",
+    "dif.comparando": "Comparando…",
+    "dif.resumen.uno": "+{mas} −{menos} · 1 bloque",
+    "dif.resumen.varios": "+{mas} −{menos} · {n} bloques",
+    "dif.ninguno": "Selecciona un fichero para ver sus diferencias",
+    "dif.perdido": "El original ya no existe:\n{ruta}",
+    "dif.varios": "Hay {n} originales posibles. Elige uno con doble clic para ver las diferencias.",
+    "dif.no_registrado": (
+        "No viene de la extracción (nuevo o renombrado): no tiene original con el que comparar."
+    ),
+    "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
+    "dif.forzar": "Comparar igualmente",
+    "dif.ignorar": "Ignorar espacios y finales de línea",
+    "dif.anterior": "Cambio anterior (Alt+↑)",
+    "dif.siguiente": "Cambio siguiente (Alt+↓)",
+    "dif.plegar": "Plegar las diferencias",
+    "dif.desplegar": "Ver las diferencias",
+    "dif.que_comparar": "Qué se compara",
+    "dif_modo.actual": "Copia y original actual",
+    "dif_modo.tuyo": "Lo que cambiaste tú",
+    "dif_modo.original": "Lo que cambió el original",
+    "dif_modo_ayuda.actual": "Los dos ficheros tal como están ahora",
+    "dif_modo_ayuda.tuyo": "De cómo se extrajo a cómo está tu copia",
+    "dif_modo_ayuda.original": "De cómo se extrajo a cómo está ahora el original",
+    "dif.sin_base": (
+        "No disponible: no se guardó el texto de este fichero al extraerlo\n"
+        "(carpeta de antes de la 3.0, binario o de más de 2 MB)"
+    ),
+    "dif_lados.devolver_izq": "Original",
+    "dif_lados.devolver_der": "Copia",
+    "dif_lados.actualizar_izq": "Original (lo que va a entrar)",
+    "dif_lados.actualizar_der": "Copia (lo que se va a sobrescribir)",
+    "dif_lados.tuyo_izq": "Como se extrajo",
+    "dif_lados.tuyo_der": "Tu copia",
+    "dif_lados.original_izq": "Como se extrajo",
+    "dif_lados.original_der": "Original actual",
 }
 
 

@@ -74,6 +74,10 @@ class VentanaFalsa:
     def elegir_carpeta(self, inicial):
         return self.elegida
 
+    def elegir_fichero(self, inicial):
+        self.inicial = inicial
+        return self.elegida
+
     def geometria(self):
         return (10, 20, 900, 700, False)
 

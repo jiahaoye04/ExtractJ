@@ -116,6 +116,7 @@ const ICONOS = {
   extraer: 0xE896, devolver: 0xE898, actualizar: 0xE895, historial: 0xE81C, ajustes: 0xE713,
   carpeta: 0xE838, anadir: 0xE710, quitar: 0xE711, estrella: 0xE734, estrella_llena: 0xE735,
   renombrar: 0xE8AC, editar: 0xE70F, buscar: 0xE721, volver: 0xE72B, filtro: 0xE71C,
+  arriba: 0xE74A, abajo: 0xE74B,
   info: 0xE946, aviso: 0xE7BA, error: 0xEA39, hecho: 0xE930,
 };
 const icono = (nombre) => h("span", { className: "icono", "aria-hidden": "true" }, String.fromCharCode(ICONOS[nombre]));
@@ -197,4 +198,21 @@ const vacio = (txt, pista, ...x) => h("div", { className: "vacio" }, h("p", {}, 
 /* Cada sección se crea la primera vez que se entra y ya no se destruye: al volver
    está como se dejó. `crear` devuelve sus elementos; `entrar` y `salir` avisan. */
 const VISTAS = {};
-let actual = null, ocupado = false;       // ocupado: extrayendo, no se navega
+let actual = null, ocupado = false;       // ocupado: escribiendo, no se navega
+function bloquear(si, ...partes) {
+  ocupado = si;
+  for (const e of [$("#menu"), ...partes]) e.inert = si;
+  document.body.classList.toggle("ocupado", si);
+}
+
+/* n de total; sin total, no se sabe cuánto falta; con n nulo, se quita. */
+function barraProgreso(nombre) {
+  const barra = h("div", { className: "progreso", role: "progressbar", "aria-label": nombre, hidden: true }, h("i"));
+  barra.poner = (n, total) => {
+    barra.hidden = n == null;
+    barra.classList.toggle("sin_fin", !total);
+    barra.firstChild.style.transform = `scaleX(${total ? n / total : 1})`;
+    if (total) barra.setAttribute("aria-valuenow", Math.round(100 * n / total)); else barra.removeAttribute("aria-valuenow");
+  };
+  return barra;
+}
