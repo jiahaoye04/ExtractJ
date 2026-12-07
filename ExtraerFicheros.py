@@ -195,8 +195,11 @@ ALTO_MINIMO_PANEL = 60
 PAD_FILA = 3                 # separacion vertical entre tarjetas
 
 PREFIJO_CARPETA = "Copia"
-NOMBRE_MIXTO = PREFIJO_CARPETA + "MIXTO"
-NOMBRE_TODO = PREFIJO_CARPETA + "TODO"
+SUFIJO_MIXTO = "MIXTO"
+SUFIJO_TODO = "TODO"
+MARCA_EXTENSION = "{EXT}"    # en un nombre propio, se cambia por el sufijo
+NOMBRES_RESERVADOS = ({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+                      | {d + n for d in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3"})
 TEXTO_TODOS = "todos los tipos"
 
 # La extension global se escribe en las lineas este tiempo despues de la
@@ -407,24 +410,56 @@ def formatear_extensiones(extensiones):
     return " ".join(extensiones)
 
 
-def nombre_carpeta_destino(rutas):
-    """Nombre de la carpeta destino a partir de las lineas.
+def sufijo_extension(rutas):
+    """Lo que va detras de 'Copia' en el nombre automatico.
 
     Una linea SIN extensiones extrae todos los tipos. Si todas son asi, sale
-    'CopiaTODO'; si se mezclan con lineas que si tienen, 'CopiaMIXTO'. Si
-    todas comparten una unica extension, 'CopiaJAVA' y similares.
+    'TODO'; si se mezclan con lineas que si tienen, 'MIXTO'. Si todas
+    comparten una unica extension, 'JAVA' y similares.
     """
     listas = [r.get("extensiones", []) for r in rutas]
     if not listas:
-        return NOMBRE_MIXTO
+        return SUFIJO_MIXTO
     if all(not exts for exts in listas):
-        return NOMBRE_TODO
+        return SUFIJO_TODO
     if any(not exts for exts in listas):
-        return NOMBRE_MIXTO
+        return SUFIJO_MIXTO
     unicas = sorted({ext for exts in listas for ext in exts})
     if len(unicas) == 1:
-        return PREFIJO_CARPETA + unicas[0].lstrip(".").upper()
-    return NOMBRE_MIXTO
+        return unicas[0].lstrip(".").upper()
+    return SUFIJO_MIXTO
+
+
+def nombre_carpeta_destino(rutas, personalizado=""):
+    """Nombre de la carpeta de extraccion. Sin nombre propio, el automatico
+    ('CopiaJAVA'); con el, se sustituye {EXT} por ese mismo sufijo."""
+    personalizado = (personalizado or "").lstrip()
+    if not personalizado:
+        return PREFIJO_CARPETA + sufijo_extension(rutas)
+    return re.sub(re.escape(MARCA_EXTENSION), sufijo_extension(rutas), personalizado,
+                  flags=re.I)
+
+
+def error_nombre_carpeta(nombre):
+    """Por que no vale un nombre de carpeta en Windows, o '' si vale. El vacio
+    vale: es el automatico. Se comprueba ya con {EXT} sustituido."""
+    nombre = (nombre or "").lstrip()
+    if not nombre:
+        return ""
+    prohibidos = sorted({c for c in nombre if c in '\\/:*?"<>|'})
+    if prohibidos:
+        return "El nombre de carpeta no puede llevar  %s" % " ".join(prohibidos)
+    if any(ord(c) < 32 for c in nombre):
+        return "El nombre de carpeta lleva caracteres no validos"
+    if nombre in (".", ".."):
+        return "'%s' no es un nombre de carpeta" % nombre
+    if nombre[-1] in " .":
+        return "El nombre de carpeta no puede acabar en espacio ni en punto"
+    if nombre.split(".")[0].rstrip().upper() in NOMBRES_RESERVADOS:
+        return "'%s' es un nombre reservado de Windows" % nombre
+    if len(nombre) > 200:
+        return "El nombre de carpeta es demasiado largo"
+    return ""
 
 
 def sustituir_global(texto_linea, viejas, nuevas):
@@ -1659,9 +1694,9 @@ def clave_rutas(rutas):
     return frozenset(normalizar_ruta(r["ruta"]) for r in rutas if r.get("ruta"))
 
 
-def clave_completa(rutas):
-    """Identidad estricta: rutas, extensiones, filtros Y subcarpetas.
-    Enciende la estrella."""
+def clave_completa(rutas, carpeta=""):
+    """Identidad estricta: rutas, extensiones, filtros, subcarpetas Y nombre de
+    la carpeta de extraccion. Enciende la estrella. None sin rutas."""
     piezas = []
     for entrada in rutas:
         if not entrada.get("ruta"):
@@ -1670,7 +1705,9 @@ def clave_completa(rutas):
                        tuple(sorted(entrada.get("extensiones", []))),
                        clave_filtros(entrada.get("filtros")),
                        bool(entrada.get("subcarpetas", True))))
-    return frozenset(piezas)
+    if not piezas:
+        return None
+    return frozenset(piezas), (carpeta or "").lstrip().lower()
 
 
 def resumen_originales(originales):
@@ -1716,7 +1753,7 @@ def resumen_extensiones(rutas):
     return texto
 
 
-def detalle_grupo(rutas):
+def detalle_grupo(rutas, carpeta=""):
     """Texto largo con TODAS las rutas, para la ayuda emergente."""
     lineas = []
     for numero, entrada in enumerate(rutas, start=1):
@@ -1729,6 +1766,8 @@ def detalle_grupo(rutas):
         if not entrada.get("subcarpetas", True):
             texto += "  \u00b7  solo este nivel"
         lineas.append(texto)
+    if carpeta:
+        lineas.append("Carpeta de extraccion: " + nombre_carpeta_destino(rutas, carpeta))
     return "\n".join(lineas)
 
 
@@ -1977,6 +2016,8 @@ class Configuracion:
                 else:
                     if elemento.get("tipo") == "actualizacion":
                         grupo["tipo"] = "actualizacion"
+                    if isinstance(elemento.get("destino"), str) and elemento["destino"]:
+                        grupo["destino"] = elemento["destino"]
                     guardado = elemento.get("guardado")
                     if isinstance(guardado, dict) and guardado.get("carpeta"):
                         grupo["guardado"] = {
@@ -2053,17 +2094,20 @@ class Configuracion:
                 return grupo
         return None
 
-    def es_favorito_exacto(self, rutas):
-        """True solo si coinciden rutas, extensiones y filtros."""
-        clave = clave_completa(rutas)
+    def es_favorito_exacto(self, rutas, carpeta=""):
+        """True solo si coinciden rutas, extensiones, filtros y nombre de la
+        carpeta de extraccion."""
+        clave = clave_completa(rutas, carpeta)
         if not clave:
             return False
-        return any(clave_completa(g["rutas"]) == clave for g in self.favoritos)
+        return any(clave_completa(g["rutas"], g.get("nombre_carpeta")) == clave
+                   for g in self.favoritos)
 
-    def guardar_favorito(self, rutas, nombre):
+    def guardar_favorito(self, rutas, nombre, carpeta=""):
         """Alta o sobrescritura. Devuelve el grupo guardado."""
         clave = clave_rutas(rutas)
-        nuevo = {"nombre": nombre, "rutas": [copiar_entrada(r) for r in rutas]}
+        nuevo = {"nombre": nombre, "nombre_carpeta": carpeta,
+                 "rutas": [copiar_entrada(r) for r in rutas]}
 
         for indice, grupo in enumerate(self.favoritos):
             if clave_rutas(grupo["rutas"]) == clave:
@@ -2085,7 +2129,7 @@ class Configuracion:
 
     # -- recientes ----------------------------------------------------------
 
-    def anadir_reciente(self, rutas, tipo="extraccion"):
+    def anadir_reciente(self, rutas, tipo="extraccion", carpeta="", destino=""):
         """Una fila por CONJUNTO DE CARPETAS, aunque cambien las extensiones o
         los filtros. Repetir una extraccion sube su fila arriba con lo ultimo
         que se uso; no crea otra.
@@ -2093,8 +2137,13 @@ class Configuracion:
         Si la fila vieja tenia ficheros guardados, se los queda la nueva hasta
         que esta extraccion guarde los suyos. Asi, si falla o no copia nada, no
         se pierde la copia anterior de esas mismas carpetas.
+
+        'carpeta' es el nombre escrito (con {EXT} si lo lleva) y 'destino', la
+        ruta real donde se extrajo.
         """
-        nuevo = {"rutas": [copiar_entrada(r) for r in rutas]}
+        nuevo = {"rutas": [copiar_entrada(r) for r in rutas], "nombre_carpeta": carpeta}
+        if destino:
+            nuevo["destino"] = destino
         if tipo != "extraccion":
             nuevo["tipo"] = tipo
         clave = clave_reciente(nuevo)
@@ -4868,6 +4917,7 @@ class Aplicacion(tk.Tk):
         self.pila = []
         self._ancho_principal = None     # el que tenia al abrir una pantalla
         self._foco_previo = []           # foco de cada nivel, para devolverlo
+        self._carpeta_en_curso = ""      # nombre escrito en la ultima extraccion
         self._extrayendo = False         # con una copia en marcha no se navega
         self._cerrar_al_terminar = False
 
@@ -4886,6 +4936,9 @@ class Aplicacion(tk.Tk):
 
         self.var_extension = tk.StringVar(value=self.config_app.extension)
         self.var_destino = tk.StringVar(value=self.config_app.destino)
+        # No se recuerda entre sesiones: arrancar con el nombre de la ultima vez
+        # meteria sin querer otra extraccion en esa carpeta.
+        self.var_nombre_carpeta = tk.StringVar()
         self.var_estado = tk.StringVar(value="Listo.")
         self.var_contador = tk.StringVar(value="")
         self.var_abrir = tk.BooleanVar(value=self.config_app.abrir_al_terminar)
@@ -5169,6 +5222,8 @@ class Aplicacion(tk.Tk):
         e.configure("Seccion.TLabel", font=(FUENTE, 11, "bold"))
         e.configure("Suave.TLabel", foreground=P["suave"])
         e.configure("Estado.TLabel", foreground=P["estado"])
+        e.configure("Error.TLabel", foreground=P["error"])
+        e.configure("Fantasma.TLabel", background=P["campo"], foreground=P["muy_suave"])
         e.configure("Contador.TLabel", foreground=P["muy_suave"], font=(FUENTE, 10))
 
         # -- tarjetas ----------------------------------------------------------
@@ -5399,6 +5454,23 @@ class Aplicacion(tk.Tk):
                   textvariable=self.var_destino).grid(row=0, column=1, sticky="ew")
         ttk.Button(fila_destino, text="Examinar...",
                    command=self._elegir_destino).grid(row=0, column=2, padx=(6, 0))
+        ttk.Label(fila_destino, text="Nombre de carpeta").grid(row=0, column=3,
+                                                               padx=(18, 8))
+        self.entrada_nombre = ttk.Entry(fila_destino, width=28,
+                                        textvariable=self.var_nombre_carpeta)
+        self.entrada_nombre.grid(row=0, column=4)
+        # ttk.Entry no tiene texto de relleno en Tk 8.6: se ensena con una
+        # etiqueta encima del campo mientras esta vacio. No pasa por la variable,
+        # asi que nunca se confunde con algo escrito.
+        self.fantasma_nombre = ttk.Label(self.entrada_nombre, text="",
+                                         style="Fantasma.TLabel", cursor="xterm")
+        self.fantasma_nombre.bind("<Button-1>",
+                                  lambda _e: self.entrada_nombre.focus_set())
+        AyudaEmergente(self, self.entrada_nombre,
+                       "Nombre de la carpeta que se crea dentro de Destino.\n"
+                       "Vacio = automatico. {EXT} se cambia por JAVA, MIXTO, TODO...\n"
+                       "Ejemplo: Constante{EXT} \u2192 ConstanteJAVA").vincular(
+                           self.entrada_nombre, self.fantasma_nombre)
 
         fila_info = ttk.Frame(padre)
         fila_info.grid(row=2, column=0, sticky="ew", pady=(6, 0))
@@ -5414,6 +5486,7 @@ class Aplicacion(tk.Tk):
         # o arrancar el programa no la aplican.
         self.var_extension.trace_add("write", lambda *_: self._programar_global())
         self.var_destino.trace_add("write", lambda *_: self._refrescar_destino_final())
+        self.var_nombre_carpeta.trace_add("write", lambda *_: self._refrescar_estrella())
 
         fila_progreso = ttk.Frame(padre)
         fila_progreso.grid(row=3, column=0, sticky="ew", pady=(12, 0))
@@ -5821,6 +5894,7 @@ class Aplicacion(tk.Tk):
         for linea in list(self.lineas):
             linea["marco"].destroy()
         self.lineas = []
+        self.var_nombre_carpeta.set("")
         self._anadir_linea()
 
     def _lineas_vacias(self):
@@ -5841,10 +5915,16 @@ class Aplicacion(tk.Tk):
         las recien creadas, la segunda entrada de esa carpeta pisaria a la
         primera y el grupo se cargaria con lineas de menos.
         """
+        carpeta = grupo.get("nombre_carpeta") or ""
         if self.var_sustituir.get() or self._lineas_vacias():
             for linea in list(self.lineas):
                 linea["marco"].destroy()
             self.lineas = []
+            self.var_nombre_carpeta.set(carpeta)
+        elif carpeta:
+            # Anadiendo a lo que hay, un grupo sin nombre propio no borra el
+            # que ya este escrito.
+            self.var_nombre_carpeta.set(carpeta)
 
         previas = list(self.lineas)      # las que habia antes de cargar
         for entrada in grupo.get("rutas", []):
@@ -5924,10 +6004,10 @@ class Aplicacion(tk.Tk):
     # -- favoritos ----------------------------------------------------------
 
     def _refrescar_estrella(self):
-        """La estrella solo se enciende si rutas, extensiones y filtros
-        coinciden exactamente con un favorito guardado."""
+        """La estrella solo se enciende si rutas, extensiones, filtros y nombre
+        de carpeta coinciden exactamente con un favorito guardado."""
         rutas = self._rutas_actuales()
-        if rutas and self.config_app.es_favorito_exacto(rutas):
+        if rutas and self.config_app.es_favorito_exacto(rutas, self._carpeta_escrita()):
             self.boton_favorito.config(text="\u2605 En favoritos")
         else:
             self.boton_favorito.config(text="\u2606 Guardar favorito")
@@ -5938,14 +6018,19 @@ class Aplicacion(tk.Tk):
         if not rutas:
             messagebox.showinfo(TITULO, "Escribe o elige primero alguna carpeta de origen.")
             return
-        if self.config_app.es_favorito_exacto(rutas):
+        carpeta = self._carpeta_escrita()
+        if self.config_app.es_favorito_exacto(rutas, carpeta):
             self.config_app.quitar_favorito(rutas)
             self.config_app.guardar()
             self._tras_cambiar_favoritos()
             return
-        self._guardar_como_favorito(rutas)
+        error = error_nombre_carpeta(nombre_carpeta_destino(rutas, carpeta))
+        if error:
+            messagebox.showerror(TITULO, error + ".")
+            return
+        self._guardar_como_favorito(rutas, carpeta)
 
-    def _guardar_como_favorito(self, rutas):
+    def _guardar_como_favorito(self, rutas, carpeta=""):
         """Alta o sobrescritura segun el conjunto de rutas.
 
         Si esas mismas rutas ya son favoritas, el viejo se elimina entero y el
@@ -5974,7 +6059,7 @@ class Aplicacion(tk.Tk):
         if nombre is None:
             return
 
-        self.config_app.guardar_favorito(rutas, nombre.strip() or inicial)
+        self.config_app.guardar_favorito(rutas, nombre.strip() or inicial, carpeta)
         self.config_app.guardar()
         self._tras_cambiar_favoritos()
 
@@ -6026,16 +6111,17 @@ class Aplicacion(tk.Tk):
                    command=lambda g=grupo: self._quitar_favorito(g)).grid(
                        row=0, column=2, padx=(4, 0))
 
-        info = self._texto_info_grupo(rutas)
+        info = self._texto_info_grupo(rutas, grupo.get("nombre_carpeta"))
         etiqueta = ttk.Label(tarjeta, text=info, style="TarjetaSuave.TLabel")
         etiqueta.grid(row=1, column=0, columnspan=3, sticky="w", padx=(2, 0),
                       pady=(5, 0))
 
-        ayuda = AyudaEmergente(self, tarjeta, detalle_grupo(rutas))
+        ayuda = AyudaEmergente(self, tarjeta,
+                               detalle_grupo(rutas, grupo.get("nombre_carpeta")))
         ayuda.vincular(tarjeta, etiqueta)
 
     @staticmethod
-    def _texto_info_grupo(rutas):
+    def _texto_info_grupo(rutas, carpeta=""):
         """'.java .jsp  ·  3 carpetas  ·  con filtros' en gris bajo el nombre."""
         piezas = [resumen_extensiones(rutas)]
         if len(rutas) == 1:
@@ -6046,6 +6132,8 @@ class Aplicacion(tk.Tk):
             piezas.append("con filtros")
         if any(not r.get("subcarpetas", True) for r in rutas):
             piezas.append("sin subcarpetas")
+        if carpeta:
+            piezas.append("en " + nombre_carpeta_destino(rutas, carpeta))
         return "   \u00b7   ".join(piezas)
 
     def _renombrar_favorito(self, grupo):
@@ -6084,7 +6172,7 @@ class Aplicacion(tk.Tk):
             self._tarjeta_actualizacion(grupo)
             return
         rutas = grupo["rutas"]
-        marcado = self.config_app.es_favorito_exacto(rutas)
+        marcado = self.config_app.es_favorito_exacto(rutas, grupo.get("nombre_carpeta"))
 
         tarjeta = ttk.Frame(self.panel_recientes.interior, style="Tarjeta.TFrame",
                             padding=(6, 5, 8, 5))
@@ -6116,13 +6204,14 @@ class Aplicacion(tk.Tk):
                        command=lambda g=grupo: self._ver_guardado(g)).grid(
                            row=0, column=2, padx=(6, 0))
 
-        info = self._texto_info_grupo(rutas)
+        info = self._texto_info_grupo(rutas, grupo.get("nombre_carpeta"))
         if guardado and guardado.get("fecha"):
             info += "   \u00b7   guardado " + guardado["fecha"]
         etiqueta = ttk.Label(tarjeta, text=info, style="TarjetaSuave.TLabel")
         etiqueta.grid(row=1, column=1, columnspan=2, sticky="w", padx=(2, 0), pady=(4, 0))
 
-        ayuda = AyudaEmergente(self, tarjeta, detalle_grupo(rutas))
+        ayuda = AyudaEmergente(self, tarjeta,
+                               detalle_grupo(rutas, grupo.get("nombre_carpeta")))
         ayuda.vincular(tarjeta, etiqueta)
 
     def _tarjeta_actualizacion(self, grupo):
@@ -6160,13 +6249,13 @@ class Aplicacion(tk.Tk):
         ayuda.vincular(tarjeta, etiqueta)
 
     def _alternar_estrella_reciente(self, grupo):
-        rutas = grupo["rutas"]
-        if self.config_app.es_favorito_exacto(rutas):
+        rutas, carpeta = grupo["rutas"], grupo.get("nombre_carpeta") or ""
+        if self.config_app.es_favorito_exacto(rutas, carpeta):
             self.config_app.quitar_favorito(rutas)
             self.config_app.guardar()
             self._tras_cambiar_favoritos()
         else:
-            self._guardar_como_favorito(rutas)
+            self._guardar_como_favorito(rutas, carpeta)
 
     def _cambiar_max_recientes(self):
         try:
@@ -6272,14 +6361,40 @@ class Aplicacion(tk.Tk):
             self.config_app.destino = os.path.normpath(ruta)
             self.config_app.guardar()
 
+    def _carpeta_escrita(self):
+        """El nombre de carpeta tal como se guarda: '' si es el automatico."""
+        return self.var_nombre_carpeta.get().lstrip()
+
     def _refrescar_destino_final(self):
         rutas = self._rutas_actuales()
-        base = self.var_destino.get().strip() or directorio_programa()
-        if rutas:
-            carpeta = os.path.join(base, nombre_carpeta_destino(rutas))
-            self.etiqueta_destino_final.config(text="Se creara: " + acortar(carpeta, 80))
+        escrito = self._carpeta_escrita()
+        if self.var_nombre_carpeta.get():
+            self.fantasma_nombre.place_forget()
         else:
+            self.fantasma_nombre.config(
+                text="%s (automatico)" % nombre_carpeta_destino(rutas) if rutas
+                else "(automatico)")
+            self.fantasma_nombre.place(x=8, rely=0.5, anchor="w")
+
+        nombre = nombre_carpeta_destino(rutas, escrito)
+        error = error_nombre_carpeta(nombre)
+        if error:
+            self.etiqueta_destino_final.config(text=error, style="Error.TLabel")
+            return
+        self.etiqueta_destino_final.config(style="Suave.TLabel")
+        if not rutas:
             self.etiqueta_destino_final.config(text="")
+            return
+        base = self.var_destino.get().strip().strip('"') or directorio_programa()
+        carpeta = os.path.join(base, nombre)
+        self.etiqueta_destino_final.config(
+            text="%s %s" % (self._aviso_destino(carpeta), acortar(carpeta, 72)))
+
+    @staticmethod
+    def _aviso_destino(carpeta):
+        if not os.path.isdir(carpeta):
+            return "Se creara:"
+        return "Ya existe y se vaciara antes de copiar:"
 
     def _abrir_historial(self):
         self.mostrar_pantalla(PantallaHistorial, lambda: PantallaHistorial(self),
@@ -6397,7 +6512,16 @@ class Aplicacion(tk.Tk):
             return
 
         base_destino = os.path.normpath(base_destino)
-        destino = os.path.join(base_destino, nombre_carpeta_destino(rutas))
+        carpeta_escrita = self._carpeta_escrita()
+        nombre = nombre_carpeta_destino(rutas, carpeta_escrita)
+        error = error_nombre_carpeta(nombre)
+        if error:
+            self.var_estado.set("Revisa los datos.")
+            messagebox.showerror(TITULO, error + ".")
+            self.entrada_nombre.focus_set()
+            return
+        destino = os.path.join(base_destino, nombre)
+        self._carpeta_en_curso = carpeta_escrita
 
         # El destino no puede estar dentro de ninguno de los origenes.
         for entrada in rutas:
@@ -6731,7 +6855,8 @@ class Aplicacion(tk.Tk):
     def _apuntar_extraccion(self, copiados, _fallidos, destino, rutas, _muestras,
                             guardado=None, *_resto):
         """Recientes se apunta al TERMINAR: una extraccion cancelada no cuenta."""
-        self.config_app.anadir_reciente(rutas)
+        self.config_app.anadir_reciente(rutas, carpeta=self._carpeta_en_curso,
+                                        destino=destino)
         self.config_app.anadir_historial(copiados, rutas, destino)
         if guardado:
             self.config_app.asignar_guardado(rutas, guardado)
