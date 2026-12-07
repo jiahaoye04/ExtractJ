@@ -264,6 +264,9 @@ PALETAS = {
         "dif_cambiada": "#fdf1d0",
         "dif_trozo": "#f4cb6a",
         "dif_hueco": "#e8e8e8",
+        # Franja de aviso encima de una tabla (otra rama de git).
+        "franja": "#fdf1d0",
+        "franja_texto": "#6b4700",
     },
     # Gris carbon, no negro puro: el negro absoluto cansa y hace que los
     # bordes de las tarjetas se pierdan. Las tarjetas van un punto mas
@@ -309,6 +312,8 @@ PALETAS = {
         "dif_cambiada": "#423820",
         "dif_trozo": "#7d6420",
         "dif_hueco": "#222427",
+        "franja": "#423820",
+        "franja_texto": "#f0cf7d",
     },
 }
 
@@ -729,6 +734,65 @@ def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
         f.write(datos.encode("utf-8"))
 
 
+def _leer_head(git):
+    """La rama que dice el HEAD de una carpeta de git, '' si no se sabe, o None
+    si no hay HEAD (no es un repositorio)."""
+    try:
+        with open(os.path.join(git, "HEAD"), "r", encoding="utf-8", errors="replace") as f:
+            texto = f.read(4096).strip()
+    except OSError:
+        return None
+    if texto.startswith("ref:"):
+        rama = texto[4:].strip()
+        if rama.startswith("refs/heads/"):
+            rama = rama[len("refs/heads/"):]
+        # Con el formato reftable HEAD lleva un valor de relleno.
+        return "" if rama == ".invalid" else rama
+    if re.match(r"[0-9a-fA-F]{40}", texto):
+        return "separado en " + texto[:7].lower()
+    return ""
+
+
+def rama_git(carpeta, cache=None):
+    """Rama actual del repositorio de una carpeta, o '' si no esta en ninguno.
+
+    Se lee .git/HEAD directamente, sin ejecutar git. En los worktrees y los
+    submodulos .git es un fichero que dice donde esta la carpeta de verdad.
+    'cache' es un dict que dura lo que dure la operacion: al recorrer muchos
+    ficheros solo se lee una vez por repositorio. La carpeta puede no existir
+    (en esta rama): se sube igual hasta dar con el repositorio.
+    """
+    cache = {} if cache is None else cache
+    vistas = []
+    rama = ""
+    actual = os.path.abspath(carpeta)
+    while True:
+        if actual in cache:
+            rama = cache[actual]
+            break
+        vistas.append(actual)
+        git = os.path.join(actual, ".git")
+        if os.path.isfile(git):
+            try:
+                with open(git, "r", encoding="utf-8", errors="replace") as f:
+                    texto = f.read(4096).strip()
+            except OSError:
+                texto = ""
+            git = os.path.join(actual, texto[7:].strip()) \
+                if texto.startswith("gitdir:") else ""
+        leida = _leer_head(git) if git else None
+        if leida is not None:
+            rama = leida
+            break
+        superior = os.path.dirname(actual)
+        if superior == actual:
+            break
+        actual = superior
+    for vista in vistas:
+        cache[vista] = rama
+    return rama
+
+
 def huella_fichero(ruta):
     """sha1 del contenido, o None si no se puede leer."""
     h = hashlib.sha1()
@@ -917,6 +981,45 @@ def indexar_por_nombre(raices, nombres, excluir, avisar=None, cancelar=None):
     return indice
 
 
+def anotar_ramas(filas, carpeta):
+    """Pone en cada fila la rama apuntada al extraer ('rama') y la que tiene
+    ahora el repositorio de su original ('rama_actual')."""
+    registro = leer_registro_completo(carpeta)
+    ramas = registro["ramas"] if registro else {}
+    cache = {}
+    for fila in filas:
+        original = fila["origen"] or fila.get("perdido")
+        fila["rama"] = ramas.get(fila["nombre"], "")
+        fila["rama_actual"] = rama_git(os.path.dirname(original), cache) if original else ""
+    return filas
+
+
+def en_otra_rama(fila):
+    """True si se sabe la rama de las dos veces y no es la misma."""
+    return bool(fila.get("rama") and fila.get("rama_actual")
+                and fila["rama"] != fila["rama_actual"])
+
+
+def aviso_ramas(filas):
+    """Texto de la franja de aviso, o '' si todo sigue en su rama."""
+    cambios = {}
+    for fila in filas:
+        if en_otra_rama(fila):
+            clave = (fila["rama"], fila["rama_actual"])
+            cambios[clave] = cambios.get(clave, 0) + 1
+    if not cambios:
+        return ""
+    varios = len(cambios) > 1 or sum(cambios.values()) < len(filas)
+    lineas = []
+    for (antes, ahora), cuantos in sorted(cambios.items(), key=lambda c: -c[1]):
+        linea = "Extrajiste en '%s' y ahora el repo esta en '%s'" % (antes, ahora)
+        lineas.append(linea + "  (%d de %d ficheros)" % (cuantos, len(filas))
+                      if varios else linea)
+    if len(lineas) > 3:
+        lineas = lineas[:3] + ["... y %d cambios de rama mas" % (len(lineas) - 3)]
+    return "\n".join(lineas)
+
+
 def estado_frente_a(local, origen):
     """'igual', 'cambiado' o 'error' comparando el CONTENIDO, no la fecha."""
     try:
@@ -979,7 +1082,7 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
     for fila in filas:
         comprobar_cancelado(cancelar)
         resolver_fila(fila)
-    return filas
+    return anotar_ramas(filas, carpeta)
 
 
 def resolver_fila(fila, origen=None):
@@ -1394,7 +1497,7 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
             filas = [hallados.get(f["nombre"], f) for f in filas]
         if avisar:
             avisar("Comparando contenidos...")
-        return filas
+        return anotar_ramas(filas, carpeta)
 
     filas = analizar_carpeta(carpeta, raices, excluir, avisar, cancelar)
     for fila in filas:
@@ -1631,6 +1734,9 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
                  "fallidos": list(por_accion.get("imposible", [])),
                  "sin_restaurar": [], "error_registro": None}
     sustituir = por_accion.get("sustituir", [])
+    cache = {}
+    for item in plan:
+        item["rama"] = rama_git(os.path.dirname(item["origen"]), cache)
     try:
         if sustituir:
             if avisar:
@@ -1667,7 +1773,7 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
     for item in resultado["nuevos"] + resultado["sustituidos"] + resultado["identicos"]:
         nombre = item["nombre"]
         origenes[nombre], huellas[nombre] = item["origen"], item["huella"]
-        ramas[nombre] = item.get("rama", "")
+        ramas[nombre] = item["rama"]
         bases[nombre] = os.path.join(destino, nombre)
     for item in resultado["mantenidos"]:
         # No se ha tocado, asi que lo que hubiera apuntado sigue valiendo. Si no
@@ -2575,9 +2681,9 @@ class Configuracion:
 
     # -- historial ----------------------------------------------------------
 
-    def anadir_historial(self, total, rutas, destino, sustituidos=""):
+    def anadir_historial(self, total, rutas, destino, sustituidos="", ramas=()):
         """'sustituidos' es la carpeta con lo que se sustituyo al extraer encima
-        de una que ya existia."""
+        de una que ya existia. 'ramas', las de git de los originales."""
         ahora = datetime.now()
         origenes = [r["ruta"] for r in rutas]
         entrada = {
@@ -2591,6 +2697,8 @@ class Configuracion:
         }
         if sustituidos:
             entrada["sustituidos"] = sustituidos
+        if ramas:
+            entrada["ramas"] = list(ramas)
         self.historial.insert(0, entrada)
         del self.historial[MAX_HISTORIAL:]
 
@@ -3686,6 +3794,9 @@ class PantallaRevision(Pantalla):
         previa.columnconfigure(0, weight=1)
         previa.rowconfigure(2, weight=1)
         self.marco_previa = previa
+        self.franja = ttk.Label(previa, style="Franja.TLabel", justify="left")
+        self.franja.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        self.franja.grid_remove()
 
         cabecera = ttk.Frame(previa)
         cabecera.grid(row=0, column=0, sticky="ew", pady=(0, 6))
@@ -3785,6 +3896,12 @@ class PantallaRevision(Pantalla):
             if cuenta.get(clave):
                 piezas.append("%d %s" % (cuenta[clave], self.ESTADOS[clave][0].lower()))
         self.var_resumen.set("   \u00b7   ".join(piezas))
+        aviso = aviso_ramas(self.filas)
+        self.franja.config(text=aviso)
+        if aviso:
+            self.franja.grid()
+        else:
+            self.franja.grid_remove()
         marcados = sum(1 for f in self.filas if f["marcado"])
         self.boton_aplicar.config(text="%s (%d)" % (self.TEXTO_APLICAR, marcados)
                                   if marcados else self.TEXTO_APLICAR)
@@ -4262,9 +4379,11 @@ class PantallaActualizar(PantallaRevision):
         #    por si es algo temporal (otra rama, una raiz desconectada...).
         #    Donde copia y original quedan iguales se apunta la huella: es la
         #    referencia con la que Devolver al origen detecta conflictos.
-        registro = leer_registro(carpeta) or ({}, {})
-        origenes, huellas = registro
-        bases = {}
+        registro = leer_registro_completo(carpeta) or {
+            "origenes": {}, "huellas": {}, "ramas": {}}
+        origenes, huellas, ramas = (registro["origenes"], registro["huellas"],
+                                    registro["ramas"])
+        bases, cache = {}, {}
         for fila in self.filas:
             if fila["origen"]:
                 origenes[fila["nombre"]] = fila["origen"]
@@ -4273,9 +4392,11 @@ class PantallaActualizar(PantallaRevision):
                     if huella:
                         huellas[fila["nombre"]] = huella
                         bases[fila["nombre"]] = fila["local"]
+                        fila["rama"] = fila["rama_actual"] = ramas[fila["nombre"]] = \
+                            rama_git(os.path.dirname(fila["origen"]), cache)
         error_registro = None
         try:
-            escribir_registro_origenes(carpeta, origenes, huellas)
+            escribir_registro_origenes(carpeta, origenes, huellas, ramas)
             actualizar_base(carpeta, bases)
         except OSError as error:
             error_registro = str(error)
@@ -4723,8 +4844,11 @@ class PantallaDevolver(PantallaRevision):
 
     def _al_seleccionar(self):
         fila = self.tabla.seleccionada() if self.tabla else None
-        self.var_explicacion.set(
-            EXPLICACION_DEVOLVER.get(fila["estado"], "") if fila else "")
+        texto = EXPLICACION_DEVOLVER.get(fila["estado"], "") if fila else ""
+        if fila and en_otra_rama(fila):
+            texto += "  Se extrajo en '%s' y el repo esta en '%s'." % (
+                fila["rama"], fila["rama_actual"])
+        self.var_explicacion.set(texto)
         super()._al_seleccionar()
 
     def _elegir_origen(self):
@@ -4757,6 +4881,7 @@ class PantallaDevolver(PantallaRevision):
         fila["via"] = "elegido"
         fila.pop("perdido", None)
         evaluar_devolucion(fila)
+        fila["rama_actual"] = rama_git(os.path.dirname(fila["origen"]))
         self.tabla.pintar()
 
     # -- aplicar --------------------------------------------------------------
@@ -4767,6 +4892,25 @@ class PantallaDevolver(PantallaRevision):
                     if f["marcado"] and f["estado"] in MARCABLES_DEVOLVER and f["origen"]]
         if not marcadas:
             return
+
+        # La rama se vuelve a mirar ahora: puede haber cambiado desde el analisis.
+        cache = {}
+        for fila in marcadas:
+            fila["rama_actual"] = rama_git(os.path.dirname(fila["origen"]), cache)
+        self._pintar_resumen()
+        ajenas = [f for f in marcadas if en_otra_rama(f)]
+        if ajenas:
+            lista = "\n".join("- %s: de '%s' a '%s'" % (f["nombre"], f["rama"],
+                                                       f["rama_actual"])
+                              for f in ajenas[:10])
+            if len(ajenas) > 10:
+                lista += "\n- ... y %d mas" % (len(ajenas) - 10)
+            if not messagebox.askyesno(
+                    TITULO,
+                    "El repositorio ya no esta en la rama de la que extrajiste. Vas a "
+                    "devolver %d fichero(s) a otra rama:\n\n%s\n\nDevolverlos igualmente?"
+                    % (len(ajenas), lista), default="no", parent=self):
+                return
         arriesgadas = [f for f in marcadas if f["estado"] != "cambiado"]
         if arriesgadas:
             lista = "\n".join("- " + f["nombre"] for f in arriesgadas[:10])
@@ -4919,11 +5063,13 @@ class PantallaDevolver(PantallaRevision):
         for fila in self.filas:
             por_carpeta.setdefault(fila["carpeta"], []).append(fila)
         for carpeta, filas in por_carpeta.items():
-            registro = leer_registro(carpeta)
+            registro = leer_registro_completo(carpeta)
             if registro is None and not any(f.get("aplicado") for f in filas):
                 continue          # sin registro y sin cambios: no se crea nada
-            origenes, huellas = registro or ({}, {})
-            bases = {}
+            registro = registro or {"origenes": {}, "huellas": {}, "ramas": {}}
+            origenes, huellas, ramas = (registro["origenes"], registro["huellas"],
+                                        registro["ramas"])
+            bases, cache = {}, {}
             for fila in filas:
                 if not fila["origen"] or fila["estado"] == "no_registrado":
                     continue
@@ -4932,8 +5078,10 @@ class PantallaDevolver(PantallaRevision):
                     if fila["h_local"]:
                         huellas[fila["nombre"]] = fila["h_local"]
                         bases[fila["nombre"]] = fila["local"]
+                        fila["rama"] = fila["rama_actual"] = ramas[fila["nombre"]] = \
+                            rama_git(os.path.dirname(fila["origen"]), cache)
             try:
-                escribir_registro_origenes(carpeta, origenes, huellas)
+                escribir_registro_origenes(carpeta, origenes, huellas, ramas)
                 actualizar_base(carpeta, bases)
             except OSError as error:
                 errores.append("%s (%s)" % (carpeta, error))
@@ -5080,7 +5228,7 @@ class PantallaHistorial(Pantalla):
         ttk.Button(filtros, text="Limpiar", style="Barra.TButton",
                    command=self._limpiar_filtros).grid(row=0, column=8, padx=(10, 0))
         self.etiqueta_aviso_fecha = ttk.Label(
-            filtros, text="Fechas como 03/12/2026. Busca en carpetas, ficheros y tipos.",
+            filtros, text="Fechas como 03/12/2026. Busca en carpetas, ficheros, ramas y tipos.",
             style="Suave.TLabel")
         self.etiqueta_aviso_fecha.grid(row=1, column=0, columnspan=9, sticky="w",
                                        pady=(4, 0))
@@ -5102,7 +5250,7 @@ class PantallaHistorial(Pantalla):
         self.boton_deshacer.state(["disabled"])
 
         # --- Tabla --------------------------------------------------------------
-        columnas = ("fecha", "hora", "tipo", "total", "origen", "destino")
+        columnas = ("fecha", "hora", "tipo", "total", "rama", "origen", "destino")
         self.tabla = ttk.Treeview(marco, columns=columnas, show="headings", height=14,
                                   selectmode="browse")
         cabeceras = {
@@ -5110,6 +5258,7 @@ class PantallaHistorial(Pantalla):
             "hora": ("Hora", 80, "center"),
             "tipo": ("Tipo", 170, "center"),
             "total": ("Ficheros", 70, "center"),
+            "rama": ("Rama", 130, "w"),
             "origen": ("Origen", 300, "w"),
             "destino": ("Destino", 250, "w"),
         }
@@ -5157,7 +5306,7 @@ class PantallaHistorial(Pantalla):
             desde = hasta = None
             aviso = "Fecha no valida: %s (usa 03/12/2026)" % error
         self.etiqueta_aviso_fecha.config(
-            text=aviso or "Fechas como 03/12/2026. Busca en carpetas, ficheros y tipos.",
+            text=aviso or "Fechas como 03/12/2026. Busca en carpetas, ficheros, ramas y tipos.",
             style="Estado.TLabel" if aviso else "Suave.TLabel")
 
         indices = []
@@ -5173,6 +5322,7 @@ class PantallaHistorial(Pantalla):
                     continue
             if texto:
                 pajar = " ".join([self.texto_tipo(entrada), entrada.get("destino", "")]
+                                 + list(entrada.get("ramas") or [])
                                  + list(entrada.get("origenes") or [entrada.get("origen", "")])
                                  + list(entrada.get("originales") or [])).lower()
                 if texto not in pajar:
@@ -5200,6 +5350,7 @@ class PantallaHistorial(Pantalla):
                 entrada.get("hora", ""),
                 self.texto_tipo(entrada),
                 entrada.get("total", 0),
+                ", ".join(entrada.get("ramas") or []),
                 origen,
                 entrada.get("destino", ""),
             ))
@@ -5259,7 +5410,7 @@ class PantallaHistorial(Pantalla):
             with open(ruta, "w", encoding="utf-8-sig", newline="") as fichero:
                 escritor = csv.writer(fichero, delimiter=";")
                 escritor.writerow(["Fecha", "Hora", "Tipo", "Ficheros", "Origen",
-                                   "Destino", "Originales"])
+                                   "Destino", "Originales", "Rama"])
                 for indice in self.visibles:
                     entrada = self.config_app.historial[indice]
                     origenes = entrada.get("origenes") or [entrada.get("origen", "")]
@@ -5269,6 +5420,7 @@ class PantallaHistorial(Pantalla):
                         " | ".join(o for o in origenes if o),
                         entrada.get("destino", ""),
                         " | ".join(entrada.get("originales") or []),
+                        " | ".join(entrada.get("ramas") or []),
                     ])
         except OSError as error:
             messagebox.showerror(TITULO, "No se ha podido exportar:\n%s" % error,
@@ -5622,6 +5774,8 @@ class Aplicacion(tk.Tk):
         e.configure("Suave.TLabel", foreground=P["suave"])
         e.configure("Estado.TLabel", foreground=P["estado"])
         e.configure("Error.TLabel", foreground=P["error"])
+        e.configure("Franja.TLabel", background=P["franja"], foreground=P["franja_texto"],
+                    padding=(10, 6))
         e.configure("Fantasma.TLabel", background=P["campo"], foreground=P["muy_suave"])
         e.configure("Contador.TLabel", foreground=P["muy_suave"], font=(FUENTE, 10))
 
@@ -7191,7 +7345,8 @@ class Aplicacion(tk.Tk):
         copiados = 0
         fallidos = []
         contenido = []          # para el marcador de la copia guardada
-        origenes, huellas = {}, {}   # registro para Devolver al origen
+        origenes, huellas, ramas = {}, {}, {}   # registro para Devolver al origen
+        cache_ramas = {}
 
         for indice, (ruta, nombre) in enumerate(nombres_de_extraccion(ficheros), start=1):
             if self._evento_cancelar.is_set():
@@ -7199,6 +7354,7 @@ class Aplicacion(tk.Tk):
             try:
                 huellas[nombre] = copiar_con_huella(ruta, os.path.join(destino, nombre))
                 origenes[nombre] = ruta
+                ramas[nombre] = rama_git(os.path.dirname(ruta), cache_ramas)
                 copiados += 1
                 contenido.append(self._ficha(nombre, ruta))
             except OSError:
@@ -7219,7 +7375,7 @@ class Aplicacion(tk.Tk):
         error_registro = None
         self.cola.put(("estado", "Guardando el registro..."))
         try:
-            escribir_registro_origenes(destino, origenes, huellas, {}, preexistente=False)
+            escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=False)
             actualizar_base(destino, {n: os.path.join(destino, n) for n in origenes},
                             conservar=False)
         except OSError as error:
@@ -7233,7 +7389,8 @@ class Aplicacion(tk.Tk):
         self.cola.put(("fin", {
             "copiados": copiados, "fallidos": fallidos, "destino": destino,
             "rutas": rutas, "muestras": muestras, "guardado": guardado,
-            "error_guardado": error_guardado, "error_registro": error_registro}))
+            "error_guardado": error_guardado, "error_registro": error_registro,
+            "ramas": sorted({r for r in ramas.values() if r})}))
 
     def _trabajo_encima(self, plan, destino, rutas, muestras, almacen):
         """Extraccion encima de una carpeta que ya existia."""
@@ -7268,7 +7425,8 @@ class Aplicacion(tk.Tk):
             "copiados": copiados, "fallidos": [i["nombre"] for i in hecho["fallidos"]],
             "destino": destino, "rutas": rutas, "muestras": muestras,
             "guardado": guardado, "error_guardado": error_guardado,
-            "error_registro": hecho["error_registro"], "encima": hecho}))
+            "error_registro": hecho["error_registro"], "encima": hecho,
+            "ramas": sorted({i["rama"] for i in presentes if i["rama"]})}))
 
     @staticmethod
     def _ficha(nombre, origen):
@@ -7307,7 +7465,7 @@ class Aplicacion(tk.Tk):
                 escribir_registro_origenes(
                     carpeta, {i["nombre"]: i["origen"] for i in items},
                     {i["nombre"]: i["huella"] for i in items},
-                    {i["nombre"]: i.get("rama", "") for i in items}, preexistente=False)
+                    {i["nombre"]: i["rama"] for i in items}, preexistente=False)
                 actualizar_base(carpeta, {i["nombre"]: os.path.join(carpeta, i["nombre"])
                                           for i in items}, conservar=False)
             with open(os.path.join(carpeta, MARCADOR_GUARDADO), "w", encoding="utf-8") as f:
@@ -7387,7 +7545,7 @@ class Aplicacion(tk.Tk):
         copia = (r.get("encima") or {}).get("copia", "")
         cfg.anadir_reciente(r["rutas"], carpeta=self._carpeta_en_curso,
                             destino=r["destino"])
-        cfg.anadir_historial(r["copiados"], r["rutas"], r["destino"], copia)
+        cfg.anadir_historial(r["copiados"], r["rutas"], r["destino"], copia, r["ramas"])
         if r["guardado"]:
             cfg.asignar_guardado(r["rutas"], r["guardado"])
         cfg.guardar()
