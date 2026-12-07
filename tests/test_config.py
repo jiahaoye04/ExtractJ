@@ -1,7 +1,7 @@
-# -*- coding: utf-8 -*-
 import os
 
-from tests.comun import CasoTemporal, ej
+from extractj.config import Configuracion, interfaz_por_defecto
+from tests.comun import CasoTemporal
 
 CONFIG_V4 = {
     "version": 4,
@@ -40,7 +40,7 @@ class MigracionV5(CasoTemporal):
 
     def test_v4_se_abre_sin_perder_nada(self):
         self.poner_config(CONFIG_V4)
-        cfg = ej.Configuracion()
+        cfg = Configuracion()
         for clave in ("extension", "destino", "abrir_al_terminar", "sustituir_al_cargar",
                       "max_recientes", "max_guardados", "carpeta_guardados", "filtro_modo",
                       "tema", "raices_busqueda", "constante_base", "constante_nombre",
@@ -53,21 +53,21 @@ class MigracionV5(CasoTemporal):
 
     def test_v4_gana_nombre_de_carpeta_e_interfaz(self):
         self.poner_config(CONFIG_V4)
-        cfg = ej.Configuracion()
+        cfg = Configuracion()
         for grupo in cfg.favoritos + cfg.recientes:
             self.assertEqual(grupo["nombre_carpeta"], "")
-        self.assertEqual(cfg.interfaz, ej.interfaz_por_defecto())
+        self.assertEqual(cfg.interfaz, interfaz_por_defecto())
 
         cfg.guardar()
         datos = self.leer_config()
         self.assertEqual(datos["version"], 5)
-        self.assertEqual(datos["interfaz"], ej.interfaz_por_defecto())
+        self.assertEqual(datos["interfaz"], interfaz_por_defecto())
         self.assertEqual(datos["favoritos"][0]["nombre_carpeta"], "")
 
     def test_formatos_mas_viejos(self):
         self.poner_config({"extension": ".py", "favoritos": [
             "C:\\suelta", {"ruta": "C:\\uno", "extension": ".java", "nombre": "Uno"}]})
-        cfg = ej.Configuracion()
+        cfg = Configuracion()
         self.assertEqual([g["nombre"] for g in cfg.favoritos], ["C:\\suelta", "Uno"])
         self.assertTrue(all(g["nombre_carpeta"] == "" for g in cfg.favoritos))
 
@@ -78,7 +78,7 @@ class MigracionV5(CasoTemporal):
             "diferencias_abierto": "si", "ignorar_espacios": False,
             "reparto": {"devolver": 7, "actualizar": 0.4},
             "tamanos": {"devolver": [1200, 800], "historial": ["a", 2], "otra": [1, 1]}}})
-        interfaz = ej.Configuracion().interfaz
+        interfaz = Configuracion().interfaz
         self.assertEqual(interfaz["orden"]["devolver"],
                          {"columna": "estado", "inverso": False})
         self.assertEqual(interfaz["orden"]["actualizar"], {"columna": "via", "inverso": True})
@@ -89,5 +89,5 @@ class MigracionV5(CasoTemporal):
 
     def test_la_configuracion_de_pruebas_es_la_temporal(self):
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.assertNotEqual(os.path.normcase(os.path.dirname(ej.Configuracion().ruta)),
+        self.assertNotEqual(os.path.normcase(os.path.dirname(Configuracion().ruta)),
                             os.path.normcase(raiz))
