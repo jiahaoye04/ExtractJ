@@ -43,7 +43,7 @@ class Marcas(CasoInterfaz):
         app.volver()                     # se vuelve a contar sola
         self.esperar(lambda: not self.marcas())
 
-    def test_sola_al_arrancar_y_sin_repetir_lectura(self):
+    def test_se_revisa_sola_y_sin_repetir_lectura(self):
         self.preparar()
         escribir(os.path.join(self.copia, "A.java"), "retocado")
         real, veces = ej.cambios_sin_devolver, []
@@ -52,11 +52,20 @@ class Marcas(CasoInterfaz):
             veces.append(args)
             return real(*args)
         with mock.patch.object(ej, "cambios_sin_devolver", contada):
-            self.esperar(lambda: self.marcas() == ["\u270e 1"] or
-                         self.app._programar_revision(1))
+            # Lo que pasa al volver a la ventana desde el editor.
+            self.app._programar_revision()
+            self.esperar(lambda: self.marcas() == ["\u270e 1"])
             antes = len(veces)
             self.revisar()
             self.assertEqual(len(veces), antes)
+
+    def test_al_arrancar(self):
+        self.preparar()
+        escribir(os.path.join(self.copia, "A.java"), "retocado")
+        config = self.leer_config()
+        self._cerrar_app()
+        self.abrir_app(config)
+        self.esperar(lambda: self.marcas() == ["\u270e 1"])
 
     def test_reciente_sin_destino_y_carpeta_compartida(self):
         app = self.preparar()
