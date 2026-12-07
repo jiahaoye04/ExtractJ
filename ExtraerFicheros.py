@@ -6075,12 +6075,16 @@ class Aplicacion(tk.Tk):
         self.combo_tema.bind("<<ComboboxSelected>>", self._cambiar_tema)
 
         self.botones_navegar = []
-        for columna, (texto, orden) in enumerate((
-                ("Actualizar carpeta", self._abrir_actualizar),
-                ("Devolver al origen", self._abrir_devolver),
-                ("Historial", self._abrir_historial)), start=3):
+        for columna, (texto, orden, ayuda) in enumerate((
+                ("Actualizar carpeta", self._abrir_actualizar,
+                 "Poner al dia una carpeta con sus originales (Ctrl+U)"),
+                ("Devolver al origen", self._abrir_devolver,
+                 "Llevar a los originales lo cambiado en las copias (Ctrl+D)"),
+                ("Historial", self._abrir_historial,
+                 "Todo lo que se ha hecho, con Deshacer (Ctrl+H)")), start=3):
             boton = ttk.Button(cabecera, text=texto, command=lambda o=orden: o())
             boton.grid(row=0, column=columna, sticky="e", padx=(6 if columna > 3 else 0, 0))
+            AyudaEmergente(self, boton, ayuda).vincular(boton)
             self.botones_navegar.append(boton)
 
         ttk.Separator(padre).grid(row=1, column=0, sticky="ew", pady=(10, 12))
@@ -6281,6 +6285,9 @@ class Aplicacion(tk.Tk):
                                         style="Principal.TButton",
                                         command=self._iniciar_extraccion)
         self.boton_extraer.grid(row=4, column=0, sticky="ew", pady=(12, 0))
+        self.ayuda_extraer = AyudaEmergente(self, self.boton_extraer,
+                                            "Copiar los ficheros al destino (Ctrl+Enter)")
+        self.ayuda_extraer.vincular(self.boton_extraer)
 
     # -- rueda del raton ----------------------------------------------------
 
@@ -6441,14 +6448,47 @@ class Aplicacion(tk.Tk):
     def _enlazar_atajos(self):
         for secuencia in ("<Escape>", "<Alt-Left>"):
             self._atajo(secuencia, self.volver)
+        self._atajo("<Control-Return>", self._extraer_con_teclado)
+        # Con mayusculas tambien, por si esta puesto el bloqueo.
+        for tecla, funcion in (("h", self._abrir_historial), ("d", self._abrir_devolver),
+                               ("u", self._abrir_actualizar)):
+            for variante in (tecla, tecla.upper()):
+                self._atajo("<Control-%s>" % variante, funcion,
+                            ("Entry", "TEntry", "TCombobox", "Spinbox", "TSpinbox", "Text"))
+        for secuencia, paso in (("<Alt-Down>", 1), ("<Alt-Up>", -1)):
+            self._atajo(secuencia, lambda s=paso: self._ir_a_cambio(s), ("TSpinbox",))
 
-    def _atajo(self, secuencia, funcion):
+    def _atajo(self, secuencia, funcion, clases=()):
+        """Atajo para toda la ventana.
+
+        Tk atiende antes a la clase del widget que a 'all', y en los campos de
+        texto Ctrl+H es borrar un caracter. Por eso en 'clases' el atajo OCUPA el
+        sitio de lo que hiciera la tecla, tambien cuando ahora no toca atenderlo
+        (con un dialogo abierto): que no borre letras solo a veces."""
         def manejador(evento):
             if not self._atajo_valido(evento):
                 return None
             funcion()
             return "break"
+
+        def en_clase(evento):
+            manejador(evento)
+            return "break"
+
         self.bind_all(secuencia, manejador)
+        for clase in clases:
+            self.bind_class(clase, secuencia, en_clase)
+
+    def _extraer_con_teclado(self):
+        """Solo extrae: con una copia en marcha no hace de boton de cancelar, y
+        en las demas pantallas no hace nada."""
+        if not self.pila and not self._extrayendo:
+            self._iniciar_extraccion()
+
+    def _ir_a_cambio(self, paso):
+        pantalla = self.pantalla_actual()
+        if isinstance(pantalla, PantallaRevision):
+            pantalla.tabla.panel.ir_a_bloque(paso)
 
     def _atajo_valido(self, evento):
         """Los atajos solo valen en la ventana principal, sin nada modal.
@@ -7475,6 +7515,7 @@ class Aplicacion(tk.Tk):
             boton.state(["disabled"])
         self.boton_extraer.config(text="Cancelar extraccion",
                                   command=self._cancelar_extraccion)
+        self.ayuda_extraer.texto = "Parar sin dejar ficheros a medias"
         self.barra.config(maximum=len(ficheros), value=0)
         self.var_contador.set("0/%d" % len(ficheros))
 
@@ -7611,6 +7652,7 @@ class Aplicacion(tk.Tk):
             boton.state(["!disabled"])
         self.boton_extraer.config(text="Extraer ficheros",
                                   command=self._iniciar_extraccion)
+        self.ayuda_extraer.texto = "Copiar los ficheros al destino (Ctrl+Enter)"
         self.boton_extraer.state(["!disabled"])
 
     @staticmethod
