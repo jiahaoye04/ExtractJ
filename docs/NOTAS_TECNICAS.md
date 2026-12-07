@@ -1081,3 +1081,156 @@ Sin fecha:
 
 Descartado a propósito: commits, ramas o historial de versiones propios. Eso ya lo
 hace git.
+
+---
+
+## 4.0.0 · 2026-12-07 — Interfaz nueva
+
+Fuera `tkinter`: la ventana pasa a HTML y CSS con pywebview (WebView2), con el diseño
+y los temas de los ajustes de [BarraJ 4.0](https://github.com/jiahaoye04/BarraJ). Las
+funciones son las de la 3.0. El código se copia de BarraJ y se adapta, no se comparte:
+cada repositorio es independiente.
+
+### Reparto
+
+Lo que no necesita ventana ni Windows no importa `webview` ni `ctypes`.
+
+| Módulo | Qué lleva |
+|---|---|
+| `rutas`, `nombres`, `filtros`, `grupos`, `git`, `historial` | Piezas sueltas de la lógica |
+| `registro`, `extraccion`, `revision`, `aplicar`, `diferencias` | Registros, copiar, analizar, escribir y comparar |
+| `config` | `config.json` y sus migraciones |
+| `formulario` | De lo escrito en *Extraer* a datos, y al revés |
+| `color`, `generador`, `temas`, `temas/*.json` | Temas |
+| `textos` | Todos los textos; la página recibe el mismo diccionario |
+| `tareas` | Trabajo en hilos |
+| `puente` y `puente_*` | Lo que la página puede pedir, por secciones |
+| `winapi`, `ventana` | Windows y pywebview |
+| `web/` | La página: pinta y recoge, no decide nada |
+
+### Ventana
+
+- **Un solo proceso.** BarraJ necesita dos porque la barra sigue en tkinter; aquí
+  pywebview tiene el hilo principal.
+- Todo va en un HTML pasado con `html=`: sin eso, pywebview levanta un servidor local.
+  La `Content-Security-Policy` no deja pedir nada fuera. Los nombres y las rutas
+  vienen del disco y se ponen como texto, nunca como HTML.
+- Se crea oculta y se enseña ya pintada, para que no haya un destello en blanco.
+  `requestAnimationFrame` no corre en una ventana oculta: se usa `setTimeout`.
+- Sin WebView2, pywebview abre Internet Explorer sin avisar. Se mira
+  `webview.renderer` al arrancar, y se avisa con `MessageBoxW`. No hay interfaz de
+  reserva.
+- Posición y tamaño se guardan en píxeles físicos. Entre monitores con distinta
+  escala, la ventana conserva sus píxeles. Si la posición ya no cae en ningún
+  monitor, se centra en el principal.
+- pywebview calcula el tamaño mínimo con la escala del monitor principal: se corrige
+  con la del monitor en el que está la ventana.
+
+### Puente y tareas
+
+- pywebview llama a cada método del `Puente` en un hilo distinto. El estado
+  compartido va con cerrojo.
+- Todo lo largo es una tarea con identificador, y lo que tiene que decir sale por un
+  solo sitio, `emitir(evento)`. Las pruebas le pasan uno propio y no necesitan
+  ventana. Un error inesperado también es un evento: la página nunca se queda
+  esperando.
+- Si la página ya no espera una tarea, su resultado se descarta.
+- Las colisiones de *extraer encima* se siguen decidiendo antes de copiar. Como ahora
+  la planificación va en el hilo, la búsqueda previa también se puede cancelar: era
+  un pendiente de la 3.0.
+
+### Tabla y diferencias
+
+Solo se pintan las filas visibles (lista virtual propia), tanto en las tablas como en
+las diferencias. Medido con 6000 ficheros: extraer, 49 s (casi todo es abrir
+ficheros); analizar, 13 s; devolver 1999, 7 s; el desplazamiento va fluido.
+
+### Temas
+
+Cada tema son unas semillas, y `generador.py` saca de ellas todos los colores en OKLCH,
+con el contraste AA comprobado por código en cada texto. A los de BarraJ se suman los
+de las tablas, la franja de aviso y las diferencias, que son rojo, verde y ámbar en
+todos los temas, para no tener que aprenderlos en cada uno. De «Mi tema» se guardan las
+semillas, no los colores.
+
+### Configuración (formato 6)
+
+- `tema` admite los temas nuevos y `propio`, y `tema_propio` lleva sus semillas.
+- En `interfaz`, el tamaño por pantalla se sustituye por `ventana` y `maximizada`. Los
+  tamaños de la 3.0 no se aprovechan: eran uno por pantalla y en otra unidad.
+- Un `config.json` ilegible se copia a `config.estropeado.json` antes de empezar de
+  cero.
+
+Registros, textos base y copias guardadas no cambian de formato.
+
+### Ejecutable
+
+PyInstaller en modo carpeta: con `onefile` arranca más lento y salta más a menudo el
+antivirus. `empaquetado/compilar.py` genera también el icono. La Action compila al
+publicar una release, comprueba que la etiqueta coincide con `VERSION`, pasa las
+pruebas y adjunta el `.zip`; lanzada a mano, solo compila. `ExtractJ.exe` guarda los
+datos junto a sí mismo.
+
+### Fallos encontrados
+
+De la 3.0:
+
+- `rmtree` no puede con los ficheros de solo lectura en Windows: las copias de
+  originales así no se borraban y la limpieza se quedaba a medias. Ahora
+  `borrar_carpeta()` les quita el atributo.
+- *Actualizar* aplicaba sobre la carpeta del campo, que podía haber cambiado desde el
+  análisis.
+- Si fallaba la escritura de un original a medias, no quedaba apuntado como devuelto y
+  no se podía deshacer. Ahora cuenta como aplicado si el original ha cambiado.
+
+De la página:
+
+- `Esc` sobre un `<select>` desplegado también volvía atrás.
+- Las columnas de la tabla no cabían en ventanas estrechas: ahora encogen, salvo las
+  que tienen que verse enteras.
+
+### Supuestos
+
+- El nombre es ExtractJ en todas partes.
+- Las carpetas de búsqueda y los límites de las copias de seguridad se cambian solo en
+  *Ajustes*. *Actualizar* y *Devolver* los enseñan, con un enlace.
+- **← Volver** sale al entrar en una sección desde otra, no desde el menú.
+- Entrar en *Devolver* desde un reciente cambia las carpetas que hubiera. La última
+  extracción se propone sola mientras no se haya analizado ni tocado nada.
+- Bajar el número de recientes o de copias pide confirmación solo si borra copias.
+- *Ver ficheros* usa una sola columna «Carpeta del original».
+
+### Probado (Windows 11, Python 3.14)
+
+- 142 pruebas con `python -m unittest`, en carpetas temporales.
+- La aplicación real, en un monitor al 100 %: todas las secciones, extraer (normal,
+  encima y cancelando), cerrar a media extracción, conflictos, binarios, ficheros de
+  más de 2 MB, deshacer con originales tocados, todos los temas y los atajos, con
+  eventos de teclado enviados dentro de la página.
+- Los diálogos de Windows para elegir carpeta y fichero, y recordar la ventana.
+- Sin pywebview y sin WebView2, simulando que faltan.
+- `ExtractJ.exe` sacado del `.zip`: abre, convierte un `config.json` de la 3.0 y
+  extrae.
+
+Sin probar: la ventana en un monitor con la escala por encima del 100 % y el paso
+entre monitores de distinta escala; «Abrir» y «Mostrar en la carpeta» desde la ventana
+(las pruebas usan dobles).
+
+### Pendiente / posibles mejoras
+
+Ya acordado:
+
+- **Aviso de Constante desactualizada:** al abrir, comparar en segundo plano las
+  huellas de la Constante con sus originales y, si hay cambios, una franja que lleve a
+  *Actualizar carpeta*.
+- **Exportar cambios como `.patch`** (`difflib.unified_diff`) desde *Devolver*,
+  aplicable con `git apply`.
+
+Sin fecha:
+
+- Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
+- Al deshacer solo una parte, la devolución queda como deshecha y el resto no se puede
+  restaurar desde el historial. Ya pasaba en la 3.0.
+- Al ejecutarlo desde el código, el icono es el de Python.
+- Al restaurar una ventana abierta maximizada, crece unos píxeles (8×25 en la prueba).
+  Parece cosa de WinForms con monitores de distinta escala, sin confirmar.

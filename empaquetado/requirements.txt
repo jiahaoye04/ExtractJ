@@ -1,0 +1,9 @@
+# Solo para compilar ExtractJ.exe. Versiones fijas: el mismo código da el mismo ejecutable.
+pyinstaller==6.22.3
+pillow==13.0.0
+pywebview==6.2.1
+# De pywebview
+pythonnet==3.2.1
+clr_loader==0.3.1
+bottle==0.13.5
+proxy_tools==0.1.0

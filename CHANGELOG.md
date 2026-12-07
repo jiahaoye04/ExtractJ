@@ -16,6 +16,68 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [4.0.0] — 2026-12-07 · «Interfaz nueva»
+
+[Notas de la versión completas →](docs/notas-de-version/4.0.0.md)
+
+### Añadido
+
+- **Temas**: Medianoche, Sakura, Bosque, Terminal, Café y Alto contraste, además
+  de Sistema, Claro y Oscuro.
+- **Mi tema**, creado desde un color, desde el color de Windows o al azar con
+  **Sorpréndeme**. Los textos se leen bien sea cual sea el color.
+- **`ExtractJ.exe`**, que no necesita Python. Se adjunta a cada versión en
+  `ExtractJ-X.Y.Z-windows.zip`.
+- **Sección Ajustes**, con enlaces desde donde se usa cada ajuste.
+- La búsqueda de ficheros antes de copiar ya **se puede cancelar** y no bloquea la
+  ventana.
+- `Enter` en las tablas de *Devolver* y *Actualizar* hace lo mismo que el doble
+  clic.
+- La ventana recuerda su posición, y también si estaba maximizada.
+
+### Cambiado
+
+- ⚠️ **Interfaz nueva**, con el estilo de Windows 11: un menú lateral lleva a
+  *Extraer*, *Devolver al origen*, *Actualizar carpeta*, *Historial* y *Ajustes*.
+  Cada sección se queda como la dejaste, y los avisos salen dentro de la ventana.
+- ⚠️ **Desde el código hacen falta Python 3.11 o posterior y `pywebview`.** Antes
+  bastaba con Python 3.8. La ventana usa Microsoft Edge WebView2, que viene con
+  Windows 11.
+- ⚠️ **Cambian los ficheros del programa.** `ExtraerFicheros.py` y
+  `ExtraerFicheros.bat` pasan a ser `ExtractJ.pyw`, `ExtractJ.bat` y la carpeta
+  `extractj`. La ventana se llama **ExtractJ**, y no *Extraer Ficheros*.
+- ⚠️ **Los ajustes están reunidos en *Ajustes***: tema, recientes, copias
+  guardadas, días y número de copias de seguridad, carpetas de búsqueda y carpeta
+  Constante.
+- **← Volver** sale solo cuando una sección te lleva a otra, no al usar el menú.
+- Las coincidencias de nombre al extraer encima se preguntan todas seguidas, antes
+  de copiar nada.
+- Bajar el número de recientes o de copias pide confirmación si va a borrar copias
+  guardadas.
+- El historial se busca sin distinguir tildes.
+- El formato de `config.json` pasa al 6. Los anteriores se convierten solos. Los
+  registros y las copias guardadas no cambian.
+
+### Corregido
+
+- Las copias guardadas de ficheros de solo lectura no se podían borrar, y la
+  limpieza automática se quedaba a medias.
+- *Actualizar marcados* escribía en la carpeta que hubiera en el campo, aunque no
+  fuera la analizada. Ahora usa siempre la analizada.
+- Si una devolución fallaba a medio escribir un fichero, ese fichero no se podía
+  deshacer.
+- Después de deshacer una devolución, sus ficheros seguían como *Devuelto* en
+  *Devolver al origen*. Ahora vuelven a *Cambiado*.
+- Un `config.json` ilegible se aparta como `config.estropeado.json`, en vez de
+  perderse al guardar.
+
+### Eliminado
+
+- La interfaz en `tkinter`, con `ExtraerFicheros.py` y `ExtraerFicheros.bat`.
+- El tamaño de ventana distinto para cada pantalla: ahora hay uno solo.
+
+---
+
 ## [3.0.0] — 2026-12-07 · «Todo a la vista»
 
 [Notas de la versión completas →](docs/notas-de-version/3.0.0.md)
@@ -269,6 +331,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[4.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.0.0
 [3.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v3.0.0
 [2.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.2.0
 [2.1.1]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.1.1

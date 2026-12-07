@@ -11,3 +11,10 @@ Extracciones guardadas/
 # Python
 __pycache__/
 *.pyc
+
+# La configuracion que no se pudo leer, apartada
+config.estropeado.json
+
+# PyInstaller
+build/
+dist/

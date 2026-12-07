@@ -2,15 +2,15 @@
 
 # ExtractJ
 
-![Version](https://img.shields.io/badge/version-3.0.0-2f7fd1)
-![Python](https://img.shields.io/badge/python-3.8%2B-3776ab)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-555555)
-![Dependencies](https://img.shields.io/badge/dependencies-none-2e8b57)
+![Version](https://img.shields.io/badge/version-4.0.0-2f7fd1)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
+![Platform](https://img.shields.io/badge/platform-Windows%2011-555555)
+![Dependencies](https://img.shields.io/badge/dependencies-pywebview-2e8b57)
 
 **Gather the files you need from any project into a single folder, keep them
 up to date, and send your changes back where they belong.**
 
-ExtractJ (*Extraer Ficheros* in its window) goes through one or more folders,
+ExtractJ (formerly *Extraer Ficheros*) goes through one or more folders,
 with or without their subfolders, and copies the files you care about into a
 single place. You choose the file types for each folder, filter by name and
 size, or take just a random sample. If you keep copies of files for
@@ -26,20 +26,21 @@ overwriting anyone's work.
 - Edit files in `CopiaJAVA` and send them back to their package with one
   button.
 
+![The Extraer (Extract) section, with two source folders, favorites and recent extractions](docs/capturas/extraer.png)
+
 > **About the language:** ExtractJ's interface is in Spanish. This guide gives
 > each button and option in Spanish, as you'll see it on screen, followed by
 > its meaning in English.
 
-> ### 🆕 What's new in 3.0 · “Everything in Sight”
+> ### 🆕 What's new in 4.0 · “A New Interface”
 >
-> **A single window**, with screens and a *Back* button. **Line-by-line
-> differences** before sending back or updating, which also make conflicts
-> understandable. The extraction folder **can have any name** and, if it already
-> existed, **it isn't emptied**. Plus: tables with sorting and tabs, **git
-> branch**, a mark in *Recents* for changes not sent back, a context menu and
-> [keyboard shortcuts](#keyboard-shortcuts).
+> The same features in a **new window**, in the style of Windows 11: a side menu,
+> messages inside the window itself and **ten themes**, one of them your own, created
+> from a single color. All the settings are **in one place**, and there's an
+> **`ExtractJ.exe`** that doesn't need Python.
 >
-> [Read the release notes →](docs/notas-de-version/3.0.0.en.md)
+> [Read the release notes →](docs/notas-de-version/4.0.0.en.md) ·
+> [What's new in 3.0 →](docs/notas-de-version/3.0.0.en.md)
 
 ---
 
@@ -49,6 +50,7 @@ overwriting anyone's work.
 - [Installation](#installation)
 - [Getting started](#getting-started)
 - [The window](#the-window)
+- [Extract](#extract)
 - [Extensions](#extensions)
 - [Filters](#filters)
 - [Favorites](#favorites)
@@ -58,8 +60,10 @@ overwriting anyone's work.
 - [Line-by-line differences](#line-by-line-differences)
 - [History](#history)
 - [Keyboard shortcuts](#keyboard-shortcuts)
-- [Light and dark theme](#light-and-dark-theme)
+- [Themes](#themes)
+- [Settings](#settings)
 - [FAQ](#faq)
+- [If something goes wrong](#if-something-goes-wrong)
 - [Your data](#your-data)
 - [Versions](#versions)
 
@@ -67,34 +71,59 @@ overwriting anyone's work.
 
 ## Requirements
 
-- **Windows 10 or 11.**
-- **Python 3.8 or later**, with `tkinter`, which comes with the official
-  installer from [python.org](https://www.python.org/downloads/).
+**Windows 11.** Nothing else, if you use `ExtractJ.exe`.
 
-That's all: ExtractJ only uses Python's standard library.
+The window uses Microsoft Edge WebView2, which comes with Windows 11. On Windows 10
+you may have to
+[install it](https://developer.microsoft.com/microsoft-edge/webview2/); ExtractJ
+isn't tested there.
+
+To run it from source you also need **Python 3.11 or later**, from the official
+installer at [python.org](https://www.python.org/downloads/), and one library:
+
+```
+python -m pip install pywebview
+```
 
 ---
 
 ## Installation
 
+1. Download `ExtractJ-X.Y.Z-windows.zip` from the
+   [latest release](https://github.com/jiahaoye04/ExtractJ/releases/latest).
+2. Unzip it where it's going to stay, in a folder you can write to: your data is
+   stored there too. `ExtractJ.exe` needs the `_internal` folder next to it.
+3. Double-click `ExtractJ.exe`.
+
+> **“Windows protected your PC”.** It may show up the first time, because the
+> executable isn't signed. Press **More info → Run anyway**.
+
+### From source
+
 1. Download the repository: **Code → Download ZIP**, or
    `git clone https://github.com/jiahaoye04/ExtractJ.git`.
-2. Keep these two together in the same folder:
-   - `ExtraerFicheros.py`
-   - `ExtraerFicheros.bat`
-3. Double-click `ExtraerFicheros.bat`.
+2. Keep `ExtractJ.bat`, `ExtractJ.pyw` and the `extractj` folder together.
+3. Double-click `ExtractJ.bat`.
 
-The first time, a `config.json` with your preferences is created next to the
-program.
-
-**If nothing happens when you open it**, edit the `.bat` in Notepad and put
-the full path to your `pythonw.exe` on the `set "PYTHONW=..."` line.
+**If nothing happens when you open it**, see
+[If something goes wrong](#if-something-goes-wrong).
 
 ### Updating to a new version
 
-Replace `ExtraerFicheros.py` with the new one. Your `config.json` is kept, and
-if it comes from an older version it's converted automatically at startup. The
-header shows the installed version number.
+Your data is next to the program, in `config.json` and `Extracciones guardadas`.
+Close ExtractJ and:
+
+- **With `ExtractJ.exe`:** replace `ExtractJ.exe` and the `_internal` folder with the
+  new ones.
+- **From source:** `git pull`, or replace `ExtractJ.bat`, `ExtractJ.pyw` and the
+  `extractj` folder.
+- **If you're coming from 3.0 or earlier** and put 4.0 in a different folder, copy
+  your `config.json` there (and `Extracciones guardadas`, if it's next to the
+  program). `ExtraerFicheros.py` and `ExtraerFicheros.bat` are no longer needed:
+  shortcuts have to point to `ExtractJ.bat` or `ExtractJ.exe`.
+
+Settings from earlier versions are converted automatically at startup. The installed
+version is shown at the bottom left.
 
 ---
 
@@ -102,8 +131,8 @@ header shows the installed version number.
 
 Your first extraction, in four steps:
 
-1. In **Carpetas de origen** (*Source folders*), pick a folder with the `...`
-   button.
+1. In **Carpetas de origen** (*Source folders*), pick a folder with the
+   folder button.
 2. In the field next to it, type the extensions: `.java`. Empty extracts every
    type.
 3. Check the **Destino** (*Destination*). Below it you'll see the folder that
@@ -122,28 +151,28 @@ deleted: it goes back to how it was.
 
 ## The window
 
-- **Header:** installed version, theme, **Actualizar carpeta** (*Update
-  folder*), **Devolver al origen** (*Send back to source*) and **Historial**
-  (*History*). Below them, the global extension and the global name filter.
-- **Left column:** the source folders and, underneath, *Recientes*
-  (*Recents*).
-- **Right column:** favorites.
-- **Bottom:** the destination, the progress bar and the **Extract files**
-  button, which always stays in view.
+On the left, the menu with the sections: **Extraer** (*Extract*), **Devolver al
+origen** (*Send back to source*), **Actualizar carpeta** (*Update folder*),
+**Historial** (*History*) and, at the bottom, **Ajustes** (*Settings*). In a narrow
+window, only the icons are left.
 
-The window grows by itself up to 80 % of the screen height. Beyond that, each
-section gets its own scroll bar, and the mouse wheel scrolls whichever one is
-under the pointer.
+- Each section stays **as you left it** when you move to another.
+- When a section takes you to another one (for example, the mark on a recent to *Send
+  back to source*), **← Volver** (*Back*) appears at the top. `Esc` and `Alt+←` work
+  too.
+- If you leave a section while it's analyzing, the analysis is cancelled. You can't
+  switch sections during an extraction.
+- ExtractJ remembers the size and position of the window.
 
-### Screens and Back
+---
 
-ExtractJ is **a single window**. *Update folder*, *Send back to source*,
-*History* and *View files* open on top of the main screen, and **← Volver**
-(*Back*), `Esc` or `Alt+←` take you back to the previous one just as it was.
-Each screen remembers its size.
+## Extract
 
-If you leave a screen while it's analyzing, the analysis is cancelled. You can't
-switch screens during an extraction.
+- **Top:** the global extension and the global name filter.
+- **Center:** the source folders and, underneath, *Recientes* (*Recents*).
+- **Right:** favorites.
+- **Bottom:** the destination, the progress and the **Extract files** button, always
+  in view.
 
 ### Source folders
 
@@ -151,7 +180,7 @@ switch screens during an extraction.
 - **Incluir subcarpetas** (*Include subfolders*), checked by default, goes
   through every subfolder. Uncheck it to extract only the files directly
   inside that folder.
-- **+ Añadir carpeta** (*Add folder*) adds a line; the `×` removes one and
+- **Añadir carpeta** (*Add folder*) adds a line; the `×` removes one and
   **Limpiar** (*Clear*) empties them all.
 - Long paths are shown from the end, where the folder name that matters is.
 
@@ -168,7 +197,7 @@ If you'd rather use another name, type it in **Nombre de carpeta** (*Folder
 name*). `{EXT}` is replaced by `JAVA`, `MIXTO` or `TODO`: `Constante{EXT}` gives
 `ConstanteJAVA`. Left empty, the automatic name from the table is used.
 
-With **Open the folder when done** checked, it opens in Explorer as soon as
+With **Open the folder when done** on, it opens in Explorer as soon as
 you close the summary message.
 
 ### If the folder already exists
@@ -183,8 +212,8 @@ Below the destination you can see what's going to happen:
   (*Cancel extraction*), for that file or for all the remaining ones.
 
 Replaced files are stored in `Extracciones guardadas\_sustituidos`. To see them:
-**History** → right-click the extraction → **Ver versiones sustituidas** (*View
-replaced versions*).
+**History** → right-click the extraction → **Ver las versiones sustituidas**
+(*View the replaced versions*).
 
 ---
 
@@ -229,8 +258,7 @@ Each line's **Filtros…** (*Filters*) button lets you set:
 - **Random sample:** a fixed number of files or a percentage, picked at
   random among those that pass the other filters.
 
-The summary appears in blue under the path, for example
-`Filtros: <= 40 KB · 15 al azar` (*≤ 40 KB · 15 at random*).
+The summary appears highlighted under the path.
 
 If you put **the same folder on two lines with different filters**, it runs
 two passes and files aren't repeated. That way you can take, say, 10 at random
@@ -265,23 +293,23 @@ Pressing it loads everything at once.
 
 - **Extractions**, with a star to save them as a favorite. Pressing them loads
   their folders.
-- **↻ Updates**, which reopen *Update folder* with that folder.
+- **Updates**, which reopen *Update folder* with that folder.
 
 There's one row per set of folders: repeating an operation moves its row to
 the top, without duplicating it.
 
-The **✎ 3** mark means that row's folder has three changed files not yet sent
-back. Press it to open *Send back to source* with that folder.
+The pencil mark with a **3** means that row's folder has three changed files not yet
+sent back. Press it to open *Send back to source* with that folder.
 
 ### Saved copies
 
 ExtractJ can **keep a copy of the files** from your latest operations:
 
-| Setting                                  | What it does                                                                                 |
+| In *Ajustes* (*Settings*)                | What it does                                                                                 |
 |------------------------------------------|----------------------------------------------------------------------------------------------|
-| **Recordar** (*Remember*, 1–10)          | How many rows *Recents* has                                                                  |
-| **Guardar ficheros de** (*Save files from*, 0–10) | How many of them keep a copy. Never more than *Remember*; at 0 nothing is saved     |
-| **Copias en… / Cambiar…** (*Copies in… / Change…*) | Where they're stored. By default, `Extracciones guardadas` next to the program     |
+| **Extracciones recientes** (*Recent extractions*, 1–10) | How many rows *Recents* has                                                   |
+| **Guardar los ficheros de las últimas** (*Save the files from the latest*, 0–10) | How many of them keep a copy. Never more than recents; at 0, none |
+| **Carpeta de las copias** (*Copies folder*) | Where they're stored. By default, `Extracciones guardadas` next to the program            |
 
 - For an **extraction**, the copied files are saved. Button
   **Ver ficheros (N)** (*View files*).
@@ -298,15 +326,13 @@ file: it never touches a folder it didn't create.
 
 *New in 2.1.* For when you keep copies of project files and they go stale.
 
-1. Press **Actualizar carpeta** (*Update folder*) in the header.
-2. Under **Rutas de búsqueda** (*Search paths*), add where the originals are.
-   For a Java project, the `src` folder; for JSP, CSS or JS, the web folder
-   too.
-3. Under **Carpeta a actualizar** (*Folder to update*), pick your folder with
-   *Examinar…* (*Browse*). By default it suggests `ConstanteJAVA` inside the
-   destination.
-4. Press **Analizar** (*Analyze*), check the preview and press
-   **Actualizar marcados** (*Update checked*).
+1. In **Ajustes → Búsqueda de originales** (*Settings → Search for originals*), add
+   where the originals are. For a Java project, the `src` folder; for JSP, CSS or JS,
+   the web folder too. You only need to do it once.
+2. In **Actualizar carpeta** (*Update folder*), pick your folder with *Examinar…*
+   (*Browse*). By default it suggests `ConstanteJAVA` inside the destination.
+3. Press **Analizar** (*Analyze*), check the preview and press **Actualizar
+   marcados** (*Update checked*).
 
 ### How it finds the originals
 
@@ -324,7 +350,7 @@ file: it never touches a folder it didn't create.
 | **Cambiado** (Changed)                | The original differs from your copy    | Checked by default; click the box to uncheck |
 | **Igual** (Same)                      | Already up to date                     | Nothing                              |
 | **Varios candidatos** (Several candidates) | Several files have that name      | Double-click and pick the original   |
-| **No encontrado** (Not found)         | Not in the search paths                | Double-click and point to it by hand |
+| **No encontrado** (Not found)         | Not in the search folders              | Double-click and point to it by hand |
 
 **Content** is compared, not dates. Nothing is modified until you press
 *Update checked*, and files that aren't found are never touched.
@@ -343,12 +369,14 @@ subfolders.
 *New in 2.2.* For when you edit files in the copies folder and want to take
 the changes back where they belong.
 
-1. Press **Devolver al origen** (*Send back to source*) in the header. It
-   opens with your latest extraction's folder already listed; you can add more
-   (*+ Añadir carpeta*, *Última extracción* / *Latest extraction*,
+1. Go to **Devolver al origen** (*Send back to source*). It opens with your latest
+   extraction's folder already listed; you can add more
+   (*Añadir carpeta…* / *Add folder*, *Última extracción* / *Latest extraction*,
    *Carpeta Constante* / *Constant folder*).
 2. Press **Analizar** (*Analyze*) and check the preview.
 3. Press **Devolver marcados** (*Send back checked*).
+
+![Send back to source, with the file table and the differences of one of the files](docs/capturas/devolver.png)
 
 ### How it knows what changed
 
@@ -377,8 +405,8 @@ Folders from before 2.2 have no record: originals are searched for as in
 ### Git branch
 
 Extracting notes the branch the repository is on. If it's on a different one when
-you send back, a strip tells you (“Extrajiste en 'feature/x' y ahora el repo está
-en 'master'”, *You extracted on 'feature/x' and the repo is now on 'master'*) and
+you send back, a strip tells you (“Extrajiste en «feature/x» y ahora el repo está
+en «master»”, *You extracted on 'feature/x' and the repo is now on 'master'*) and
 you're asked to confirm before anything is written. ExtractJ doesn't run git: it
 only reads which branch you're on.
 
@@ -389,8 +417,9 @@ Before overwriting, the originals are stored in
 send-back → **Deshacer devolución** (*Undo send-back*). If an original was
 edited again afterwards, you're asked what to do.
 
-Backups are kept for **the number of days and copies** you choose on that screen
-(by default, 7 days and 10 send-backs, whichever comes first). The same limit
+Backups are kept for **the number of days and copies** you choose in
+**Ajustes → Copias de seguridad** (*Settings → Backups*; by default, 7 days and 10
+send-backs, whichever comes first). The same limit
 applies to files replaced when extracting on top of a folder.
 
 ### Before extracting again
@@ -416,6 +445,7 @@ with the changes highlighted.
 - `Alt+↓` and `Alt+↑` go to the next and previous change.
 - **Diferencias** (*Differences*) folds the panel; drag the bar between it and the
   table to resize.
+- You can select and copy text from one side without mixing it with the other.
 - Binary files aren't compared, and files over 2 MB only if you press *Comparar
   igualmente* (*Compare anyway*).
 
@@ -437,12 +467,13 @@ with the changes highlighted.
 
 ## History
 
-The **Historial** (*History*) button lists your extractions, updates and
+The **Historial** (*History*) section lists your extractions, updates and
 send-backs: date, time, type, number of files, git branch, source and
 destination. The last 200 are kept.
 
 - **Buscar** (*Search*), **Tipo** (*Type*) and **Desde / Hasta**
-  (*From / To*, dates like `03/12/2026`, day/month/year) filter the list.
+  (*From / To*, dates like `03/12/2026`, day/month/year) filter the list. Searching ignores
+  case and accents.
 - **Exportar CSV…** (*Export CSV*) saves what you see, ready to open in Excel.
 - **Deshacer devolución** (*Undo send-back*), with a send-back selected.
 
@@ -452,29 +483,53 @@ destination. The last 200 are kept.
 
 | Shortcut         | What it does                 | Where                         |
 |------------------|------------------------------|-------------------------------|
-| `Ctrl+Enter`     | Extract                      | Main screen                   |
+| `Ctrl+Enter`     | Extract                      | Extract                       |
 | `Ctrl+H`         | History                      | Everywhere                    |
 | `Ctrl+D`         | Send back to source          | Everywhere                    |
 | `Ctrl+U`         | Update folder                | Everywhere                    |
-| `Esc`, `Alt+←`   | Back                         | Every screen but the main one |
+| `Esc`, `Alt+←`   | Back                         | Wherever **← Volver** shows   |
 | `Alt+↓`, `Alt+↑` | Next or previous change      | Send back and Update          |
 | `Space`          | Check or uncheck the row     | Send back and Update          |
+| `Enter`          | Pick the original            | Send back and Update          |
 
 With a message open or during an extraction, shortcuts do nothing.
 
 ---
 
-## Light and dark theme
+## Themes
 
-The **Tema** (*Theme*) selector in the header has three options:
+In **Ajustes → Apariencia** (*Settings → Appearance*):
 
-- **Sistema** (*System*, default): follows Windows, even if you change it
-  while the program is open.
-- **Claro** (*Light*) and **Oscuro** (*Dark*): force one.
+- **Sistema** (*System*, default): light or dark, following Windows, even if you
+  change it while the program is open.
+- **Claro** (*Light*), **Oscuro** (*Dark*), **Medianoche** (*Midnight*), **Sakura**,
+  **Bosque** (*Forest*), **Terminal**, **Café** (*Coffee*) and **Alto contraste**
+  (*High contrast*).
+- **Mi tema** (*My theme*): pick a color, use the Windows one (**Desde Windows**,
+  *From Windows*) or press **Sorpréndeme** (*Surprise me*). The other colors are
+  worked out so that everything stays readable.
 
-The change is instant on every screen, including the title bar on Windows 10
-and 11. Message boxes and the folder picker belong to the system and follow
-the Windows theme.
+![The Sakura, Forest, Coffee and Terminal themes](docs/capturas/temas.png)
+
+The change is instant, title bar included. The dialogs for picking folders and files
+belong to Windows and follow its theme.
+
+---
+
+## Settings
+
+Everything you set up once is in **Ajustes** (*Settings*), and each change is saved
+right away:
+
+- **Tema** (*Theme*).
+- **Recientes y copias guardadas** (*Recents and saved copies*): how many and where.
+- **Copias de seguridad** (*Backups*): how long files overwritten when sending back
+  or extracting on top are kept.
+- **Búsqueda de originales** (*Search for originals*): the folders *Update folder*
+  searches.
+- **Carpeta Constante** (*Constant folder*): the one *Update folder* suggests.
+
+If lowering a limit deletes saved copies, ExtractJ asks you first.
 
 ---
 
@@ -508,14 +563,29 @@ video, archives…). If one you need is missing, open an *issue*.
 Check the filters: the message suggests whether one of them may be too
 strict.
 
-**Update folder says there are no search paths.**
-Add at least one with *+ Añadir ruta* (*Add path*). For Java, the project's
-`src` folder.
+**Update folder says there's nowhere to search for the originals.**
+Add at least one folder in **Ajustes → Búsqueda de originales** (*Settings → Search
+for originals*). For Java, the project's `src` folder.
 
 **Does it work outside Windows?**
-It's designed for Windows. Being Python with `tkinter` it may start on other
-systems, but it isn't tested there, and the system theme and the dark title
-bar only work on Windows.
+No: the window and several actions are Windows-only.
+
+---
+
+## If something goes wrong
+
+- **Nothing happens when you open `ExtractJ.bat`.** It can't find Python. Edit the
+  `.bat` in Notepad and put the full path to your `pythonw.exe` on the
+  `set "PYTHONW=..."` line.
+- **“Falta la librería pywebview”** (*The pywebview library is missing*). Install it
+  with `python -m pip install pywebview`, using the same Python as the `.bat`.
+- **“ExtractJ necesita Microsoft Edge WebView2”** (*ExtractJ needs Microsoft Edge
+  WebView2*). Install it from
+  [Microsoft's page](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **To see the full error**, run `python ExtractJ.pyw` in a console, from the
+  program's folder.
+- **If `config.json` can't be read**, ExtractJ sets it aside as
+  `config.estropeado.json` and starts from scratch, without deleting it.
 
 ---
 
@@ -525,7 +595,7 @@ Everything stays on your computer. ExtractJ doesn't connect to the internet.
 
 | File                          | Where                         | What it stores                                                                                     |
 |-------------------------------|-------------------------------|----------------------------------------------------------------------------------------------------|
-| `config.json`                 | Next to the program           | Preferences, favorites, recents, history and search paths                                          |
+| `config.json`                 | Next to the program           | Preferences, favorites, recents, history and search folders                                        |
 | `Extracciones guardadas/`     | Next to the program, or where you choose | Copies of your latest operations                                                        |
 | `_contenido_extractj.json`    | Inside each saved copy        | List of files and their source; authorizes automatic deletion                                      |
 | `_origenes_extractj.json`     | In each extracted or updated folder | Each file's original, its fingerprint and its git branch                                     |
@@ -543,7 +613,8 @@ uploaded to the repository: they're in `.gitignore`.
 
 | Version | Date        | Highlights                                                       |
 |---------|-------------|------------------------------------------------------------------|
-| **3.0.0** | 2026-12-07 | A single window, line-by-line differences, folder name, extract without emptying · [notes](docs/notas-de-version/3.0.0.en.md) |
+| **4.0.0** | 2026-12-07 | New interface, themes, settings in one place and `ExtractJ.exe` · [notes](docs/notas-de-version/4.0.0.en.md) |
+| 3.0.0   | 2026-12-07  | A single window, line-by-line differences, folder name, extract without emptying · [notes](docs/notas-de-version/3.0.0.en.md) |
 | 2.2.0   | 2026-12-03  | Send back to source, subfolders, cancel, filterable history · [notes](docs/notas-de-version/2.2.0.en.md) |
 | 2.1.1   | 2026-11-23  | Favorites with the same folder repeated · [notes](docs/notas-de-version/2.1.1.en.md) |
 | 2.1.0   | 2026-11-18  | Update folder · [notes](docs/notas-de-version/2.1.0.en.md)        |

@@ -1,0 +1,241 @@
+/* Devolver al origen y Actualizar carpeta: analizar, revisar en la tabla y aplicar.
+   Las filas son de Python; aquí se pide la pestaña que se mira. */
+
+const PESTANAS = ["todos", "marcados", "pendientes", "hechos", "sin_cambios", "problemas"], REPARTO = 0.45;
+
+/* `arriba` son los elementos de encima de la tabla; `analizar` devuelve [método, …datos]. */
+function revisionDe(seccion, columnas, arriba, analizar) {
+  let pestana = "todos", turno = 0, analisis = null, cola = Promise.resolve(), hayFilas = false;
+
+  /* ------------------------------------------------------------------- pintar */
+  const resumen = h("span", { className: "pista resumen" }), franja = h("div", { className: "franja", role: "status", hidden: true });
+  const bAnalizar = boton(t("revision.analizar"), () => lanzarAnalisis()), bAplicar = h("button", { className: "boton principal grande", ayuda: t("revision_boton_ayuda." + seccion), disabled: true, onclick: aplicar }, t("revision_boton." + seccion));
+  const estado = h("span", { className: "estado", role: "status" }), barra = barraProgreso(t("revision.progreso"));
+  const explicacion = seccion === "devolver" && h("div", { className: "pista explicacion", role: "status" });
+  const bElegir = boton(t("revision.elegir"), () => elegirOriginal(), "", t("revision.elegir_ayuda"));
+
+  const botonesPestana = PESTANAS.map((p) => [h("button", {}, t("pestana." + seccion + "_" + p), h("span", { className: "cuenta" })), p]);
+  const pestanas = grupo(h("div", { className: "pestanas", "aria-label": t("revision.pestanas") }, botonesPestana.map(([b]) => b)), botonesPestana,
+    () => pestana, (p) => { pestana = p; pestanas.repasar(); refrescarTabla(); }, "tab");
+
+  const T = tabla({
+    nombre: t("revision.previa"), columnas,
+    celda: (f, c) => (c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
+    clase: (f) => f.tono + (f.original ? "" : " sin_original"),
+    orden: () => D.interfaz.orden[seccion],
+    async alOrdenar(columna) {
+      const o = D.interfaz.orden[seccion];
+      await ponerInterfaz({ orden: { ...D.interfaz.orden, [seccion]: { columna, inverso: o.columna === columna && !o.inverso } } });
+      refrescarTabla();
+    },
+    alMarcar(f, valor) {
+      f.marcado = valor;
+      T.repintar(f);
+      enCola(async () => { pintarResumen(await pedir("marcar", seccion, f.id, valor)); if (pestana === "marcados") await refrescarTabla({ seguir: true }); });
+    },
+    alElegir() {
+      const f = T.elegida();
+      bElegir.disabled = !f;
+      if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama].filter(Boolean).join(" ") : "";
+      panel.mostrar(f);
+    },
+    alAbrir: () => elegirOriginal(),
+    menu: (f) => opcionesRutas(f.copia, f.original),
+    alVacio: () => (hayFilas ? h("p", { className: "pista" }, t("revision.nada_en_pestana"))
+      : analisis ? h("p", { className: "pista" }, t("revision.analizando"))
+        : h("div", {}, h("p", {}, t("revision_sin_analizar." + seccion)), h("p", { className: "pista" }, t("revision_sin_analizar_pista." + seccion)))),
+  });
+  const panel = panelDiferencias(seccion, async (abierto) => { await ponerInterfaz({ diferencias_abierto: abierto }); repasarPanel(); });
+
+  function pintarResumen(r) {
+    resumen.textContent = r.texto;
+    franja.textContent = r.franja;
+    franja.hidden = !r.franja;
+    botonesPestana.forEach(([b, p]) => { b.lastChild.textContent = r.cuentas[p]; b.classList.toggle("vacia", !r.cuentas[p]); });
+    bAplicar.textContent = r.marcados ? t("revision_boton_n." + seccion, { n: r.marcados }) : t("revision_boton." + seccion);
+    bAplicar.disabled = !r.se_puede || !!analisis;
+    hayFilas = !!r.cuentas.todos;
+    bAnalizar.classList.toggle("principal", !hayFilas);
+  }
+
+  async function refrescarTabla(como = {}) {
+    const mio = ++turno, r = await pedir("ver_revision", seccion, pestana);
+    if (mio !== turno) return;            // ya se ha pedido otra cosa
+    pintarResumen(r);
+    T.poner(r.filas, como);
+  }
+
+  /* Las marcas se mandan por orden: cada llamada a Python va en su hilo. */
+  const enCola = (f) => (cola = cola.then(f, f));
+  const marcarVisibles = (valor) => enCola(async () => { await pedir("marcar_visibles", seccion, pestana, valor); await refrescarTabla(); });
+
+  /* ------------------------------------------------------- reparto con el panel */
+  const divisor = h("div", { className: "divisor", role: "separator", tabIndex: 0, "aria-orientation": "horizontal", "aria-label": t("revision.reparto") });
+  const reparto = h("div", { className: "reparto" }, T.raiz, explicacion, divisor, panel.raiz);
+  const fraccion = () => D.interfaz.reparto[seccion] ?? REPARTO;
+  function ponerReparto(f, guardar) {
+    f = Math.max(0.1, Math.min(0.9, f));
+    reparto.style.setProperty("--tabla", f);
+    reparto.style.setProperty("--panel", 1 - f);
+    divisor.setAttribute("aria-valuenow", Math.round(f * 100));
+    D.interfaz.reparto = { ...D.interfaz.reparto, [seccion]: f };
+    if (guardar) ponerInterfaz({ reparto: D.interfaz.reparto });
+  }
+  const mover = (e) => {
+    const a = T.raiz.getBoundingClientRect(), b = panel.raiz.getBoundingClientRect();
+    ponerReparto((e.clientY - a.top) / (b.bottom - a.top));
+  };
+  divisor.addEventListener("pointerdown", (e) => { divisor.setPointerCapture(e.pointerId); divisor.addEventListener("pointermove", mover); });
+  divisor.addEventListener("lostpointercapture", () => { divisor.removeEventListener("pointermove", mover); ponerReparto(fraccion(), true); });
+  divisor.addEventListener("dblclick", () => ponerReparto(REPARTO, true));
+  divisor.addEventListener("keydown", (e) => {
+    const paso = { ArrowUp: -0.05, ArrowDown: 0.05 }[e.key];
+    if (paso && !e.altKey) { e.preventDefault(); ponerReparto(fraccion() + paso, true); }
+  });
+  function repasarPanel() {
+    divisor.hidden = !D.interfaz.diferencias_abierto;
+    panel.repasar();
+  }
+  ponerReparto(fraccion());
+
+  /* ----------------------------------------------------------------- acciones */
+  async function lanzarAnalisis() {
+    if (analisis || ocupado) return;
+    const [metodo, ...datos] = analizar();
+    bAnalizar.disabled = bAplicar.disabled = true;
+    const mio = analisis = lanzar(metodo, datos, (p) => {
+      if (p.empieza) { barra.poner(0, 0); refrescarTabla({ nuevas: true }); }
+      if (p.texto) estado.textContent = p.texto;
+    });
+    await mio.fin;
+    if (analisis === mio) analisis = null;
+    bAnalizar.disabled = false;
+    barra.poner(null);
+    estado.textContent = "";
+    await refrescarTabla();
+  }
+
+  async function elegirOriginal() {
+    const f = T.elegida();
+    if (f && !ocupado && await lanzar("elegir_original", [seccion, f.id]).fin) refrescarTabla();
+  }
+
+  async function aplicar() {
+    if (analisis || ocupado) return;
+    await cola;
+    const foco = document.activeElement;
+    bloquear(true, VISTAS[seccion].raiz);
+    let r = null;
+    try {
+      r = await lanzar("aplicar", [seccion], (p) => {
+        if (p.texto) estado.textContent = p.texto;
+        if (p.n != null) barra.poner(p.n, p.total);
+        if (p.hecho) { barra.poner(null); estado.textContent = ""; refrescarTabla(); }
+      }).fin;
+    } finally { bloquear(false, VISTAS[seccion].raiz); }
+    foco?.focus();
+    barra.poner(null);
+    estado.textContent = "";
+    ponerGrupos(r?.grupos);
+    refrescarTabla();
+  }
+
+  const V = VISTAS[seccion] = {
+    analizar: lanzarAnalisis, refrescar: refrescarTabla,
+    crear() {
+      pestanas.repasar();
+      repasarPanel();
+      return [h("div", { className: "cuerpo revision" }, arriba(),
+        h("div", { className: "cabecera" }, h("h2", {}, t("revision.previa")), resumen, bAnalizar), franja, pestanas, reparto),
+      h("footer", { className: "pie" }, barra, h("div", { className: "linea" },
+        boton(t("revision.marcar"), () => marcarVisibles(true), "", t("revision.marcar_ayuda")),
+        boton(t("revision.ninguno"), () => marcarVisibles(false), "", t("revision.ninguno_ayuda")), bElegir, estado, bAplicar))];
+    },
+    /* Un análisis a medias se deja al salir; la tabla se queda como está. */
+    salir() { analisis?.soltar(); panel.parar(); },
+    tecla(e) {
+      const paso = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (paso && e.altKey) { e.preventDefault(); panel.irABloque(paso); }
+    },
+  };
+  return V;
+}
+
+const columna = (clave, ancho, mas) => ({ clave, ancho, titulo: t("columna." + clave), ordena: clave !== "marcado", ...mas });
+const CASILLA = columna("marcado", 42, { clase: "casilla_fila" }), ESTADO = { clase: "celda_estado" };
+
+/* ------------------------------------------------------------------ Devolver */
+{
+  const lista = h("div", { className: "carpetas" }), retencion = h("span");
+  const sumar = async (cual, ruta) => pintar(await pedir("sumar_carpeta", cual, ruta));
+  function pintar({ carpetas, error }) {
+    lista.replaceChildren(...(carpetas.length ? carpetas.map((c) => h("div", { className: "raiz" },
+      h("span", { className: "ruta" }, c.ruta), h("span", { className: "pista nota" + (c.mal ? " error" : "") }, c.nota),
+      botonIcono("quitar", t("comun.quitar"), async () => { pintar(await pedir("quitar_carpeta", c.ruta)); V.refrescar(); }, "fino")))
+      : [h("div", { className: "raiz pista" }, t("devolver.vacio"))]));
+    lista.ultima = carpetas.at(-1)?.ruta;
+    if (error) avisar(t("comun.no_se_puede"), error);
+  }
+  const V = revisionDe("devolver",
+    [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 150, ESTADO), columna("origen", 240)],
+    () => [
+      h("div", { className: "cabecera" }, h("h2", {}, t("devolver.carpetas")),
+        boton(t("devolver.ultima"), () => sumar("ultima"), "fino", t("devolver.ultima_ayuda")),
+        boton(t("devolver.constante"), () => sumar("constante"), "fino", t("devolver.constante_ayuda")),
+        h("button", { className: "boton", onclick: async () => { const elegida = await pedir("elegir_carpeta", lista.ultima ?? F.destino); if (elegida) sumar("ruta", elegida); } }, icono("anadir"), t("devolver.anadir"))),
+      tarjeta(lista, h("div", { className: "raiz pista" }, retencion, enlace(t("devolver.retencion_cambiar"), () => irA("ajustes", { en: "devoluciones" }, true)))),
+    ],
+    () => ["analizar_devolver"]);
+  alRefrescar(() => { retencion.textContent = t("devolver.retencion", { dias: plural("dias", A.devoluciones_dias), n: A.devoluciones_max }); });
+  V.entrar = async ({ carpetas = [] } = {}) => {
+    pintar(await pedir("entrar_devolver", carpetas));
+    if (carpetas.length) V.analizar(); else V.refrescar();
+  };
+}
+
+/* ---------------------------------------------------------------- Actualizar */
+let constanteGuardada = Promise.resolve();
+{
+  const base = campoRuta({ className: "largo", oninput: () => ver() }), nombre = campo({ oninput: () => ver() });
+  const aviso = h("div", { className: "aviso_destino pista" }), raices = h("span"), irABusqueda = enlace("", () => irA("ajustes", { en: "busqueda" }, true));
+  let turno = 0;
+  async function ver() {
+    const mio = ++turno, r = await pedir("ver_actualizar", base.value, nombre.value);
+    if (mio !== turno) return;
+    aviso.replaceChildren(r.aviso + " ", h("span", { className: "ruta" }, r.carpeta));
+    const hay = r.raices.length > 0;
+    raices.replaceChildren(...(hay ? [t("actualizar.raices") + " ", ...r.raices.flatMap(({ ruta, existe }, i) => [i ? ", " : "", h("span", { className: existe ? "ruta" : "ruta error" }, existe ? ruta : t("actualizar.raiz_no_existe", { ruta }))])] : [t("actualizar.raices_vacio")]));
+    irABusqueda.textContent = t(hay ? "actualizar.raices_cambiar" : "actualizar.raices_anadir");
+  }
+  const guardar = () => (constanteGuardada = pedir("recordar_constante", base.value, nombre.value).then((a) => { A = a; refrescar(); }));
+  const poner = async (ruta) => { const [donde, como] = await pedir("partir_carpeta", ruta); base.ponerRuta(donde); nombre.value = como; ver(); };
+  const V = revisionDe("actualizar",
+    [CASILLA, columna("fichero", 220), columna("estado", 140, ESTADO), columna("via", 130), columna("origen", 240)],
+    () => [
+      h("div", { className: "cabecera" }, h("h2", {}, t("actualizar.carpeta"))),
+      tarjeta(
+        h("div", { className: "bloque a_actualizar" },
+          etiquetado(t("actualizar.base"), base), etiquetado(t("actualizar.nombre"), nombre),
+          boton(t("comun.examinar"), async () => {
+            const elegida = await pedir("elegir_carpeta", await carpetaEscrita());
+            if (elegida) { await poner(elegida); guardar(); }
+          }), aviso),
+        h("div", { className: "raiz pista", ayuda: t("actualizar.raices_ayuda") }, h("span", { className: "recortada" }, raices), irABusqueda)),
+    ],
+    () => ["analizar_actualizar", base.value, nombre.value]);
+  const carpetaEscrita = async () => {
+    const { carpeta } = await pedir("ver_actualizar", base.value, nombre.value);
+    return (await pedir("existen", [carpeta]))[0] ? carpeta : base.value;
+  };
+  const salir = V.salir;
+  V.salir = () => { salir(); guardar(); };
+  V.entrar = async ({ carpeta } = {}) => {
+    await constanteGuardada;
+    if (carpeta) { await poner(carpeta); return V.analizar(); }
+    A = await pedir("ajustes");           // puede haber cambiado en Ajustes, o el destino en Extraer
+    base.ponerRuta(A.constante_base_real);
+    nombre.value = A.constante_nombre;
+    ver();
+    V.refrescar();
+  };
+}

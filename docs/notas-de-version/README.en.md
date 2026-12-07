@@ -7,6 +7,7 @@ fixed and what to know before updating.
 
 | Version | Name | Date | |
 |---------|------|------|---|
+| [4.0.0](4.0.0.en.md) | “A New Interface” | December 7, 2026 | [Español](4.0.0.md) |
 | [3.0.0](3.0.0.en.md) | “Everything in Sight” | December 7, 2026 | [Español](3.0.0.md) |
 | [2.2.0](2.2.0.en.md) | “Back Home” | December 3, 2026 | [Español](2.2.0.md) |
 | [2.1.1](2.1.1.en.md) | Fix | November 23, 2026 | [Español](2.1.1.md) |

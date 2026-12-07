@@ -2,21 +2,20 @@
 
 # ExtractJ
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-3.0.0-2f7fd1)
-![Python](https://img.shields.io/badge/python-3.8%2B-3776ab)
-![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%20%7C%2011-555555)
-![Dependencias](https://img.shields.io/badge/dependencias-ninguna-2e8b57)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-4.0.0-2f7fd1)
+![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
+![Plataforma](https://img.shields.io/badge/plataforma-Windows%2011-555555)
+![Dependencias](https://img.shields.io/badge/dependencias-pywebview-2e8b57)
 
 **Reúne en una sola carpeta los ficheros que necesitas de cualquier proyecto,
 mantenlos al día y devuelve tus cambios a su sitio.**
 
-ExtractJ (en la ventana, *Extraer Ficheros*) recorre una o varias carpetas, con
-sus subcarpetas o sin ellas, y copia en un único sitio los ficheros que te
-interesan. Puedes elegir los tipos de cada carpeta, filtrar por nombre y por
-tamaño, o sacar solo una muestra al azar. Si guardas copias de ficheros para
-consultarlos, ExtractJ las pone al día cuando cambian los originales. Y si los
-cambias en la copia, los devuelve a su sitio original sin pisar el trabajo de
-nadie.
+ExtractJ (antes *Extraer Ficheros*) recorre una o varias carpetas, con sus
+subcarpetas o sin ellas, y copia en un único sitio los ficheros que te interesan.
+Puedes elegir los tipos de cada carpeta, filtrar por nombre y por tamaño, o sacar
+solo una muestra al azar. Si guardas copias de ficheros para consultarlos, ExtractJ
+las pone al día cuando cambian los originales. Y si los cambias en la copia, los
+devuelve a su sitio original sin pisar el trabajo de nadie.
 
 - Junta de golpe todos los `.java` de un proyecto.
 - Saca los `.jsp` y `.css` que contengan `cocina` de tres carpetas distintas.
@@ -25,16 +24,17 @@ nadie.
 - Pon al día tu carpeta de clases de referencia después de un merge.
 - Retoca los ficheros en `CopiaJAVA` y devuélvelos a su paquete con un botón.
 
-> ### 🆕 Novedades de la 3.0 · «Todo a la vista»
+![La sección Extraer, con dos carpetas de origen, los favoritos y las extracciones recientes](docs/capturas/extraer.png)
+
+> ### 🆕 Novedades de la 4.0 · «Interfaz nueva»
 >
-> **Una sola ventana**, con pantallas y *Volver*. **Diferencias línea a línea**
-> antes de devolver o actualizar, también para entender los conflictos. La
-> carpeta de extracción **se llama como quieras** y, si ya existía, **no se
-> vacía**. Además: tablas con orden y pestañas, **rama de git**, aviso en
-> *Recientes* de los cambios sin devolver, menú contextual y
-> [atajos de teclado](#atajos-de-teclado).
+> Las mismas funciones en una **ventana nueva**, al estilo de Windows 11: menú
+> lateral, avisos dentro de la propia ventana y **diez temas**, con uno a tu gusto
+> que se crea desde un color. Los ajustes están **todos en un sitio** y hay un
+> **`ExtractJ.exe`** que no necesita Python.
 >
-> [Leer las notas de la versión →](docs/notas-de-version/3.0.0.md)
+> [Leer las notas de la versión →](docs/notas-de-version/4.0.0.md) ·
+> [Novedades de la 3.0 →](docs/notas-de-version/3.0.0.md)
 
 ---
 
@@ -44,6 +44,7 @@ nadie.
 - [Instalación](#instalación)
 - [Primeros pasos](#primeros-pasos)
 - [La ventana](#la-ventana)
+- [Extraer](#extraer)
 - [Extensiones](#extensiones)
 - [Filtros](#filtros)
 - [Favoritos](#favoritos)
@@ -53,8 +54,10 @@ nadie.
 - [Diferencias línea a línea](#diferencias-línea-a-línea)
 - [Historial](#historial)
 - [Atajos de teclado](#atajos-de-teclado)
-- [Tema claro y oscuro](#tema-claro-y-oscuro)
+- [Temas](#temas)
+- [Ajustes](#ajustes)
 - [Preguntas frecuentes](#preguntas-frecuentes)
+- [Si algo falla](#si-algo-falla)
 - [Tus datos](#tus-datos)
 - [Versiones](#versiones)
 
@@ -62,33 +65,60 @@ nadie.
 
 ## Requisitos
 
-- **Windows 10 u 11.**
-- **Python 3.8 o superior**, con `tkinter`, que viene incluido en el
-  instalador oficial de [python.org](https://www.python.org/downloads/).
+**Windows 11.** Nada más, si usas `ExtractJ.exe`.
 
-Nada más: ExtractJ solo usa la biblioteca estándar de Python.
+La ventana usa Microsoft Edge WebView2, que viene con Windows 11. En Windows 10
+puede que haya que
+[instalarlo](https://developer.microsoft.com/microsoft-edge/webview2/); ahí
+ExtractJ no se prueba.
+
+Para ejecutarlo desde el código hace falta también **Python 3.11 o superior**, del
+instalador oficial de [python.org](https://www.python.org/downloads/), y una
+librería:
+
+```
+python -m pip install pywebview
+```
 
 ---
 
 ## Instalación
 
+1. Descarga `ExtractJ-X.Y.Z-windows.zip` de la
+   [última versión](https://github.com/jiahaoye04/ExtractJ/releases/latest).
+2. Descomprímelo donde vaya a quedarse, en una carpeta en la que puedas escribir:
+   ahí se guardan también tus datos. `ExtractJ.exe` necesita la carpeta `_internal`
+   que tiene al lado.
+3. Haz doble clic en `ExtractJ.exe`.
+
+> **«Windows protegió su PC».** Puede salir la primera vez, porque el ejecutable no
+> está firmado. Pulsa **Más información → Ejecutar de todas formas**.
+
+### Desde el código
+
 1. Descarga el repositorio: botón **Code → Download ZIP**, o
    `git clone https://github.com/jiahaoye04/ExtractJ.git`.
-2. Deja juntos en la misma carpeta:
-   - `ExtraerFicheros.py`
-   - `ExtraerFicheros.bat`
-3. Haz doble clic en `ExtraerFicheros.bat`.
+2. Deja juntos `ExtractJ.bat`, `ExtractJ.pyw` y la carpeta `extractj`.
+3. Haz doble clic en `ExtractJ.bat`.
 
-La primera vez se crea `config.json` junto al programa, con tus preferencias.
-
-**Si al abrirlo no pasa nada**, edita el `.bat` con el Bloc de notas y pon en
-la línea `set "PYTHONW=..."` la ruta completa a tu `pythonw.exe`.
+**Si al abrirlo no pasa nada**, mira [Si algo falla](#si-algo-falla).
 
 ### Actualizar a una versión nueva
 
-Sustituye `ExtraerFicheros.py` por el nuevo. Tu `config.json` se conserva, y
-si viene de una versión antigua se convierte solo al arrancar. En la cabecera
-verás el número de la versión instalada.
+Tus datos están junto al programa, en `config.json` y `Extracciones guardadas`.
+Cierra ExtractJ y:
+
+- **Con `ExtractJ.exe`:** sustituye `ExtractJ.exe` y la carpeta `_internal` por los
+  nuevos.
+- **Desde el código:** `git pull`, o sustituye `ExtractJ.bat`, `ExtractJ.pyw` y la
+  carpeta `extractj`.
+- **Si vienes de la 3.0 o anterior** y pones la 4.0 en otra carpeta, copia en ella tu
+  `config.json` (y `Extracciones guardadas`, si está junto al programa). Ya no hacen
+  falta `ExtraerFicheros.py` ni `ExtraerFicheros.bat`: los accesos directos tienen
+  que apuntar a `ExtractJ.bat` o a `ExtractJ.exe`.
+
+La configuración de versiones anteriores se convierte sola al abrir. La versión
+instalada se ve abajo a la izquierda.
 
 ---
 
@@ -96,7 +126,7 @@ verás el número de la versión instalada.
 
 Tu primera extracción, en cuatro pasos:
 
-1. En **Carpetas de origen**, elige una carpeta con el botón `...`.
+1. En **Carpetas de origen**, elige una carpeta con el botón de la carpeta.
 2. En el campo de al lado, escribe las extensiones: `.java`. Vacío extrae
    todos los tipos.
 3. Revisa el **Destino**. Debajo verás la carpeta que se va a crear, por
@@ -114,27 +144,26 @@ Si la carpeta ya existía antes, no se borra: queda como estaba.
 
 ## La ventana
 
-- **Cabecera:** versión instalada, tema, **Actualizar carpeta**,
-  **Devolver al origen** e **Historial**. Debajo, la extensión global y el
-  filtro global de nombre.
-- **Columna izquierda:** las carpetas de origen y, debajo, *Recientes*.
-- **Columna derecha:** los favoritos.
-- **Abajo:** el destino, el progreso y el botón **Extraer ficheros**, que
-  siempre queda a la vista.
+A la izquierda, el menú con las secciones: **Extraer**, **Devolver al origen**,
+**Actualizar carpeta**, **Historial** y, abajo, **Ajustes**. Si la ventana es
+estrecha, se queda en los iconos.
 
-La ventana crece sola hasta ocupar como mucho el 80 % del alto de la
-pantalla. A partir de ahí, cada sección tiene su propia barra de
-desplazamiento, y la rueda del ratón mueve la que tengas debajo.
+- Cada sección se queda **como la dejaste** al pasar a otra.
+- Cuando una sección te lleva a otra (por ejemplo, la marca de un reciente a
+  *Devolver al origen*), arriba aparece **← Volver**. También con `Esc` o `Alt+←`.
+- Si sales de una sección mientras analiza, el análisis se cancela. Mientras se
+  extrae no se puede cambiar de sección.
+- ExtractJ recuerda el tamaño y el sitio de la ventana.
 
-### Pantallas y Volver
+---
 
-ExtractJ es **una sola ventana**. *Actualizar carpeta*, *Devolver al origen*,
-*Historial* y *Ver ficheros* se abren encima de la pantalla principal, y con
-**← Volver**, `Esc` o `Alt+←` vuelves a la anterior tal como estaba. Cada
-pantalla recuerda su tamaño.
+## Extraer
 
-Si sales de una pantalla mientras analiza, el análisis se cancela. Mientras se
-extrae no se puede cambiar de pantalla.
+- **Arriba:** la extensión global y el filtro global de nombre.
+- **En el centro:** las carpetas de origen y, debajo, *Recientes*.
+- **A la derecha:** los favoritos.
+- **Abajo:** el destino, el progreso y el botón **Extraer ficheros**, siempre a la
+  vista.
 
 ### Carpetas de origen
 
@@ -142,8 +171,8 @@ extrae no se puede cambiar de pantalla.
 - **Incluir subcarpetas**, marcada de fábrica, baja por todas las subcarpetas.
   Desmárcala para extraer solo los ficheros que están directamente en esa
   carpeta.
-- **+ Añadir carpeta** añade una línea; la `×` quita una y **Limpiar** las
-  vacía todas.
+- **Añadir carpeta** añade una línea; la `×` quita una y **Limpiar** las vacía
+  todas.
 - Las rutas largas se ven por el final, que es donde está el nombre de la
   carpeta.
 
@@ -160,7 +189,7 @@ Si prefieres otro nombre, escríbelo en **Nombre de carpeta**. `{EXT}` se cambia
 por `JAVA`, `MIXTO` o `TODO`: con `Constante{EXT}` sale `ConstanteJAVA`. Vacío,
 se usa el automático de la tabla.
 
-Con **Abrir la carpeta al terminar** marcada, se abre en el explorador en
+Con **Abrir la carpeta al terminar** encendido, se abre en el explorador en
 cuanto cierras el aviso de resumen.
 
 ### Si la carpeta ya existe
@@ -174,7 +203,7 @@ Debajo del destino se ve lo que va a pasar:
   *Cancelar extracción*, para ese o para todos los que quedan.
 
 Lo sustituido se guarda en `Extracciones guardadas\_sustituidos`. Para verlo:
-**Historial** → clic derecho en la extracción → **Ver versiones sustituidas**.
+**Historial** → clic derecho en la extracción → **Ver las versiones sustituidas**.
 
 ---
 
@@ -217,8 +246,7 @@ El botón **Filtros…** de cada línea permite:
 - **Muestra aleatoria:** un número fijo de ficheros o un porcentaje, elegidos
   al azar entre los que pasan los demás filtros.
 
-El resumen aparece en azul bajo la ruta, por ejemplo
-`Filtros: <= 40 KB · 15 al azar`.
+El resumen aparece resaltado bajo la ruta.
 
 Si pones **la misma carpeta en dos líneas con filtros distintos**, se hacen
 dos pasadas y no se repiten ficheros. Así puedes sacar, por ejemplo, 10 al
@@ -253,25 +281,25 @@ destino. Al pulsarlo se carga todo de golpe.
 
 - **Extracciones**, con estrella para guardarlas como favorito. Pulsarlas
   carga sus carpetas.
-- **↻ Actualizaciones**, que vuelven a abrir *Actualizar carpeta* con esa
+- **Actualizaciones**, que vuelven a abrir *Actualizar carpeta* con esa
   carpeta.
 
 Hay una fila por conjunto de carpetas: repetir una operación sube su fila
 arriba, sin duplicarla.
 
-La marca **✎ 3** indica que en la carpeta de esa fila hay tres ficheros cambiados
-sin devolver. Púlsala para abrir *Devolver al origen* con ella.
+La marca del lápiz con un **3** indica que en la carpeta de esa fila hay tres
+ficheros cambiados sin devolver. Púlsala para abrir *Devolver al origen* con ella.
 
 ### Copias guardadas
 
 ExtractJ puede **conservar una copia de los ficheros** de tus últimas
 operaciones:
 
-| Ajuste                          | Qué hace                                                                                       |
-|---------------------------------|------------------------------------------------------------------------------------------------|
-| **Recordar** (1–10)             | Cuántas filas tiene *Recientes*                                                                |
-| **Guardar ficheros de** (0–10)  | De cuántas se guarda copia. Nunca más que *Recordar*; a 0 no se guarda nada                    |
-| **Copias en… / Cambiar…**       | Dónde se guardan. Por defecto, `Extracciones guardadas` junto al programa                      |
+| En *Ajustes*                              | Qué hace                                                                  |
+|-------------------------------------------|---------------------------------------------------------------------------|
+| **Extracciones recientes** (1–10)         | Cuántas filas tiene *Recientes*                                           |
+| **Guardar los ficheros de las últimas** (0–10) | De cuántas se guarda copia. Nunca más que recientes; con 0, ninguna  |
+| **Carpeta de las copias**                 | Dónde se guardan. Por defecto, `Extracciones guardadas` junto al programa |
 
 - En una **extracción** se guardan los ficheros copiados. Botón
   **Ver ficheros (N)**.
@@ -289,14 +317,12 @@ una carpeta que no haya creado él.
 *Nuevo en la 2.1.* Para cuando guardas copias de ficheros del proyecto y se
 quedan desfasadas.
 
-1. Pulsa **Actualizar carpeta** en la cabecera.
-2. En **Rutas de búsqueda**, añade dónde están los originales. Para un
-   proyecto Java, la carpeta `src`; para JSP, CSS o JS, también la carpeta
-   web.
-3. En **Carpeta a actualizar**, elige tu carpeta con *Examinar…*. Por defecto
-   propone `ConstanteJAVA` dentro del destino.
-4. Pulsa **Analizar**, revisa la vista previa y pulsa
-   **Actualizar marcados**.
+1. En **Ajustes → Búsqueda de originales**, añade dónde están los originales. Para
+   un proyecto Java, la carpeta `src`; para JSP, CSS o JS, también la carpeta web.
+   Solo hace falta la primera vez.
+2. En **Actualizar carpeta**, elige tu carpeta con *Examinar…*. Por defecto propone
+   `ConstanteJAVA` dentro del destino.
+3. Pulsa **Analizar**, revisa la vista previa y pulsa **Actualizar marcados**.
 
 ### Cómo encuentra los originales
 
@@ -314,7 +340,7 @@ quedan desfasadas.
 | **Cambiado**          | El original es distinto de tu copia   | Viene marcado; clic en la casilla para desmarcarlo |
 | **Igual**             | Ya está al día                        | Nada                                 |
 | **Varios candidatos** | Hay varios ficheros con ese nombre    | Doble clic y eliges el original      |
-| **No encontrado**     | No está en las rutas de búsqueda      | Doble clic y lo indicas a mano       |
+| **No encontrado**     | No está en las carpetas de búsqueda   | Doble clic y lo indicas a mano       |
 
 Se compara **el contenido**, no la fecha. Nada se modifica hasta que pulsas
 *Actualizar marcados*, y los ficheros no encontrados no se tocan nunca.
@@ -333,11 +359,13 @@ sus subcarpetas.
 *Nuevo en la 2.2.* Para cuando retocas los ficheros en la carpeta de copias y
 quieres llevar los cambios a su sitio.
 
-1. Pulsa **Devolver al origen** en la cabecera. Se abre con la carpeta de tu
-   última extracción ya puesta; puedes añadir más (*+ Añadir carpeta*,
-   *Última extracción*, *Carpeta Constante*).
+1. Entra en **Devolver al origen**. Se abre con la carpeta de tu última extracción
+   ya puesta; puedes añadir más (*Añadir carpeta…*, *Última extracción*, *Carpeta
+   Constante*).
 2. Pulsa **Analizar** y revisa la vista previa.
 3. Pulsa **Devolver marcados**.
+
+![Devolver al origen, con la tabla de ficheros y las diferencias de uno de ellos](docs/capturas/devolver.png)
 
 ### Cómo sabe qué ha cambiado
 
@@ -366,8 +394,8 @@ como en *Actualizar carpeta* y todo lo distinto sale *Sin referencia*.
 ### Rama de git
 
 Al extraer se apunta la rama en la que está el repositorio. Si al devolver está en
-otra, una franja te lo dice («Extrajiste en 'feature/x' y ahora el repo está en
-'master'») y se te pide confirmación antes de escribir. ExtractJ no ejecuta git:
+otra, una franja te lo dice («Extrajiste en «feature/x» y ahora el repo está en
+«master»») y se te pide confirmación antes de escribir. ExtractJ no ejecuta git:
 solo lee en qué rama estás.
 
 ### Deshacer
@@ -377,9 +405,9 @@ Antes de sobrescribir, los originales se guardan en
 selecciona la devolución → **Deshacer devolución**. Si un original se ha
 vuelto a tocar después, se te pregunta qué hacer.
 
-Las copias se conservan **los días y el número** que elijas en esa pantalla (de
-fábrica, 7 días y 10 devoluciones, lo que llegue antes). El mismo límite vale
-para lo sustituido al extraer encima de una carpeta.
+Las copias se conservan **los días y el número** que elijas en **Ajustes → Copias
+de seguridad** (de fábrica, 7 días y 10 devoluciones, lo que llegue antes). El
+mismo límite vale para lo sustituido al extraer encima de una carpeta.
 
 ### Antes de volver a extraer
 
@@ -402,6 +430,7 @@ derecha, con los cambios resaltados.
   texto de partida, que guardan las extracciones desde la 3.0.
 - `Alt+↓` y `Alt+↑` van al cambio siguiente y al anterior.
 - **Diferencias** pliega el panel; la barra que lo separa de la tabla se arrastra.
+- Se puede seleccionar y copiar texto de un lado sin mezclarlo con el otro.
 - Los ficheros binarios no se comparan, y los de más de 2 MB solo si pulsas
   *Comparar igualmente*.
 
@@ -421,12 +450,12 @@ derecha, con los cambios resaltados.
 
 ## Historial
 
-El botón **Historial** lista tus extracciones, actualizaciones y
+La sección **Historial** lista tus extracciones, actualizaciones y
 devoluciones: fecha, hora, tipo, número de ficheros, rama de git, origen y
 destino. Se guardan las 200 últimas.
 
 - **Buscar**, **Tipo** y **Desde / Hasta** (fechas como `03/12/2026`) filtran
-  la lista.
+  la lista. Se busca sin distinguir mayúsculas ni tildes.
 - **Exportar CSV…** guarda lo que se ve, listo para abrir en Excel.
 - **Deshacer devolución**, con una devolución seleccionada.
 
@@ -436,29 +465,49 @@ destino. Se guardan las 200 últimas.
 
 | Atajo            | Qué hace                     | Dónde                         |
 |------------------|------------------------------|-------------------------------|
-| `Ctrl+Enter`     | Extraer                      | Pantalla principal            |
+| `Ctrl+Enter`     | Extraer                      | Extraer                       |
 | `Ctrl+H`         | Historial                    | En todas                      |
 | `Ctrl+D`         | Devolver al origen           | En todas                      |
 | `Ctrl+U`         | Actualizar carpeta           | En todas                      |
-| `Esc`, `Alt+←`   | Volver                       | Todas menos la principal      |
+| `Esc`, `Alt+←`   | Volver                       | Donde salga **← Volver**      |
 | `Alt+↓`, `Alt+↑` | Cambio siguiente o anterior  | Devolver y Actualizar         |
 | `Espacio`        | Marcar o desmarcar la fila   | Devolver y Actualizar         |
+| `Enter`          | Elegir el original           | Devolver y Actualizar         |
 
 Con un aviso abierto o mientras se extrae, los atajos no hacen nada.
 
 ---
 
-## Tema claro y oscuro
+## Temas
 
-El selector **Tema** de la cabecera tiene tres opciones:
+En **Ajustes → Apariencia**:
 
-- **Sistema** (de fábrica): sigue a Windows, también si lo cambias con el
-  programa abierto.
-- **Claro** y **Oscuro**: fuerzan uno.
+- **Sistema** (de fábrica): claro u oscuro, según Windows, también si lo cambias con
+  el programa abierto.
+- **Claro**, **Oscuro**, **Medianoche**, **Sakura**, **Bosque**, **Terminal**,
+  **Café** y **Alto contraste**.
+- **Mi tema**: elige un color, usa el de Windows (**Desde Windows**) o pulsa
+  **Sorpréndeme**. El resto de los colores se calcula para que todo se lea bien.
 
-El cambio es inmediato en todas las pantallas, incluida la barra de título en
-Windows 10 y 11. Los avisos y el selector de carpetas son del sistema y siguen
-el tema de Windows.
+![Los temas Sakura, Bosque, Café y Terminal](docs/capturas/temas.png)
+
+El cambio es inmediato, con la barra de título incluida. Los diálogos para elegir
+carpetas y ficheros son de Windows y siguen su tema.
+
+---
+
+## Ajustes
+
+Todo lo que se configura una vez está aquí, y cada cambio se guarda al momento:
+
+- **Tema.**
+- **Recientes y copias guardadas:** cuántas y dónde.
+- **Copias de seguridad:** cuánto se conserva lo que se sobrescribe al devolver o al
+  extraer encima.
+- **Búsqueda de originales:** las carpetas en las que busca *Actualizar carpeta*.
+- **Carpeta Constante:** la que propone *Actualizar carpeta*.
+
+Si bajar un límite borra copias guardadas, ExtractJ te pregunta antes.
 
 ---
 
@@ -493,14 +542,28 @@ imágenes, audio, vídeo, comprimidos…). Si echas en falta alguno, abre una
 Revisa los filtros: el aviso te sugiere si alguno puede ser demasiado
 estricto.
 
-**Actualizar carpeta dice que no hay rutas de búsqueda.**
-Añade al menos una con *+ Añadir ruta*. Para Java, la carpeta `src` del
-proyecto.
+**Actualizar carpeta dice que no hay dónde buscar los originales.**
+Añade al menos una carpeta en **Ajustes → Búsqueda de originales**. Para Java, la
+carpeta `src` del proyecto.
 
 **¿Funciona fuera de Windows?**
-Está pensado para Windows. Al ser Python con `tkinter` puede arrancar en otros
-sistemas, pero no se prueba en ellos, y el tema del sistema y la barra de
-título oscura solo funcionan en Windows.
+No: la ventana y varias acciones son de Windows.
+
+---
+
+## Si algo falla
+
+- **Al abrir `ExtractJ.bat` no pasa nada.** No encuentra Python. Edita el `.bat` con
+  el Bloc de notas y pon en la línea `set "PYTHONW=..."` la ruta completa a tu
+  `pythonw.exe`.
+- **«Falta la librería pywebview».** Instálala con
+  `python -m pip install pywebview`, con el mismo Python que usa el `.bat`.
+- **«ExtractJ necesita Microsoft Edge WebView2».** Instálalo desde
+  [la página de Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
+- **Para ver el error completo**, ejecuta `python ExtractJ.pyw` en una consola,
+  desde la carpeta del programa.
+- **Si `config.json` no se puede leer**, ExtractJ lo aparta como
+  `config.estropeado.json` y empieza de cero, sin borrarlo.
 
 ---
 
@@ -510,7 +573,7 @@ Todo se queda en tu equipo. ExtractJ no se conecta a internet.
 
 | Fichero                       | Dónde                         | Qué guarda                                                                                         |
 |-------------------------------|-------------------------------|----------------------------------------------------------------------------------------------------|
-| `config.json`                 | Junto al programa             | Preferencias, favoritos, recientes, historial y rutas de búsqueda                                  |
+| `config.json`                 | Junto al programa             | Preferencias, favoritos, recientes, historial y carpetas de búsqueda                               |
 | `Extracciones guardadas/`     | Junto al programa, o donde elijas | Copias de tus últimas operaciones                                                             |
 | `_contenido_extractj.json`    | Dentro de cada copia guardada | Lista de ficheros y su origen; autoriza el borrado automático                                      |
 | `_origenes_extractj.json`     | En cada carpeta extraída o actualizada | El original de cada fichero, su huella y su rama de git                                    |
@@ -528,7 +591,8 @@ ficheros se sube al repositorio: están en el `.gitignore`.
 
 | Versión | Fecha       | Lo principal                                                      |
 |---------|-------------|-------------------------------------------------------------------|
-| **3.0.0** | 2026-12-07 | Una sola ventana, diferencias línea a línea, nombre de carpeta, extraer sin vaciar · [notas](docs/notas-de-version/3.0.0.md) |
+| **4.0.0** | 2026-12-07 | Interfaz nueva, temas, ajustes en un solo sitio y `ExtractJ.exe` · [notas](docs/notas-de-version/4.0.0.md) |
+| 3.0.0   | 2026-12-07  | Una sola ventana, diferencias línea a línea, nombre de carpeta, extraer sin vaciar · [notas](docs/notas-de-version/3.0.0.md) |
 | 2.2.0   | 2026-12-03  | Devolver al origen, subcarpetas, cancelar, historial con filtros · [notas](docs/notas-de-version/2.2.0.md) |
 | 2.1.1   | 2026-11-23  | Favoritos con la misma carpeta repetida · [notas](docs/notas-de-version/2.1.1.md) |
 | 2.1.0   | 2026-11-18  | Actualizar carpeta · [notas](docs/notas-de-version/2.1.0.md)       |

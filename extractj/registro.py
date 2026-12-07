@@ -1,0 +1,326 @@
+"""Lo que ExtractJ deja en cada carpeta: registro de orígenes, huellas, texto base y marcador de las copias guardadas."""
+
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import stat
+import zipfile
+import zlib
+from datetime import datetime
+
+from extractj.nombres import es_nombre_automatico
+from extractj.rutas import nombre_carpeta
+
+# Fichero que ExtractJ deja dentro de cada copia guardada. Ademas de listar el
+# contenido, es la firma que autoriza a borrarla: sin el, el borrado
+# automatico no toca la carpeta, aunque el config apunte a ella.
+MARCADOR_GUARDADO = "_contenido_extractj.json"
+FIRMA_PROGRAMA = "ExtractJ"
+
+# Actualizar carpeta.
+# Registro que ExtractJ deja en la carpeta actualizada con el original de cada
+# fichero: la segunda vez ya no hace falta buscar nada.
+REGISTRO_ORIGENES = "_origenes_extractj.json"
+
+# Contenido de cada fichero de texto la ultima vez que copia y original fueron
+# iguales. Con el se distingue lo que has cambiado tu de lo que ha cambiado el
+# original. Va junto al registro y la clave es el nombre del fichero.
+FICHERO_BASE = "_base_extractj.zip"
+MAX_BYTES_TEXTO = 2 * 1024 * 1024     # por encima, ni base ni comparacion directa
+SUFIJO_TEMPORAL = ".extractj_tmp"     # escritura atomica: temporal y renombrar
+
+# Ficheros de la carpeta que nunca se intentan actualizar.
+FICHEROS_PROPIOS = {REGISTRO_ORIGENES.lower(), MARCADOR_GUARDADO.lower(),
+                    FICHERO_BASE.lower()}
+FICHEROS_IGNORADOS = FICHEROS_PROPIOS | {"desktop.ini", "thumbs.db", ".ds_store"}
+
+
+def leer_contenido_guardado(carpeta):
+    """El marcador de una copia guardada, o None si no esta o no es nuestro."""
+    try:
+        with open(os.path.join(carpeta, MARCADOR_GUARDADO), "r", encoding="utf-8") as f:
+            datos = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(datos, dict) or datos.get("programa") != FIRMA_PROGRAMA:
+        return None
+    return datos
+
+
+def borrar_carpeta(carpeta, ignore_errors=False):
+    """shutil.rmtree que tambien puede con los ficheros de solo lectura: las copias
+    heredan ese atributo del original y Windows no deja borrarlos."""
+    for raiz, _, ficheros in os.walk(carpeta):
+        for nombre in ficheros:
+            ruta = os.path.join(raiz, nombre)
+            if not os.access(ruta, os.W_OK):
+                with contextlib.suppress(OSError):
+                    os.chmod(ruta, stat.S_IWRITE)
+    shutil.rmtree(carpeta, ignore_errors=ignore_errors)
+
+
+def borrar_carpeta_guardada(carpeta):
+    """Borra una copia guardada SOLO si lleva el marcador de ExtractJ.
+
+    Es la unica funcion que borra copias. La comprobacion del marcador es la
+    red de seguridad: un config editado a mano, o una ruta que apunte a otra
+    cosa, nunca acaba en un rmtree de algo que no haya creado el programa.
+    """
+    if not carpeta or leer_contenido_guardado(carpeta) is None:
+        return False
+    borrar_carpeta(carpeta, ignore_errors=True)
+    return True
+
+
+@contextlib.contextmanager
+def escritura_atomica(ruta):
+    """Abre un temporal junto a 'ruta' y, si todo va bien, lo renombra encima.
+    Si algo falla a medias, el fichero de antes sigue intacto."""
+    temporal = ruta + SUFIJO_TEMPORAL
+    try:
+        with open(temporal, "wb") as fichero:
+            yield fichero
+        os.replace(temporal, ruta)
+    except BaseException:
+        try:
+            os.remove(temporal)
+        except OSError:
+            pass
+        raise
+
+
+def leer_registro_completo(carpeta):
+    """El registro de la carpeta como dict, o None si no hay o no es nuestro.
+
+    origenes     = {nombre del fichero: ruta original}
+    huellas      = {nombre del fichero: sha1 del contenido la ultima vez que copia
+                    y original fueron iguales}. Es la referencia que permite saber
+                    si ha cambiado la copia, el original o los dos. El formato 1
+                    (de la 2.1) no la trae: se lee con huellas vacias.
+    ramas        = {nombre del fichero: rama de git del original en ese momento}
+    preexistente = True si la carpeta no la creo ExtractJ, False si la creo, None
+                   si el registro es anterior a la 3.0 y no lo dice.
+    """
+    try:
+        with open(os.path.join(carpeta, REGISTRO_ORIGENES), "r", encoding="utf-8") as f:
+            datos = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(datos, dict) or datos.get("programa") != FIRMA_PROGRAMA:
+        return None
+    registro = {}
+    for clave in ("origenes", "huellas", "ramas"):
+        bruto = datos.get(clave)
+        registro[clave] = {str(k): str(v) for k, v in bruto.items() if k and v} \
+            if isinstance(bruto, dict) else {}
+    preexistente = datos.get("carpeta_preexistente")
+    registro["preexistente"] = preexistente if isinstance(preexistente, bool) else None
+    return registro
+
+
+def leer_registro(carpeta):
+    """(origenes, huellas) del registro de la carpeta, o None si no hay."""
+    registro = leer_registro_completo(carpeta)
+    return (registro["origenes"], registro["huellas"]) if registro else None
+
+
+def leer_registro_origenes(carpeta):
+    """{nombre del fichero: ruta original} guardado en la carpeta. {} si no hay."""
+    registro = leer_registro(carpeta)
+    return registro[0] if registro else {}
+
+
+def es_preexistente(carpeta):
+    """True si la carpeta la habia hecho el usuario: ExtractJ no la vacia nunca.
+
+    Manda lo que diga el registro. Sin registro legible, es del usuario. Un
+    registro anterior a la 3.0 no lo dice, y no basta con que exista: Actualizar
+    y Devolver tambien lo dejan en carpetas hechas a mano (la Constante). Ahi
+    solo se da por creada por ExtractJ si lleva un nombre automatico. Ante la
+    duda, no se borra.
+    """
+    registro = leer_registro_completo(carpeta)
+    if registro is None:
+        return True
+    if registro["preexistente"] is not None:
+        return registro["preexistente"]
+    return not es_nombre_automatico(nombre_carpeta(carpeta))
+
+
+def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
+                               preexistente=None):
+    """Escribe el registro. Lo que no se indica se conserva: las huellas y las
+    ramas de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
+    if preexistente is None:
+        preexistente = es_preexistente(carpeta)
+    if huellas is None or ramas is None:
+        previo = leer_registro_completo(carpeta) or {"huellas": {}, "ramas": {}}
+        huellas = previo["huellas"] if huellas is None else huellas
+        ramas = previo["ramas"] if ramas is None else ramas
+
+    def ordenado(valores):
+        return dict(sorted(((k, v) for k, v in valores.items() if k in origenes and v),
+                           key=lambda par: par[0].lower()))
+
+    datos = json.dumps({
+        "programa": FIRMA_PROGRAMA,
+        "version": 3,
+        "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
+        "carpeta_preexistente": bool(preexistente),
+        "origenes": ordenado(origenes),
+        "huellas": ordenado(huellas),
+        "ramas": ordenado(ramas),
+    }, indent=2, ensure_ascii=False)
+    with escritura_atomica(os.path.join(carpeta, REGISTRO_ORIGENES)) as f:
+        f.write(datos.encode("utf-8"))
+
+
+def huella_fichero(ruta):
+    """sha1 del contenido, o None si no se puede leer."""
+    h = hashlib.sha1()
+    try:
+        with open(ruta, "rb") as fichero:
+            while True:
+                bloque = fichero.read(1024 * 1024)
+                if not bloque:
+                    break
+                h.update(bloque)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+def copiar_con_huella(origen, destino):
+    """Como shutil.copy2, pero calcula el sha1 en la misma lectura. Devuelve
+    la huella. Lanza OSError si falla la copia."""
+    h = hashlib.sha1()
+    with open(origen, "rb") as entrada, open(destino, "wb") as salida:
+        while True:
+            bloque = entrada.read(1024 * 1024)
+            if not bloque:
+                break
+            h.update(bloque)
+            salida.write(bloque)
+    try:
+        shutil.copystat(origen, destino)
+    except OSError:
+        pass                      # las fechas no son imprescindibles
+    return h.hexdigest()
+
+
+def decodificar_texto(datos):
+    """El texto de unos bytes, o None si es binario. Primero UTF-8 (con o sin
+    BOM) y, si no cuadra, cp1252, que es lo habitual en proyectos viejos."""
+    if b"\0" in datos[:8192]:
+        return None
+    for codificacion in ("utf-8-sig", "cp1252"):
+        try:
+            return datos.decode(codificacion)
+        except UnicodeDecodeError:
+            pass
+    return None
+
+
+def leer_texto_pequeno(ruta):
+    """Los bytes de un fichero si es texto y no pasa de MAX_BYTES_TEXTO."""
+    try:
+        with open(ruta, "rb") as fichero:
+            datos = fichero.read(MAX_BYTES_TEXTO + 1)
+    except OSError:
+        return None
+    if len(datos) > MAX_BYTES_TEXTO or decodificar_texto(datos) is None:
+        return None
+    return datos
+
+
+def leer_base(carpeta, nombre, huella):
+    """Los bytes del texto base de un fichero, o None si no hay.
+
+    Solo vale si coincide con la huella del registro: si la carpeta la ha
+    tocado despues una version anterior a la 3.0, el registro avanza y la base
+    no, y comparar con una base vieja enganaria."""
+    try:
+        with zipfile.ZipFile(os.path.join(carpeta, FICHERO_BASE)) as z:
+            datos = z.read(nombre)
+    except (OSError, KeyError, zipfile.BadZipFile, zlib.error, RuntimeError,
+            NotImplementedError, EOFError):
+        return None
+    return datos if hashlib.sha1(datos).hexdigest() == huella else None
+
+
+def actualizar_base(carpeta, rutas, conservar=True):
+    """Pone al dia el texto base de una carpeta de copias.
+
+    rutas = {nombre en la carpeta: fichero del que leer el contenido}. Lo que
+    no es texto, o es demasiado grande, se queda sin entrada (y si tenia una
+    vieja, se quita). Con 'conservar' se mantienen las de los demas ficheros.
+    Lanza OSError si no se puede escribir; la base anterior queda como estaba.
+    """
+    destino = os.path.join(carpeta, FICHERO_BASE)
+    if not rutas and conservar:
+        return
+    previa = None
+    if conservar and os.path.isfile(destino):
+        try:
+            previa = zipfile.ZipFile(destino)
+        except (OSError, zipfile.BadZipFile):
+            previa = None                # estropeada: se empieza de cero
+    try:
+        with escritura_atomica(destino) as fichero:
+            with zipfile.ZipFile(fichero, "w", zipfile.ZIP_DEFLATED) as nueva:
+                for nombre in (previa.namelist() if previa else ()):
+                    if nombre in rutas:
+                        continue
+                    try:
+                        nueva.writestr(nombre, previa.read(nombre))
+                    except (zipfile.BadZipFile, zlib.error, EOFError):
+                        pass
+                for nombre in sorted(rutas, key=str.lower):
+                    datos = leer_texto_pequeno(rutas[nombre])
+                    if datos is not None:
+                        nueva.writestr(nombre, datos)
+            if previa:
+                previa.close()           # en Windows no se renombra encima abierto
+    finally:
+        if previa:
+            previa.close()
+
+
+def ficheros_de_carpeta(carpeta):
+    """Ficheros que cuelgan directamente de la carpeta, sin subcarpetas ni los
+    ficheros propios de ExtractJ. Lanza OSError si no se puede leer."""
+    nombres = []
+    for nombre in os.listdir(carpeta):
+        if nombre.lower() in FICHEROS_IGNORADOS or nombre.endswith(SUFIJO_TEMPORAL):
+            continue
+        if os.path.isfile(os.path.join(carpeta, nombre)):
+            nombres.append(nombre)
+    return sorted(nombres, key=str.lower)
+
+
+def firma_fichero(ruta):
+    """(fecha, tamano), para saber si hay que volver a comparar."""
+    try:
+        datos = os.stat(ruta)
+        return datos.st_mtime_ns, datos.st_size
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def firma_carpeta(carpeta):
+    """(fecha mas reciente, numero de ficheros, tamano total), registro incluido.
+    Si no cambia, no hace falta volver a leer el contenido. None si no existe."""
+    reciente = cuantos = octetos = 0
+    try:
+        with os.scandir(carpeta) as entradas:
+            for entrada in entradas:
+                if entrada.is_file():
+                    datos = entrada.stat()
+                    reciente = max(reciente, datos.st_mtime_ns)
+                    cuantos += 1
+                    octetos += datos.st_size
+    except OSError:
+        return None
+    return reciente, cuantos, octetos
