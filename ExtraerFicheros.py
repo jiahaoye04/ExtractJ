@@ -1567,7 +1567,7 @@ def nombre_unico(carpeta, nombre, usados):
     return candidato
 
 
-def cambios_sin_devolver(carpeta):
+def cambios_sin_devolver(carpeta, cancelar=None):
     """Lo que se perderia al borrar una carpeta de copias.
 
     Devuelve (cambiados, nuevos): ficheros del registro cuya copia ya no es
@@ -1584,6 +1584,7 @@ def cambios_sin_devolver(carpeta):
     except OSError:
         return 0, 0
     for nombre in nombres:
+        comprobar_cancelado(cancelar)
         if nombre not in origenes:
             nuevos += 1
             continue
@@ -1601,6 +1602,23 @@ def cambios_sin_devolver(carpeta):
             pass
         cambiados += 1
     return cambiados, nuevos
+
+
+def firma_carpeta(carpeta):
+    """(fecha mas reciente, numero de ficheros, tamano total), registro incluido.
+    Si no cambia, no hace falta volver a leer el contenido. None si no existe."""
+    reciente = cuantos = octetos = 0
+    try:
+        with os.scandir(carpeta) as entradas:
+            for entrada in entradas:
+                if entrada.is_file():
+                    datos = entrada.stat()
+                    reciente = max(reciente, datos.st_mtime_ns)
+                    cuantos += 1
+                    octetos += datos.st_size
+    except OSError:
+        return None
+    return reciente, cuantos, octetos
 
 
 # ---------------------------------------------------------------------------
@@ -5469,6 +5487,12 @@ class Aplicacion(tk.Tk):
         self._foco_previo = []           # foco de cada nivel, para devolverlo
         self._carpeta_en_curso = ""      # nombre escrito en la ultima extraccion
         self._propiedad_vista = (None, False)   # cache de _se_extrae_encima
+
+        # Recientes con cambios sin devolver: se calcula en un hilo aparte.
+        self._marcas = []                # (carpeta, boton, ayuda) de cada tarjeta
+        self._cambios = {}               # {carpeta normalizada: (firma, cuantos)}
+        self._revision = None            # (hilo, Event, cola) en marcha
+        self._tarea_revision = None
         self._extrayendo = False         # con una copia en marcha no se navega
         self._cerrar_al_terminar = False
 
@@ -5531,6 +5555,10 @@ class Aplicacion(tk.Tk):
 
         self.protocol("WM_DELETE_WINDOW", self._cerrar)
         self._enlazar_atajos()
+        # Los cambios se hacen en otro programa: al volver a esta ventana se
+        # miran de nuevo. Si no ha cambiado nada, solo cuesta leer las fechas.
+        self.bind("<Activate>", lambda e: self._programar_revision()
+                  if e.widget is self else None)
 
         # Copias de devoluciones caducadas: se limpian al arrancar, ademas de
         # tras cada devolucion, por si el programa ha estado dias cerrado.
@@ -5677,6 +5705,8 @@ class Aplicacion(tk.Tk):
         # clam impone a TButton un ancho minimo de 11 caracteres; en los
         # botones pequenos eso los vuelve enormes y estruja las rutas.
         e.configure("Pequeno.TButton", padding=(7, 2), font=(FUENTE, 9), width=0)
+        e.configure("Marca.TButton", padding=(7, 2), font=(FUENTE, 9, "bold"), width=0,
+                    foreground=P["aviso"])
         e.configure("Barra.TButton", padding=(9, 3), width=0)
         # Pestanas de las tablas de revision. La activa, con el color de
         # seleccion; las que no tienen nada, en gris (pero siguen ahi).
@@ -6159,6 +6189,7 @@ class Aplicacion(tk.Tk):
     def _ocultar_actual(self):
         actual = self.pantalla_actual()
         if actual is None:
+            self._parar_revision()
             self._ancho_principal = max(self.winfo_width(), ANCHO_MINIMO)
             self.marco_raiz.pack_forget()
         else:
@@ -6172,6 +6203,8 @@ class Aplicacion(tk.Tk):
             self.minsize(ANCHO_MINIMO, ALTO_MINIMO)
             self.marco_raiz.pack(fill="both", expand=True)
             self._ajustar_altura()
+            self._refrescar_destino_final()
+            self._programar_revision(50)
             return
         self.title("%s - %s" % (TITULO, pantalla.NOMBRE))
         self.minsize(*pantalla.MINIMO)
@@ -6707,7 +6740,112 @@ class Aplicacion(tk.Tk):
 
     # -- recientes ----------------------------------------------------------
 
+    # -- cambios sin devolver en Recientes -----------------------------------
+
+    def _carpeta_de_reciente(self, grupo):
+        """La carpeta de copias de una fila de Recientes, o ''. Los recientes de
+        antes de la 3.0 no la llevan apuntada: se busca en el historial."""
+        if grupo.get("tipo") == "actualizacion":
+            return grupo["rutas"][0]["ruta"]
+        if grupo.get("destino"):
+            return grupo["destino"]
+        buscadas = {normalizar_ruta(r["ruta"]) for r in grupo["rutas"]}
+        for entrada in self.config_app.historial:
+            if (tipo_historial(entrada) == "extraccion" and buscadas ==
+                    {normalizar_ruta(str(o)) for o in entrada.get("origenes") or []}):
+                return entrada.get("destino", "")
+        return ""
+
+    def _poner_marca(self, tarjeta, grupo):
+        """Prepara el boton de cambios sin devolver de una tarjeta. Solo se ve si
+        hay alguno. Si varios recientes comparten carpeta, lo lleva el primero:
+        es el que dejo lo que hay ahora en ella."""
+        carpeta = self._carpeta_de_reciente(grupo)
+        if not carpeta or normalizar_ruta(carpeta) in {normalizar_ruta(c)
+                                                       for c, _, _ in self._marcas}:
+            return
+        boton = ttk.Button(tarjeta, style="Marca.TButton",
+                           command=lambda: self._abrir_devolver([carpeta]))
+        ayuda = AyudaEmergente(self, boton, "")
+        ayuda.vincular(boton)
+        self._marcas.append((carpeta, boton, ayuda))
+
+    def _pintar_marcas(self):
+        for carpeta, boton, ayuda in self._marcas:
+            cuantos = self._cambios.get(normalizar_ruta(carpeta), (None, 0))[1]
+            if not cuantos:
+                boton.grid_remove()
+                continue
+            boton.config(text="\u270e %d" % cuantos)
+            ayuda.texto = "%s sin devolver en %s" % (
+                "1 fichero cambiado" if cuantos == 1 else "%d ficheros cambiados" % cuantos,
+                nombre_carpeta(carpeta))
+            boton.grid(row=0, column=2, padx=(6, 0))
+
+    def _programar_revision(self, ms=300):
+        if self._tarea_revision is not None:
+            self.after_cancel(self._tarea_revision)
+        self._tarea_revision = self.after(ms, self._revisar_cambios)
+
+    def _revisar_cambios(self):
+        """Lanza el hilo que cuenta los cambios. Solo con la pantalla principal a
+        la vista: en las demas se escribe en esas mismas carpetas."""
+        self._tarea_revision = None
+        if self.pila or self._extrayendo:
+            return                       # se vuelve a programar al volver
+        self._parar_revision()
+        carpetas = [c for c, _, _ in self._marcas]
+        if not carpetas:
+            return
+        evento, cola, conocidas = threading.Event(), queue.Queue(), dict(self._cambios)
+
+        def hilo():
+            try:
+                for carpeta in carpetas:
+                    clave = normalizar_ruta(carpeta)
+                    firma = firma_carpeta(carpeta)
+                    if firma is None:
+                        dato = (None, 0)
+                    elif conocidas.get(clave, (None, 0))[0] == firma:
+                        dato = conocidas[clave]
+                    else:
+                        dato = (firma, cambios_sin_devolver(carpeta, evento.is_set)[0])
+                    cola.put((clave, dato))
+            except Exception:            # cancelada, o una carpeta rara: sin marca
+                pass
+            cola.put(None)
+
+        trabajo = threading.Thread(target=hilo, daemon=True)
+        self._revision = (trabajo, evento, cola)
+        trabajo.start()
+        self.after(60, lambda: self._leer_revision(evento, cola))
+
+    def _leer_revision(self, evento, cola):
+        if evento.is_set():
+            return
+        try:
+            while True:
+                mensaje = cola.get_nowait()
+                if mensaje is None:
+                    self._revision = None
+                    return
+                self._cambios[mensaje[0]] = mensaje[1]
+                self._pintar_marcas()
+        except queue.Empty:
+            pass
+        self.after(60, lambda: self._leer_revision(evento, cola))
+
+    def _parar_revision(self):
+        """Corta la revision y espera a que suelte los ficheros: en Windows no se
+        puede borrar ni renombrar encima de uno que esta abierto."""
+        if self._revision is not None:
+            trabajo, evento, _ = self._revision
+            self._revision = None
+            evento.set()
+            trabajo.join(2)
+
     def _refrescar_recientes(self):
+        self._marcas = []
         self.panel_recientes.vaciar()
 
         if not self.config_app.recientes:
@@ -6717,6 +6855,8 @@ class Aplicacion(tk.Tk):
         else:
             for grupo in self.config_app.recientes:
                 self._tarjeta_reciente(grupo)
+        self._pintar_marcas()
+        self._programar_revision()
 
         self._ajustar_altura()
 
@@ -6755,13 +6895,14 @@ class Aplicacion(tk.Tk):
             ttk.Button(tarjeta, text="Ver ficheros (%d)" % guardado.get("total", 0),
                        style="Pequeno.TButton",
                        command=lambda g=grupo: self._ver_guardado(g)).grid(
-                           row=0, column=2, padx=(6, 0))
+                           row=0, column=3, padx=(6, 0))
+        self._poner_marca(tarjeta, grupo)
 
         info = self._texto_info_grupo(rutas, grupo.get("nombre_carpeta"))
         if guardado and guardado.get("fecha"):
             info += "   \u00b7   guardado " + guardado["fecha"]
         etiqueta = ttk.Label(tarjeta, text=info, style="TarjetaSuave.TLabel")
-        etiqueta.grid(row=1, column=1, columnspan=2, sticky="w", padx=(2, 0), pady=(4, 0))
+        etiqueta.grid(row=1, column=1, columnspan=3, sticky="w", padx=(2, 0), pady=(4, 0))
 
         ayuda = AyudaEmergente(self, tarjeta,
                                detalle_grupo(rutas, grupo.get("nombre_carpeta")))
@@ -6790,13 +6931,14 @@ class Aplicacion(tk.Tk):
             ttk.Button(tarjeta, text="Versiones viejas (%d)" % guardado.get("total", 0),
                        style="Pequeno.TButton",
                        command=lambda g=grupo: self._ver_guardado(g)).grid(
-                           row=0, column=2, padx=(6, 0))
+                           row=0, column=3, padx=(6, 0))
+        self._poner_marca(tarjeta, grupo)
 
         info = acortar(carpeta, 60)
         if guardado and guardado.get("fecha"):
             info += "   \u00b7   guardado " + guardado["fecha"]
         etiqueta = ttk.Label(tarjeta, text=info, style="TarjetaSuave.TLabel")
-        etiqueta.grid(row=1, column=1, columnspan=2, sticky="w", padx=(2, 0), pady=(4, 0))
+        etiqueta.grid(row=1, column=1, columnspan=3, sticky="w", padx=(2, 0), pady=(4, 0))
 
         ayuda = AyudaEmergente(self, tarjeta, "Actualizacion de:\n" + carpeta)
         ayuda.vincular(tarjeta, etiqueta)
@@ -7131,6 +7273,7 @@ class Aplicacion(tk.Tk):
         self.config_app.guardar()
 
         # El boton de extraer pasa a ser el de cancelar mientras dura la copia.
+        self._parar_revision()
         self._evento_cancelar.clear()
         self._extrayendo = True
         for boton in self.botones_navegar:
@@ -7268,6 +7411,7 @@ class Aplicacion(tk.Tk):
 
     def _restaurar_boton_extraer(self):
         self._extrayendo = False
+        self._programar_revision()
         for boton in self.botones_navegar:
             boton.state(["!disabled"])
         self.boton_extraer.config(text="Extraer ficheros",
