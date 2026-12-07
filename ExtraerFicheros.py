@@ -34,6 +34,7 @@ import queue
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -83,6 +84,9 @@ NOMBRE_CONSTANTE_DEFECTO = PREFIJO_CONSTANTE + "JAVA"
 # subcarpeta del almacen y se limpian con lo primero que se cumpla: una
 # antiguedad en dias o un numero maximo de devoluciones.
 CARPETA_DEVOLUCIONES = "_devoluciones"
+# Lo que se sustituye al extraer encima de una carpeta que ya existia va a esta
+# otra, con el mismo limite de dias y de numero.
+CARPETA_SUSTITUIDOS = "_sustituidos"
 SUBCARPETA_ANTES_DESHACER = "_antes_de_deshacer"
 DIAS_DEVOLUCION_DEFECTO = 7
 MAX_DEVOLUCIONES_DEFECTO = 10
@@ -137,8 +141,8 @@ EXPLICACION_DEVOLVER = {
     "cambiado": "Solo ha cambiado la copia: se puede devolver sin riesgo.",
     "conflicto": "Han cambiado la copia Y el original. Si lo devuelves, se pierde "
                  "lo del original (queda en la copia de seguridad).",
-    "sin_referencia": "La carpeta no tiene registro de la extraccion: no se sabe "
-                      "si el original ha cambiado por su lado.",
+    "sin_referencia": "No hay registro de como era al extraerlo: no se sabe si el "
+                      "original ha cambiado por su lado.",
     "origen_nuevo": "Solo ha cambiado el original: no hay nada que devolver.",
     "no_registrado": "No viene de la extraccion (nuevo o renombrado): se ignora.",
     "igual": "La copia y el original son iguales: no hay nada que devolver.",
@@ -535,6 +539,12 @@ def normalizar_ruta(ruta):
     return os.path.normcase(os.path.normpath(ruta))
 
 
+def esta_dentro(ruta, carpeta):
+    """True si 'ruta' es 'carpeta' o cuelga de ella."""
+    ruta, carpeta = normalizar_ruta(ruta), normalizar_ruta(carpeta)
+    return ruta == carpeta or ruta.startswith(carpeta.rstrip(os.sep) + os.sep)
+
+
 def almacen_por_defecto():
     return os.path.join(directorio_programa(), NOMBRE_ALMACEN)
 
@@ -623,14 +633,17 @@ def escritura_atomica(ruta):
         raise
 
 
-def leer_registro(carpeta):
-    """El registro de la carpeta como (origenes, huellas), o None si no hay.
+def leer_registro_completo(carpeta):
+    """El registro de la carpeta como dict, o None si no hay o no es nuestro.
 
-    origenes = {nombre del fichero: ruta original}
-    huellas  = {nombre del fichero: sha1 del contenido la ultima vez que copia
-                y original fueron iguales}. Es la referencia que permite saber
-                si ha cambiado la copia, el original o los dos. El formato 1
-                (de la 2.1) no la trae: se lee con huellas vacias.
+    origenes     = {nombre del fichero: ruta original}
+    huellas      = {nombre del fichero: sha1 del contenido la ultima vez que copia
+                    y original fueron iguales}. Es la referencia que permite saber
+                    si ha cambiado la copia, el original o los dos. El formato 1
+                    (de la 2.1) no la trae: se lee con huellas vacias.
+    ramas        = {nombre del fichero: rama de git del original en ese momento}
+    preexistente = True si la carpeta no la creo ExtractJ, False si la creo, None
+                   si el registro es anterior a la 3.0 y no lo dice.
     """
     try:
         with open(os.path.join(carpeta, REGISTRO_ORIGENES), "r", encoding="utf-8") as f:
@@ -639,13 +652,20 @@ def leer_registro(carpeta):
         return None
     if not isinstance(datos, dict) or datos.get("programa") != FIRMA_PROGRAMA:
         return None
-    origenes = datos.get("origenes")
-    huellas = datos.get("huellas")
-    origenes = {str(k): str(v) for k, v in origenes.items() if k and v} \
-        if isinstance(origenes, dict) else {}
-    huellas = {str(k): str(v) for k, v in huellas.items() if k and v} \
-        if isinstance(huellas, dict) else {}
-    return origenes, huellas
+    registro = {}
+    for clave in ("origenes", "huellas", "ramas"):
+        bruto = datos.get(clave)
+        registro[clave] = {str(k): str(v) for k, v in bruto.items() if k and v} \
+            if isinstance(bruto, dict) else {}
+    preexistente = datos.get("carpeta_preexistente")
+    registro["preexistente"] = preexistente if isinstance(preexistente, bool) else None
+    return registro
+
+
+def leer_registro(carpeta):
+    """(origenes, huellas) del registro de la carpeta, o None si no hay."""
+    registro = leer_registro_completo(carpeta)
+    return (registro["origenes"], registro["huellas"]) if registro else None
 
 
 def leer_registro_origenes(carpeta):
@@ -654,19 +674,56 @@ def leer_registro_origenes(carpeta):
     return registro[0] if registro else {}
 
 
-def escribir_registro_origenes(carpeta, origenes, huellas=None):
-    """Escribe el registro. Sin 'huellas' se conservan las que ya hubiera de
-    los ficheros que siguen en 'origenes'."""
-    if huellas is None:
-        previo = leer_registro(carpeta)
-        huellas = previo[1] if previo else {}
-    huellas = {k: v for k, v in huellas.items() if k in origenes and v}
+def es_nombre_automatico(nombre):
+    """True para CopiaJAVA, CopiaMIXTO, CopiaTODO... Hasta la 2.2, las unicas
+    carpetas que creaba una extraccion."""
+    nombre = nombre.upper()
+    if not nombre.startswith(PREFIJO_CARPETA.upper()):
+        return False
+    sufijo = nombre[len(PREFIJO_CARPETA):]
+    return sufijo in (SUFIJO_MIXTO, SUFIJO_TODO) or "." + sufijo.lower() in EXTENSIONES_VALIDAS
+
+
+def es_preexistente(carpeta):
+    """True si la carpeta la habia hecho el usuario: ExtractJ no la vacia nunca.
+
+    Manda lo que diga el registro. Sin registro legible, es del usuario. Un
+    registro anterior a la 3.0 no lo dice, y no basta con que exista: Actualizar
+    y Devolver tambien lo dejan en carpetas hechas a mano (la Constante). Ahi
+    solo se da por creada por ExtractJ si lleva un nombre automatico. Ante la
+    duda, no se borra.
+    """
+    registro = leer_registro_completo(carpeta)
+    if registro is None:
+        return True
+    if registro["preexistente"] is not None:
+        return registro["preexistente"]
+    return not es_nombre_automatico(nombre_carpeta(carpeta))
+
+
+def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
+                               preexistente=None):
+    """Escribe el registro. Lo que no se indica se conserva: las huellas y las
+    ramas de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
+    if preexistente is None:
+        preexistente = es_preexistente(carpeta)
+    if huellas is None or ramas is None:
+        previo = leer_registro_completo(carpeta) or {"huellas": {}, "ramas": {}}
+        huellas = previo["huellas"] if huellas is None else huellas
+        ramas = previo["ramas"] if ramas is None else ramas
+
+    def ordenado(valores):
+        return dict(sorted(((k, v) for k, v in valores.items() if k in origenes and v),
+                           key=lambda par: par[0].lower()))
+
     datos = json.dumps({
         "programa": FIRMA_PROGRAMA,
-        "version": 2,
+        "version": 3,
         "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
-        "origenes": dict(sorted(origenes.items(), key=lambda par: par[0].lower())),
-        "huellas": dict(sorted(huellas.items(), key=lambda par: par[0].lower())),
+        "carpeta_preexistente": bool(preexistente),
+        "origenes": ordenado(origenes),
+        "huellas": ordenado(huellas),
+        "ramas": ordenado(ramas),
     }, indent=2, ensure_ascii=False)
     with escritura_atomica(os.path.join(carpeta, REGISTRO_ORIGENES)) as f:
         f.write(datos.encode("utf-8"))
@@ -868,7 +925,8 @@ def estado_frente_a(local, origen):
         return "error"
 
 
-def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None):
+def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
+                     nombres=None):
     """Localiza el original de cada fichero de la carpeta y lo compara.
 
     Orden de busqueda por fichero:
@@ -876,10 +934,10 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None):
          sigue existiendo.
       2. Si es .java: raiz + package + nombre, probado en cada raiz.
       3. Por nombre en todas las raices (indice construido una sola vez).
-    Devuelve una lista de dicts, uno por fichero.
+    Devuelve una lista de dicts, uno por fichero. Con 'nombres', solo esos.
     """
     registro = leer_registro_origenes(carpeta)
-    nombres = ficheros_de_carpeta(carpeta)
+    nombres = ficheros_de_carpeta(carpeta) if nombres is None else nombres
     propia = normalizar_ruta(carpeta)
 
     filas = []
@@ -1302,6 +1360,9 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
     actualizaciones tambien), manda el registro: lo que no este en el es un
     fichero nuevo o renombrado y se ignora. Si no trae, se busca igual que en
     Actualizar carpeta y, como no hay referencia, nada sale marcado.
+
+    En una carpeta que ya existia (la Constante), lo que no esta en el registro
+    no es nuevo: ya estaba antes de extraer encima. Esos tambien se buscan.
     """
     registro = leer_registro(carpeta)
     if registro and registro[0]:
@@ -1322,6 +1383,15 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
                     fila["perdido"] = origen
                 evaluar_devolucion(fila)
             filas.append(fila)
+        sueltos = [f["nombre"] for f in filas if f["estado"] == "no_registrado"]
+        if sueltos and raices and es_preexistente(carpeta):
+            hallados = {}
+            for fila in analizar_carpeta(carpeta, raices, excluir, avisar, cancelar,
+                                         sueltos):
+                if fila["candidatos"]:
+                    fila["carpeta"], fila["base"] = carpeta, None
+                    hallados[fila["nombre"]] = evaluar_devolucion(fila)
+            filas = [hallados.get(f["nombre"], f) for f in filas]
         if avisar:
             avisar("Comparando contenidos...")
         return filas
@@ -1335,10 +1405,10 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
     return filas
 
 
-def devoluciones_guardadas(almacen):
-    """[(marca de tiempo, carpeta)] de las copias de devolucion, mas nuevas
+def copias_de_seguridad(almacen, subcarpeta, tipo):
+    """[(marca de tiempo, carpeta)] de las copias de un tipo, mas nuevas
     primero. Solo cuentan las que llevan el marcador de ExtractJ."""
-    base = os.path.join(almacen, CARPETA_DEVOLUCIONES)
+    base = os.path.join(almacen, subcarpeta)
     try:
         nombres = os.listdir(base)
     except OSError:
@@ -1347,7 +1417,7 @@ def devoluciones_guardadas(almacen):
     for nombre in nombres:
         carpeta = os.path.join(base, nombre)
         datos = leer_contenido_guardado(carpeta) if os.path.isdir(carpeta) else None
-        if not datos or datos.get("tipo") != "devolucion":
+        if not datos or datos.get("tipo") != tipo:
             continue
         try:
             marca = float(datos.get("marca_tiempo") or 0)
@@ -1359,14 +1429,18 @@ def devoluciones_guardadas(almacen):
 
 
 def devoluciones_sobrantes(almacen, dias, maximo, ahora=None):
-    """Las copias de devolucion que ya no caben: mas viejas que 'dias' o mas
-    alla de las 'maximo' mas recientes. Lo primero que se cumpla."""
+    """Las copias de seguridad que ya no caben: mas viejas que 'dias' o mas alla
+    de las 'maximo' mas recientes de su tipo. Lo primero que se cumpla. Cuentan
+    por separado las devoluciones y lo sustituido al extraer encima."""
     ahora = time.time() if ahora is None else ahora
     limite = ahora - dias * 86400
     sobrantes = []
-    for indice, (marca, carpeta) in enumerate(devoluciones_guardadas(almacen)):
-        if indice >= maximo or marca < limite:
-            sobrantes.append(carpeta)
+    for subcarpeta, tipo in ((CARPETA_DEVOLUCIONES, "devolucion"),
+                             (CARPETA_SUSTITUIDOS, "sustitucion")):
+        for indice, (marca, carpeta) in enumerate(
+                copias_de_seguridad(almacen, subcarpeta, tipo)):
+            if indice >= maximo or marca < limite:
+                sobrantes.append(carpeta)
     return sobrantes
 
 
@@ -1424,6 +1498,236 @@ def cambios_sin_devolver(carpeta):
             pass
         cambiados += 1
     return cambiados, nuevos
+
+
+# ---------------------------------------------------------------------------
+# Extraer encima de una carpeta que ya existia
+# ---------------------------------------------------------------------------
+
+def nombres_de_extraccion(ficheros):
+    """[(ruta original, nombre en la carpeta plana)]. Si dos originales se
+    llaman igual, el segundo pasa a ser Foo_1.java."""
+    usados = set()
+    pares = []
+    for ruta in ficheros:
+        nombre = os.path.basename(ruta)
+        base, ext = os.path.splitext(nombre)
+        candidato, contador = nombre, 1
+        while candidato.lower() in usados:
+            candidato = "%s_%d%s" % (base, contador, ext)
+            contador += 1
+        usados.add(candidato.lower())
+        pares.append((ruta, candidato))
+    return pares
+
+
+def planificar_encima(ficheros, destino):
+    """Que hacer con cada fichero al extraer en una carpeta que no se vacia.
+
+    Devuelve dicts {origen, nombre, accion}, con accion:
+      copiar     no hay nada con ese nombre
+      identico   ya esta, con el mismo contenido (lleva su 'huella')
+      colision   ya hay otro distinto: lo decide el usuario, que lo cambia por
+                 'sustituir' o 'mantener'
+      imposible  hay una carpeta con ese nombre
+    Si el nombre solo cambia en mayusculas, para Windows es el mismo fichero:
+    se usa el que ya tiene.
+    """
+    existentes = {n.lower(): n for n in os.listdir(destino)}
+    plan = []
+    for origen, nombre in nombres_de_extraccion(ficheros):
+        item = {"origen": origen, "nombre": existentes.get(nombre.lower(), nombre),
+                "accion": "copiar"}
+        local = os.path.join(destino, item["nombre"])
+        if os.path.isdir(local):
+            item["accion"] = "imposible"
+        elif os.path.lexists(local):
+            item["accion"] = "colision"
+            try:
+                if filecmp.cmp(origen, local, shallow=False):
+                    item["huella"] = huella_fichero(local)
+                    if item["huella"]:
+                        item["accion"] = "identico"
+            except OSError:
+                pass
+        plan.append(item)
+    return plan
+
+
+def quitar_fichero(ruta):
+    """os.remove que tambien puede con los de solo lectura."""
+    try:
+        os.remove(ruta)
+    except PermissionError:
+        os.chmod(ruta, stat.S_IWRITE)
+        os.remove(ruta)
+
+
+def carpeta_nueva(base, nombre):
+    """Crea base/nombre (o nombre_2, nombre_3...) y devuelve su ruta."""
+    carpeta = os.path.join(base, nombre)
+    sufijo = 2
+    while os.path.exists(carpeta):
+        carpeta = os.path.join(base, "%s_%d" % (nombre, sufijo))
+        sufijo += 1
+    os.makedirs(carpeta)
+    return carpeta
+
+
+def guardar_sustituidos(items, destino, almacen, cancelar=None):
+    """Copia al almacen lo que se va a sustituir en 'destino' y apunta en cada
+    item la huella de lo guardado ('previa'). Devuelve la carpeta. Si falla (o
+    se cancela) no deja nada a medias."""
+    ahora = datetime.now()
+    carpeta = carpeta_nueva(
+        os.path.join(almacen, CARPETA_SUSTITUIDOS),
+        "%s_%s" % (ahora.strftime("%Y-%m-%d_%H-%M-%S"), nombre_carpeta(destino)))
+    try:
+        ficheros = []
+        for item in items:
+            comprobar_cancelado(cancelar)
+            guardado = os.path.join(carpeta, item["nombre"])
+            item["previa"] = copiar_con_huella(os.path.join(destino, item["nombre"]),
+                                               guardado)
+            ficheros.append({"nombre": item["nombre"], "origen": item["origen"],
+                             "copia": os.path.join(destino, item["nombre"]),
+                             "bytes": os.path.getsize(guardado)})
+        with open(os.path.join(carpeta, MARCADOR_GUARDADO), "w", encoding="utf-8") as f:
+            json.dump({
+                "programa": FIRMA_PROGRAMA,
+                "version": 1,
+                "tipo": "sustitucion",
+                "fecha": ahora.strftime("%d/%m/%Y %H:%M:%S"),
+                "marca_tiempo": time.mktime(ahora.timetuple()),
+                "carpeta_actualizada": destino,
+                "rutas": [],
+                "ficheros": ficheros,
+            }, f, indent=2, ensure_ascii=False)
+    except BaseException:
+        shutil.rmtree(carpeta, ignore_errors=True)
+        raise
+    return carpeta
+
+
+def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
+    """Ejecuta un plan ya decidido, sin vaciar la carpeta.
+
+    Primero se guarda todo lo que se va a sustituir; si no se puede, no se toca
+    nada. Cada fichero se copia a un temporal y se renombra, asi nunca hay uno a
+    medio escribir. Si se cancela, o salta algo inesperado, se borra lo creado y
+    se restaura lo sustituido. El registro y la base se escriben al final, asi
+    que hasta entonces siguen como estaban.
+
+    Devuelve un dict con las listas de items 'nuevos', 'sustituidos',
+    'identicos', 'mantenidos' y 'fallidos', la 'copia' de lo sustituido ('' si no
+    hay), 'cancelado', 'sin_restaurar' (nombres) y 'error_registro'.
+    """
+    por_accion = {}
+    for item in plan:
+        por_accion.setdefault(item["accion"], []).append(item)
+    resultado = {"nuevos": [], "sustituidos": [], "copia": "", "cancelado": False,
+                 "identicos": por_accion.get("identico", []),
+                 "mantenidos": por_accion.get("mantener", []),
+                 "fallidos": list(por_accion.get("imposible", [])),
+                 "sin_restaurar": [], "error_registro": None}
+    sustituir = por_accion.get("sustituir", [])
+    try:
+        if sustituir:
+            if avisar:
+                avisar(0, "lo que se va a sustituir")
+            resultado["copia"] = guardar_sustituidos(sustituir, destino, almacen, cancelar)
+        for indice, item in enumerate(plan, start=1):
+            comprobar_cancelado(cancelar)
+            if item["accion"] in ("copiar", "sustituir"):
+                _extraer_item(item, destino, resultado)
+            if avisar:
+                avisar(indice, item["nombre"])
+        comprobar_cancelado(cancelar)
+    except BaseException as error:
+        _deshacer_encima(destino, resultado)
+        if isinstance(error, AnalisisCancelado):
+            resultado["cancelado"] = True
+            return resultado
+        if resultado["sin_restaurar"]:
+            raise OSError("%s\n\nAdemas, no se ha podido dejar como estaba: %s.\nLa version "
+                          "anterior de lo sustituido esta en:\n%s" % (
+                              error, ", ".join(resultado["sin_restaurar"][:10]),
+                              resultado["copia"] or "(no se habia sustituido nada)"))
+        raise
+
+    if resultado["copia"] and not resultado["sustituidos"]:
+        borrar_carpeta_guardada(resultado["copia"])
+        resultado["copia"] = ""
+
+    # Registro y base: se suman a lo que hubiera.
+    registro = leer_registro_completo(destino) or {"origenes": {}, "huellas": {}, "ramas": {}}
+    origenes, huellas, ramas = (registro["origenes"], registro["huellas"],
+                                registro["ramas"])
+    bases = {}
+    for item in resultado["nuevos"] + resultado["sustituidos"] + resultado["identicos"]:
+        nombre = item["nombre"]
+        origenes[nombre], huellas[nombre] = item["origen"], item["huella"]
+        ramas[nombre] = item.get("rama", "")
+        bases[nombre] = os.path.join(destino, nombre)
+    for item in resultado["mantenidos"]:
+        # No se ha tocado, asi que lo que hubiera apuntado sigue valiendo. Si no
+        # habia nada, al menos ya se sabe de donde viene.
+        origenes.setdefault(item["nombre"], item["origen"])
+    try:
+        escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=True)
+        actualizar_base(destino, bases)
+    except OSError as error:
+        resultado["error_registro"] = str(error)
+    return resultado
+
+
+def _extraer_item(item, destino, resultado):
+    final = os.path.join(destino, item["nombre"])
+    temporal = final + SUFIJO_TEMPORAL
+    try:
+        item["huella"] = copiar_con_huella(item["origen"], temporal)
+        if item["accion"] == "copiar":
+            if os.path.lexists(final):
+                raise OSError("ha aparecido mientras se copiaba")
+            os.rename(temporal, final)
+            resultado["nuevos"].append(item)
+        else:
+            if huella_fichero(final) != item["previa"]:
+                raise OSError("ha cambiado mientras se copiaba")
+            os.replace(temporal, final)
+            resultado["sustituidos"].append(item)
+    except OSError:
+        resultado["fallidos"].append(item)
+    finally:
+        if os.path.lexists(temporal):
+            try:
+                quitar_fichero(temporal)
+            except OSError:
+                pass
+
+
+def _deshacer_encima(destino, resultado):
+    """Deja la carpeta como estaba antes de extraer encima."""
+    for item in resultado["nuevos"]:
+        try:
+            quitar_fichero(os.path.join(destino, item["nombre"]))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            resultado["sin_restaurar"].append(item["nombre"])
+    perdidos = False
+    for item in resultado["sustituidos"]:
+        final = os.path.join(destino, item["nombre"])
+        temporal = final + SUFIJO_TEMPORAL
+        try:
+            shutil.copy2(os.path.join(resultado["copia"], item["nombre"]), temporal)
+            os.replace(temporal, final)
+        except OSError:
+            perdidos = True
+            resultado["sin_restaurar"].append(item["nombre"])
+    if resultado["copia"] and not perdidos:
+        borrar_carpeta_guardada(resultado["copia"])
+        resultado["copia"] = ""
 
 
 def tipo_historial(entrada):
@@ -2271,10 +2575,12 @@ class Configuracion:
 
     # -- historial ----------------------------------------------------------
 
-    def anadir_historial(self, total, rutas, destino):
+    def anadir_historial(self, total, rutas, destino, sustituidos=""):
+        """'sustituidos' es la carpeta con lo que se sustituyo al extraer encima
+        de una que ya existia."""
         ahora = datetime.now()
         origenes = [r["ruta"] for r in rutas]
-        self.historial.insert(0, {
+        entrada = {
             "fecha": ahora.strftime("%d/%m/%Y"),
             "hora": ahora.strftime("%H:%M:%S"),
             "extension": resumen_extensiones(rutas),
@@ -2282,7 +2588,10 @@ class Configuracion:
             "origen": origenes[0] if origenes else "",
             "origenes": origenes,
             "destino": destino,
-        })
+        }
+        if sustituidos:
+            entrada["sustituidos"] = sustituidos
+        self.historial.insert(0, entrada)
         del self.historial[MAX_HISTORIAL:]
 
 
@@ -3574,10 +3883,12 @@ class PantallaContenido(Pantalla):
 
         ficheros = datos.get("ficheros") or []
         rutas = datos.get("rutas") or []
-        es_actualizacion = datos.get("tipo") == "actualizacion"
+        es_actualizacion = datos.get("tipo") in ("actualizacion", "sustitucion")
 
         if es_actualizacion:
-            titulo = "Versiones anteriores \u00b7 actualizacion del %s" % datos.get("fecha", "?")
+            titulo = "Versiones anteriores \u00b7 %s del %s" % (
+                "extraccion" if datos["tipo"] == "sustitucion" else "actualizacion",
+                datos.get("fecha", "?"))
             resumen = "%d ficheros sustituidos en %s" % (
                 len(ficheros), acortar(datos.get("carpeta_actualizada", ""), 80))
         else:
@@ -4068,17 +4379,103 @@ class DialogoOpciones(tk.Toplevel):
                 boton.focus_set()
         self.bind("<Escape>", lambda _e: self.destroy())
 
-        self.update_idletasks()
-        x = padre.winfo_rootx() + (padre.winfo_width() - self.winfo_reqwidth()) // 2
-        y = padre.winfo_rooty() + 120
-        self.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
-        try:
-            self.grab_set()
-        except tk.TclError:
-            pass
+        colocar_modal(self, padre)
 
     def _elegir(self, clave):
         self.resultado = clave
+        self.destroy()
+
+
+def colocar_modal(dialogo, padre):
+    """Centra un dialogo sobre su ventana y le da el control."""
+    dialogo.update_idletasks()
+    x = padre.winfo_rootx() + (padre.winfo_width() - dialogo.winfo_reqwidth()) // 2
+    y = padre.winfo_rooty() + 120
+    dialogo.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
+    try:
+        dialogo.grab_set()
+    except tk.TclError:
+        pass
+
+
+class DialogoColision(tk.Toplevel):
+    """Al extraer encima de una carpeta que ya existia, un nombre coincide con
+    un fichero distinto. self.resultado es 'sustituir', 'mantener' o None si se
+    cancela la extraccion; self.para_todos, si vale para los que quedan."""
+
+    def __init__(self, padre, item, destino, restantes):
+        padre = padre.winfo_toplevel()
+        super().__init__(padre)
+        self.resultado = None
+        self.para_todos = False
+        self._var_todos = tk.BooleanVar(self, value=False)
+        self.title("El fichero ya existe")
+        self.resizable(False, False)
+        self.transient(padre)
+        self.configure(bg=P["fondo"])
+
+        marco = ttk.Frame(self, padding=18)
+        marco.pack(fill="both", expand=True)
+        ttk.Label(marco, text=item["nombre"], style="Seccion.TLabel").pack(anchor="w")
+        ttk.Label(marco, text="Ya hay un fichero con ese nombre en %s, y es distinto."
+                  % nombre_carpeta(destino)).pack(anchor="w", pady=(4, 12))
+
+        tabla = ttk.Frame(marco)
+        tabla.pack(fill="x")
+        local = os.path.join(destino, item["nombre"])
+        fechas = [self._fecha(local), self._fecha(item["origen"])]
+        for fila, (texto, ruta) in enumerate((("El que ya hay", local),
+                                              ("El que se extrae", item["origen"]))):
+            fecha, otra = fechas[fila], fechas[1 - fila]
+            detalle = "%s   \u00b7   %s" % (
+                datetime.fromtimestamp(fecha).strftime("%d/%m/%Y %H:%M:%S")
+                if fecha else "fecha desconocida", self._tamano(ruta))
+            if fecha and otra and fecha > otra:
+                detalle += "   \u00b7   mas reciente"
+            ttk.Label(tabla, text=texto).grid(row=fila * 2, column=0, sticky="w",
+                                              padx=(0, 18))
+            ttk.Label(tabla, text=detalle).grid(row=fila * 2, column=1, sticky="w")
+            ttk.Label(tabla, text=acortar(ruta, 84), style="Suave.TLabel").grid(
+                row=fila * 2 + 1, column=1, sticky="w", pady=(0, 10))
+
+        ttk.Label(marco, text="Si lo sustituyes, el que ya hay se guarda antes en las "
+                  "copias guardadas.", style="Suave.TLabel").pack(anchor="w")
+        if restantes:
+            ttk.Checkbutton(
+                marco, variable=self._var_todos,
+                text="Aplicar al restante" if restantes == 1
+                else "Aplicar a los %d restantes" % restantes).pack(anchor="w", pady=(12, 0))
+
+        botones = ttk.Frame(marco)
+        botones.pack(fill="x", pady=(16, 0))
+        ttk.Button(botones, text="Cancelar extraccion",
+                   command=self.destroy).pack(side="right", padx=(6, 0))
+        mantener = ttk.Button(botones, text="Mantener el existente",
+                              command=lambda: self.elegir("mantener"))
+        mantener.pack(side="right", padx=(6, 0))
+        ttk.Button(botones, text="Sustituir", style="Principal.TButton",
+                   command=lambda: self.elegir("sustituir")).pack(side="right")
+        mantener.focus_set()             # Espacio sin mirar no pisa nada
+        self.bind("<Escape>", lambda _e: self.destroy())
+        colocar_modal(self, padre)
+
+    @staticmethod
+    def _fecha(ruta):
+        try:
+            return os.path.getmtime(ruta)
+        except OSError:
+            return None
+
+    @staticmethod
+    def _tamano(ruta):
+        try:
+            return formatear_tamano(os.path.getsize(ruta))
+        except OSError:
+            return "tamano desconocido"
+
+    def elegir(self, clave):
+        self.resultado = clave
+        self.para_todos = bool(self._var_todos.get())
         self.destroy()
 
 
@@ -4175,7 +4572,7 @@ class PantallaDevolver(PantallaRevision):
         # --- Copias de seguridad ------------------------------------------------
         retencion = ttk.Frame(marco)
         retencion.grid(row=1, column=0, sticky="ew", pady=(12, 0))
-        ttk.Label(retencion, text="Copias de los originales sobrescritos:",
+        ttk.Label(retencion, text="Copias de lo que se sobrescribe:",
                   style="Suave.TLabel").pack(side="left")
         ttk.Label(retencion, text="se conservan", style="Suave.TLabel").pack(
             side="left", padx=(6, 6))
@@ -4187,7 +4584,7 @@ class PantallaDevolver(PantallaRevision):
         ttk.Spinbox(retencion, from_=1, to=TOPE_DEVOLUCIONES, width=4,
                     textvariable=self.var_max, state="readonly",
                     command=self._cambiar_retencion).pack(side="left")
-        ttk.Label(retencion, text="devoluciones (lo que llegue antes)",
+        ttk.Label(retencion, text="devoluciones y las ultimas sustituciones al extraer",
                   style="Suave.TLabel").pack(side="left", padx=(6, 0))
 
         self._construir_previa(marco, 2)
@@ -4269,8 +4666,9 @@ class PantallaDevolver(PantallaRevision):
         sobrantes = devoluciones_sobrantes(cfg.almacen(), dias, maximo)
         if sobrantes and not messagebox.askyesno(
                 TITULO,
-                "Con este limite se borran %d copia(s) de devoluciones anteriores, "
-                "que ya no se podran deshacer.\n\nContinuar?" % len(sobrantes),
+                "Con este limite se borran %d copia(s) de seguridad anteriores "
+                "(devoluciones, que ya no se podran deshacer, o versiones sustituidas "
+                "al extraer).\n\nContinuar?" % len(sobrantes),
                 parent=self):
             self.var_dias.set(str(cfg.devoluciones_dias))
             self.var_max.set(str(cfg.devoluciones_max))
@@ -4918,6 +5316,7 @@ class Aplicacion(tk.Tk):
         self._ancho_principal = None     # el que tenia al abrir una pantalla
         self._foco_previo = []           # foco de cada nivel, para devolverlo
         self._carpeta_en_curso = ""      # nombre escrito en la ultima extraccion
+        self._propiedad_vista = (None, False)   # cache de _se_extrae_encima
         self._extrayendo = False         # con una copia en marcha no se navega
         self._cerrar_al_terminar = False
 
@@ -6390,10 +6789,20 @@ class Aplicacion(tk.Tk):
         self.etiqueta_destino_final.config(
             text="%s %s" % (self._aviso_destino(carpeta), acortar(carpeta, 72)))
 
-    @staticmethod
-    def _aviso_destino(carpeta):
+    def _se_extrae_encima(self, carpeta):
+        """es_preexistente con memoria: se pregunta con cada tecla y el registro
+        de una carpeta grande pesa."""
+        registro = os.path.join(carpeta, REGISTRO_ORIGENES)
+        clave = (normalizar_ruta(carpeta), firma_fichero(registro))
+        if self._propiedad_vista[0] != clave:
+            self._propiedad_vista = (clave, es_preexistente(carpeta))
+        return self._propiedad_vista[1]
+
+    def _aviso_destino(self, carpeta):
         if not os.path.isdir(carpeta):
             return "Se creara:"
+        if self._se_extrae_encima(carpeta):
+            return "Ya existe: se copiara encima, sin borrar nada:"
         return "Ya existe y se vaciara antes de copiar:"
 
     def _abrir_historial(self):
@@ -6523,32 +6932,14 @@ class Aplicacion(tk.Tk):
         destino = os.path.join(base_destino, nombre)
         self._carpeta_en_curso = carpeta_escrita
 
-        # El destino no puede estar dentro de ninguno de los origenes.
-        for entrada in rutas:
-            origen = normalizar_ruta(entrada["ruta"])
-            if os.path.normcase(destino).startswith(origen + os.sep):
-                messagebox.showerror(
-                    TITULO,
-                    "La carpeta de destino esta dentro de una de origen:\n\n%s\n\n"
-                    "Elige otra ubicacion para evitar copiar sobre lo copiado."
-                    % entrada["ruta"],
-                )
-                return
+        error = self._error_destino(destino, rutas)
+        if error:
+            messagebox.showerror(TITULO, error)
+            return
 
-        # Igual con el almacen de copias: si estuviera dentro de un origen, la
-        # siguiente extraccion de ese origen se llevaria tambien las copias.
         almacen = self.config_app.almacen() if self.config_app.max_guardados else None
-        if almacen:
-            normal = normalizar_ruta(almacen)
-            for entrada in rutas:
-                origen = normalizar_ruta(entrada["ruta"])
-                if normal == origen or normal.startswith(origen + os.sep):
-                    messagebox.showerror(
-                        TITULO,
-                        "La carpeta donde se guardan las copias esta dentro de una "
-                        "de origen:\n\n%s\n\nCambiala en Recientes > Cambiar... o pon "
-                        "'Guardar ficheros de' a 0." % entrada["ruta"])
-                    return
+        if almacen and not self._almacen_valido(rutas):
+            return
 
         inclusion = self.var_incluir.get().strip().lower()
         exclusion = self.var_excluir.get().strip().lower()
@@ -6567,7 +6958,16 @@ class Aplicacion(tk.Tk):
             messagebox.showwarning(TITULO, aviso)
             return
 
-        if os.path.isdir(destino) and not self._confirmar_borrar_destino(destino):
+        # Tres casos: la carpeta no existe, la creo ExtractJ (se vacia) o ya
+        # existia (se copia encima, sin borrar nada).
+        plan = None
+        existe = os.path.isdir(destino)
+        if existe and es_preexistente(destino):
+            plan = self._preparar_encima(ficheros, destino, rutas)
+            if plan is None:
+                self.var_estado.set("Cancelado.")
+                return
+        elif existe and not self._confirmar_borrar_destino(destino):
             self.var_estado.set("Cancelado.")
             return
 
@@ -6586,13 +6986,92 @@ class Aplicacion(tk.Tk):
         self.barra.config(maximum=len(ficheros), value=0)
         self.var_contador.set("0/%d" % len(ficheros))
 
-        self.hilo = threading.Thread(
-            target=self._trabajo_copia,
-            args=(ficheros, destino, rutas, muestras, almacen),
-            daemon=True,
-        )
+        if plan is None:
+            trabajo = (self._trabajo_copia,
+                       (ficheros, destino, rutas, muestras, almacen, existe))
+        else:
+            trabajo = (self._trabajo_encima, (plan, destino, rutas, muestras, almacen))
+        self.hilo = threading.Thread(target=self._trabajo_seguro, args=trabajo, daemon=True)
         self.hilo.start()
         self.after(60, self._procesar_cola)
+
+    def _error_destino(self, destino, rutas):
+        """Por que no se puede extraer en 'destino', o '' si se puede."""
+        if os.path.lexists(destino) and not os.path.isdir(destino):
+            return "Ya hay un fichero con el nombre de la carpeta de destino:\n\n%s" % destino
+        for entrada in rutas:
+            if esta_dentro(destino, entrada["ruta"]):
+                return ("La carpeta de destino es una de las de origen, o esta dentro de "
+                        "ella:\n\n%s\n\nElige otra ubicacion para evitar copiar sobre lo "
+                        "copiado." % entrada["ruta"])
+            if esta_dentro(entrada["ruta"], destino):
+                return ("Una de las carpetas de origen esta dentro de la de destino:\n\n%s"
+                        "\n\nElige otra ubicacion u otro nombre de carpeta."
+                        % entrada["ruta"])
+        if esta_dentro(self.config_app.almacen(), destino):
+            return ("La carpeta de destino contiene las copias guardadas de ExtractJ:\n\n%s"
+                    "\n\nElige otra ubicacion u otro nombre de carpeta."
+                    % self.config_app.almacen())
+        return ""
+
+    def _almacen_valido(self, rutas):
+        """Si el almacen de copias estuviera dentro de un origen, la siguiente
+        extraccion de ese origen se llevaria tambien las copias."""
+        for entrada in rutas:
+            if esta_dentro(self.config_app.almacen(), entrada["ruta"]):
+                messagebox.showerror(
+                    TITULO,
+                    "La carpeta donde se guardan las copias esta dentro de una "
+                    "de origen:\n\n%s\n\nCambiala en Recientes > Cambiar..."
+                    % entrada["ruta"])
+                return False
+        return True
+
+    def _preparar_encima(self, ficheros, destino, rutas):
+        """El plan para extraer encima, con todas las colisiones decididas, o
+        None si se cancela. Se hace aqui, antes de lanzar el hilo, porque los
+        dialogos tienen que ir en el hilo de la interfaz."""
+        self.var_estado.set("Comparando con lo que ya hay...")
+        self.update_idletasks()
+        cambiados, _ = cambios_sin_devolver(destino)
+        if cambiados:
+            eleccion = preguntar_opciones(
+                self, "Cambios sin devolver",
+                "La carpeta de destino ya existia, asi que no se borra nada:\n%s\n\n"
+                "Pero tiene %d fichero(s) modificados que todavia no se han devuelto al "
+                "origen. Si alguno coincide con lo que vas a extraer, se te preguntara "
+                "que hacer con el." % (destino, cambiados),
+                [("devolver", "Devolver primero..."), ("extraer", "Extraer igualmente"),
+                 ("cancelar", "Cancelar")], por_defecto="devolver")
+            if eleccion == "devolver":
+                self._abrir_devolver([destino])
+            if eleccion != "extraer":
+                return None
+        try:
+            plan = planificar_encima(ficheros, destino)
+        except OSError as error:
+            messagebox.showerror(TITULO, "No se ha podido leer la carpeta de destino:\n%s"
+                                 % error)
+            return None
+        if not self._resolver_colisiones(plan, destino):
+            return None
+        if any(i["accion"] == "sustituir" for i in plan) and not self._almacen_valido(rutas):
+            return None
+        return plan
+
+    def _resolver_colisiones(self, plan, destino):
+        """Pregunta por cada nombre que coincide. False si se cancela."""
+        colisiones = [i for i in plan if i["accion"] == "colision"]
+        for indice, item in enumerate(colisiones):
+            dialogo = DialogoColision(self, item, destino, len(colisiones) - indice - 1)
+            self.wait_window(dialogo)
+            if dialogo.resultado is None:
+                return False
+            for afectado in colisiones[indice:] if dialogo.para_todos else [item]:
+                afectado["accion"] = dialogo.resultado
+            if dialogo.para_todos:
+                break
+        return True
 
     def _confirmar_borrar_destino(self, destino):
         """La carpeta destino se borra entera antes de copiar. Si tiene
@@ -6689,60 +7168,50 @@ class Aplicacion(tk.Tk):
 
         return encontrados, muestras
 
-    def _trabajo_copia(self, ficheros, destino, rutas, muestras, almacen=None):
-        """Se ejecuta en un hilo aparte. Comunica el avance por la cola."""
+    def _trabajo_seguro(self, trabajo, argumentos):
+        """Se ejecuta en un hilo aparte. Pase lo que pase, la interfaz recibe un
+        final: si no, se quedaria esperando con los botones apagados."""
         try:
-            if os.path.isdir(destino):
+            trabajo(*argumentos)
+        except Exception as error:
+            self.cola.put(("error", "La extraccion ha fallado:\n%s"
+                           % (str(error) or error.__class__.__name__)))
+
+    def _trabajo_copia(self, ficheros, destino, rutas, muestras, almacen, vaciar):
+        """Extraccion en una carpeta de ExtractJ, nueva o vaciada antes."""
+        try:
+            if vaciar:
                 shutil.rmtree(destino)
-            os.makedirs(destino, exist_ok=True)
+            os.makedirs(destino)         # si ha aparecido entretanto, no es nuestra
         except OSError as error:
             self.cola.put(("error",
                            "No se ha podido preparar la carpeta de destino:\n%s" % error))
             return
 
-        usados = set()
         copiados = 0
         fallidos = []
         contenido = []          # para el marcador de la copia guardada
         origenes, huellas = {}, {}   # registro para Devolver al origen
 
-        for indice, ruta in enumerate(ficheros, start=1):
+        for indice, (ruta, nombre) in enumerate(nombres_de_extraccion(ficheros), start=1):
             if self._evento_cancelar.is_set():
-                # Cancelada: lo copiado a medias no sirve. Se borra la carpeta,
-                # que acaba de crear este mismo metodo.
-                shutil.rmtree(destino, ignore_errors=True)
-                self.cola.put(("cancelado", copiados, len(ficheros), destino))
-                return
-
-            nombre = os.path.basename(ruta)
-            base, ext = os.path.splitext(nombre)
-
-            # Solo hay colision si el nombre ya se ha usado en esta ejecucion.
-            # Con varios origenes esto pasa mas a menudo que antes.
-            candidato = nombre
-            contador = 1
-            while candidato.lower() in usados:
-                candidato = "%s_%d%s" % (base, contador, ext)
-                contador += 1
-            usados.add(candidato.lower())
-
+                break
             try:
-                huellas[candidato] = copiar_con_huella(ruta, os.path.join(destino, candidato))
-                origenes[candidato] = ruta
+                huellas[nombre] = copiar_con_huella(ruta, os.path.join(destino, nombre))
+                origenes[nombre] = ruta
                 copiados += 1
-                try:
-                    octetos = os.path.getsize(ruta)
-                except OSError:
-                    octetos = 0
-                contenido.append({"nombre": candidato, "origen": ruta, "bytes": octetos})
+                contenido.append(self._ficha(nombre, ruta))
             except OSError:
                 fallidos.append(nombre)
-
             self.cola.put(("avance", indice, len(ficheros), nombre))
 
         if self._evento_cancelar.is_set():
+            # Cancelada: lo copiado a medias no sirve. Se borra la carpeta, que
+            # acaba de crear este mismo metodo.
             shutil.rmtree(destino, ignore_errors=True)
-            self.cola.put(("cancelado", copiados, len(ficheros), destino))
+            self.cola.put(("cancelado", copiados, len(ficheros),
+                           "Se ha borrado la carpeta de destino para no dejar nada a "
+                           "medias:\n%s" % destino))
             return
 
         # El registro va ANTES de la copia guardada, para que esta lo lleve
@@ -6750,7 +7219,7 @@ class Aplicacion(tk.Tk):
         error_registro = None
         self.cola.put(("estado", "Guardando el registro..."))
         try:
-            escribir_registro_origenes(destino, origenes, huellas)
+            escribir_registro_origenes(destino, origenes, huellas, {}, preexistente=False)
             actualizar_base(destino, {n: os.path.join(destino, n) for n in origenes},
                             conservar=False)
         except OSError as error:
@@ -6761,12 +7230,59 @@ class Aplicacion(tk.Tk):
             self.cola.put(("estado", "Guardando copia de la extraccion..."))
             guardado, error_guardado = self._guardar_copia(destino, almacen, rutas, contenido)
 
-        self.cola.put(("fin", copiados, fallidos, destino, rutas, muestras,
-                       guardado, error_guardado, error_registro))
+        self.cola.put(("fin", {
+            "copiados": copiados, "fallidos": fallidos, "destino": destino,
+            "rutas": rutas, "muestras": muestras, "guardado": guardado,
+            "error_guardado": error_guardado, "error_registro": error_registro}))
+
+    def _trabajo_encima(self, plan, destino, rutas, muestras, almacen):
+        """Extraccion encima de una carpeta que ya existia."""
+        total = len(plan)
+        hecho = extraer_encima(
+            plan, destino, self.config_app.almacen(), self._evento_cancelar.is_set,
+            lambda indice, nombre: self.cola.put(("avance", indice, total, nombre)))
+        copiados = len(hecho["nuevos"]) + len(hecho["sustituidos"])
+        if hecho["cancelado"]:
+            if hecho["sin_restaurar"]:
+                texto = ("La carpeta ya existia y no se ha podido dejar como estaba. "
+                         "Revisa estos ficheros de %s:\n%s" % (
+                             destino, "\n".join(hecho["sin_restaurar"][:10])))
+                if hecho["copia"]:
+                    texto += "\n\nLo sustituido esta en:\n%s" % hecho["copia"]
+            else:
+                texto = ("La carpeta de destino ya existia y se ha dejado como estaba:\n%s"
+                         % destino)
+            self.cola.put(("cancelado", copiados, total, texto))
+            return
+
+        # La copia guardada lleva solo lo de esta extraccion, no toda la carpeta.
+        guardado, error_guardado = None, None
+        presentes = hecho["nuevos"] + hecho["sustituidos"] + hecho["identicos"]
+        if almacen and presentes:
+            self.cola.put(("estado", "Guardando copia de la extraccion..."))
+            guardado, error_guardado = self._guardar_copia(
+                destino, almacen, rutas,
+                [self._ficha(i["nombre"], i["origen"]) for i in presentes], presentes)
+
+        self.cola.put(("fin", {
+            "copiados": copiados, "fallidos": [i["nombre"] for i in hecho["fallidos"]],
+            "destino": destino, "rutas": rutas, "muestras": muestras,
+            "guardado": guardado, "error_guardado": error_guardado,
+            "error_registro": hecho["error_registro"], "encima": hecho}))
 
     @staticmethod
-    def _guardar_copia(destino, almacen, rutas, contenido):
+    def _ficha(nombre, origen):
+        """Un fichero en el marcador de una copia guardada."""
+        try:
+            octetos = os.path.getsize(origen)
+        except OSError:
+            octetos = 0
+        return {"nombre": nombre, "origen": origen, "bytes": octetos}
+
+    @staticmethod
+    def _guardar_copia(destino, almacen, rutas, contenido, items=None):
         """Copia el resultado al almacen con su marcador. Devuelve (info, error).
+        Con 'items' (al extraer encima) solo van esos ficheros, con su registro.
 
         Se copia desde la carpeta destino recien llenada, no otra vez desde los
         origenes: asi la copia es exactamente lo que se extrajo, con los
@@ -6781,7 +7297,19 @@ class Aplicacion(tk.Tk):
             sufijo += 1
         try:
             os.makedirs(almacen, exist_ok=True)
-            shutil.copytree(destino, carpeta)
+            if items is None:
+                shutil.copytree(destino, carpeta)
+            else:
+                os.makedirs(carpeta)
+                for item in items:
+                    shutil.copy2(os.path.join(destino, item["nombre"]),
+                                 os.path.join(carpeta, item["nombre"]))
+                escribir_registro_origenes(
+                    carpeta, {i["nombre"]: i["origen"] for i in items},
+                    {i["nombre"]: i["huella"] for i in items},
+                    {i["nombre"]: i.get("rama", "") for i in items}, preexistente=False)
+                actualizar_base(carpeta, {i["nombre"]: os.path.join(carpeta, i["nombre"])
+                                          for i in items}, conservar=False)
             with open(os.path.join(carpeta, MARCADOR_GUARDADO), "w", encoding="utf-8") as f:
                 json.dump({
                     "programa": FIRMA_PROGRAMA,
@@ -6810,7 +7338,7 @@ class Aplicacion(tk.Tk):
                     # Se pidio salir a media copia: el hilo ya ha dejado todo en
                     # su sitio, asi que ahora si.
                     if tipo == "fin":
-                        self._apuntar_extraccion(*mensaje[1:])
+                        self._apuntar_extraccion(mensaje[1])
                     self._extrayendo = False
                     self._cerrar()
                     return
@@ -6827,52 +7355,80 @@ class Aplicacion(tk.Tk):
                 elif tipo == "error":
                     self._restaurar_boton_extraer()
                     self.var_estado.set("Error.")
+                    self._refrescar_destino_final()
                     messagebox.showerror(TITULO, mensaje[1])
                     return
 
                 elif tipo == "cancelado":
-                    _, copiados, total, destino = mensaje
+                    _, copiados, total, detalle = mensaje
                     self._restaurar_boton_extraer()
                     self.barra.config(value=0)
                     self.var_contador.set("")
                     self.var_estado.set("Extraccion cancelada (%d de %d)." % (copiados, total))
+                    self._refrescar_destino_final()
                     messagebox.showinfo(
                         TITULO,
-                        "Extraccion cancelada tras copiar %d de %d ficheros.\n\n"
-                        "Se ha borrado la carpeta de destino para no dejar nada a "
-                        "medias:\n%s\n\nNo se ha anadido a Recientes ni al historial."
-                        % (copiados, total, destino))
+                        "Extraccion cancelada tras copiar %d de %d ficheros.\n\n%s\n\n"
+                        "No se ha anadido a Recientes ni al historial."
+                        % (copiados, total, detalle))
                     return
 
                 elif tipo == "fin":
-                    self._finalizar(*mensaje[1:])
+                    self._finalizar(mensaje[1])
                     return
         except queue.Empty:
             pass
 
         self.after(60, self._procesar_cola)
 
-    def _apuntar_extraccion(self, copiados, _fallidos, destino, rutas, _muestras,
-                            guardado=None, *_resto):
+    def _apuntar_extraccion(self, r):
         """Recientes se apunta al TERMINAR: una extraccion cancelada no cuenta."""
-        self.config_app.anadir_reciente(rutas, carpeta=self._carpeta_en_curso,
-                                        destino=destino)
-        self.config_app.anadir_historial(copiados, rutas, destino)
-        if guardado:
-            self.config_app.asignar_guardado(rutas, guardado)
-        self.config_app.guardar()
+        cfg = self.config_app
+        copia = (r.get("encima") or {}).get("copia", "")
+        cfg.anadir_reciente(r["rutas"], carpeta=self._carpeta_en_curso,
+                            destino=r["destino"])
+        cfg.anadir_historial(r["copiados"], r["rutas"], r["destino"], copia)
+        if r["guardado"]:
+            cfg.asignar_guardado(r["rutas"], r["guardado"])
+        cfg.guardar()
+        if copia:
+            limpiar_devoluciones(cfg.almacen(), cfg.devoluciones_dias, cfg.devoluciones_max)
 
-    def _finalizar(self, copiados, fallidos, destino, rutas, muestras,
-                   guardado=None, error_guardado=None, error_registro=None):
+    @staticmethod
+    def _resumen_encima(hecho):
+        lineas = []
+        for clave, uno, varios in (
+                ("nuevos", "1 nuevo", "%d nuevos"),
+                ("sustituidos", "1 sustituido", "%d sustituidos"),
+                ("identicos", "1 que ya era igual", "%d que ya eran iguales"),
+                ("mantenidos", "1 que se ha mantenido como estaba",
+                 "%d que se han mantenido como estaban")):
+            cuantos = len(hecho[clave])
+            if cuantos:
+                lineas.append("- " + (uno if cuantos == 1 else varios % cuantos))
+        texto = "\n\nLa carpeta ya existia y no se ha borrado nada:\n" + "\n".join(lineas) \
+            if lineas else ""
+        if hecho["copia"]:
+            texto += "\n\nVersiones sustituidas guardadas en:\n%s" % hecho["copia"]
+        return texto
+
+    def _finalizar(self, r):
+        """r es el dict que manda el hilo al terminar."""
+        copiados, destino, rutas = r["copiados"], r["destino"], r["rutas"]
+        fallidos, muestras, guardado = r["fallidos"], r["muestras"], r["guardado"]
+        error_guardado, error_registro = r["error_guardado"], r["error_registro"]
         self._restaurar_boton_extraer()
         self.var_estado.set("Hecho. %d ficheros copiados." % copiados)
-        self._apuntar_extraccion(copiados, fallidos, destino, rutas, muestras, guardado)
+        self._apuntar_extraccion(r)
         self._refrescar_recientes()
         self._refrescar_estrella()
+        self._refrescar_destino_final()
 
         tipos = resumen_extensiones(rutas)
         resumen = ("Se han copiado %d ficheros (%s) desde %d carpeta(s).\n\nDestino:\n%s"
                    % (copiados, tipos, len(rutas), destino))
+        if r.get("encima"):
+            resumen += self._resumen_encima(r["encima"])
         if muestras:
             resumen += "\n\nMuestra aleatoria:"
             for ruta, elegidos, candidatos in muestras:
@@ -6883,7 +7439,8 @@ class Aplicacion(tk.Tk):
             resumen += ("\n\nLa extraccion es correcta, pero no se ha podido guardar "
                         "la copia:\n%s" % error_guardado)
         if fallidos:
-            resumen += "\n\nNo se han podido copiar %d ficheros." % len(fallidos)
+            resumen += "\n\nNo se han podido copiar %d ficheros:\n%s" % (
+                len(fallidos), "\n".join(fallidos[:10]))
         if error_registro:
             resumen += ("\n\nNo se ha podido guardar el registro de origenes, asi que "
                         "Devolver al origen no sabra si un original ha cambiado:\n%s"

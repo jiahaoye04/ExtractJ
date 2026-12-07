@@ -7,6 +7,7 @@ alli: directorio_programa() pasa a ser esa carpeta.
 """
 
 import atexit
+import gc
 import importlib.util
 import json
 import os
@@ -97,6 +98,11 @@ class CasoInterfaz(CasoTemporal):
             parche.start()
             self.addCleanup(parche.stop)
         self.errores = []
+        # Sin mainloop, si el recolector salta en un hilo de trabajo y se topa
+        # con variables de Tk, protesta. Se recoge al acabar, en el principal.
+        gc.disable()
+        self.addCleanup(gc.collect)
+        self.addCleanup(gc.enable)
 
     def _aviso(self, nombre):
         def falso(_titulo=None, texto="", **_kw):
