@@ -4728,7 +4728,7 @@ class DialogoColision(tk.Toplevel):
             detalle = "%s   \u00b7   %s" % (
                 datetime.fromtimestamp(fecha).strftime("%d/%m/%Y %H:%M:%S")
                 if fecha else "fecha desconocida", self._tamano(ruta))
-            if fecha and otra and fecha > otra:
+            if fecha and otra and int(fecha) > int(otra):
                 detalle += "   \u00b7   mas reciente"
             ttk.Label(tabla, text=texto).grid(row=fila * 2, column=0, sticky="w",
                                               padx=(0, 18))
@@ -4882,7 +4882,7 @@ class PantallaDevolver(PantallaRevision):
         ttk.Spinbox(retencion, from_=1, to=TOPE_DEVOLUCIONES, width=4,
                     textvariable=self.var_max, state="readonly",
                     command=self._cambiar_retencion).pack(side="left")
-        ttk.Label(retencion, text="devoluciones y las ultimas sustituciones al extraer",
+        ttk.Label(retencion, text="de cada tipo (devoluciones y sustituciones al extraer)",
                   style="Suave.TLabel").pack(side="left", padx=(6, 0))
 
         self._construir_previa(marco, 2)
@@ -5373,7 +5373,7 @@ class PantallaHistorial(Pantalla):
 
     CLAVE = "historial"
     NOMBRE = "Historial"
-    TAMANO = (1060, 560)
+    TAMANO = (1160, 560)
     MINIMO = (800, 380)
 
     def __init__(self, app):
@@ -5431,13 +5431,13 @@ class PantallaHistorial(Pantalla):
         self.tabla = ttk.Treeview(marco, columns=columnas, show="headings", height=14,
                                   selectmode="browse")
         cabeceras = {
-            "fecha": ("Fecha", 90, "center"),
-            "hora": ("Hora", 80, "center"),
-            "tipo": ("Tipo", 170, "center"),
-            "total": ("Ficheros", 70, "center"),
-            "rama": ("Rama", 130, "w"),
-            "origen": ("Origen", 300, "w"),
-            "destino": ("Destino", 250, "w"),
+            "fecha": ("Fecha", 84, "center"),
+            "hora": ("Hora", 70, "center"),
+            "tipo": ("Tipo", 150, "center"),
+            "total": ("Ficheros", 66, "center"),
+            "rama": ("Rama", 120, "w"),
+            "origen": ("Origen", 280, "w"),
+            "destino": ("Destino", 280, "w"),
         }
         for clave, (texto, ancho, alineacion) in cabeceras.items():
             self.tabla.heading(clave, text=texto)
