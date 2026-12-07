@@ -16,8 +16,12 @@ que hayan cambiado.
 
 Y al reves, puede DEVOLVER AL ORIGEN los cambios hechos en una carpeta de
 copias: cada extraccion deja un registro con el original y la huella de cada
-fichero, asi se sabe que se ha tocado y en que lado. Los originales
-sobrescritos se guardan un tiempo para poder deshacer.
+fichero, asi se sabe que se ha tocado y en que lado. Las diferencias se ven
+linea a linea, y los originales sobrescritos se guardan un tiempo para poder
+deshacer.
+
+Todo pasa en una sola ventana: cada funcion es una pantalla que se apila sobre
+la principal (ver Pantalla y Aplicacion.mostrar_pantalla).
 
 Solo usa la biblioteca estandar de Python (tkinter incluido).
 """
@@ -51,7 +55,7 @@ from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 # ---------------------------------------------------------------------------
 
 TITULO = "Extraer Ficheros"
-VERSION = "2.2.0"
+VERSION = "3.0.0"
 FICHERO_CONFIG = "config.json"
 VERSION_CONFIG = 5
 
