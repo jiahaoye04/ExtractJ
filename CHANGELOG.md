@@ -16,6 +16,65 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [3.0.0] — 2026-12-07 · «Todo a la vista»
+
+[Notas de la versión completas →](docs/notas-de-version/3.0.0.md)
+
+### Añadido
+
+- **Panel de diferencias** en *Devolver al origen* y *Actualizar carpeta*:
+  original y copia lado a lado, con los cambios resaltados también dentro de
+  cada línea, números de línea y desplazamiento a la vez. Se puede plegar.
+  - Casilla **Ignorar espacios y finales de línea**, marcada de fábrica.
+  - En los conflictos se puede ver por separado **lo que cambiaste tú** y
+    **lo que cambió el original**.
+- **Texto de partida** de cada extracción, en `_base_extractj.zip`. Es lo que
+  permite separar los dos lados de un conflicto.
+- **Orden por columnas y pestañas** en las tablas de *Devolver* y *Actualizar*.
+  *Estado* se ordena por importancia.
+- **Nombre de carpeta** a tu gusto, con `{EXT}` para el tipo:
+  `Constante{EXT}` → `ConstanteJAVA`. Se guarda en favoritos y recientes.
+- **Extraer encima** de una carpeta que ya existía. Si un nombre coincide con un
+  fichero distinto, se pregunta: *Sustituir*, *Mantener el existente* o
+  *Cancelar extracción*. Lo sustituido se guarda en
+  `Extracciones guardadas\_sustituidos`.
+- **Rama de git** de los originales: se apunta al extraer, se ve en el historial
+  y avisa si al devolver el repositorio está en otra.
+- **Marca ✎ en *Recientes*** con los ficheros cambiados sin devolver. Al
+  pulsarla se abre *Devolver al origen* con esa carpeta.
+- **Menú contextual** en las tablas: abrir, mostrar en la carpeta y copiar la
+  ruta, de la copia y del original.
+- **Atajos de teclado**: `Ctrl+Enter`, `Ctrl+H`, `Ctrl+D`, `Ctrl+U`, `Esc`,
+  `Alt+←`, `Alt+↓` y `Alt+↑`.
+- **Pruebas automáticas** en `tests/`: `python -m unittest`.
+
+### Cambiado
+
+- ⚠️ **Una sola ventana.** *Historial*, *Actualizar carpeta*, *Devolver al
+  origen* y *Ver ficheros* dejan de ser ventanas aparte y pasan a ser pantallas
+  con **← Volver**. Cada una recuerda su tamaño.
+- ⚠️ **Extraer en una carpeta que ya existía ya no la vacía.** Solo se vacían las
+  carpetas creadas por ExtractJ. Al cancelar, la carpeta queda como estaba.
+- En *Actualizar carpeta*, *Marcar todos* pasa a ser *Marcar cambiados*. Igual
+  que *Ninguno*, solo actúa sobre lo que se ve en la pestaña.
+- El límite de días y de número de las copias de devoluciones vale también para
+  lo sustituido al extraer encima.
+- *Devolver al origen* busca también el original de los ficheros sin registro
+  cuando la carpeta ya existía antes de extraer en ella.
+- El formato de `config.json` pasa al 5 y el del registro
+  `_origenes_extractj.json` al 3. Los anteriores se convierten o se leen solos.
+
+### Corregido
+
+- Cerrar ExtractJ a media extracción dejaba la carpeta de destino a medias. Ahora
+  pregunta y, si sigues, cancela bien antes de cerrarse.
+- Si una carpeta de origen era a su vez una carpeta de copias, se extraían
+  también los ficheros de registro de ExtractJ.
+- Se podía extraer en una carpeta que contuviera una de las de origen o las
+  copias guardadas, y al vaciarla se borraban. Ahora se avisa y no se extrae.
+
+---
+
 ## [2.2.0] — 2026-12-03 · «De vuelta a casa»
 
 [Notas de la versión completas →](docs/notas-de-version/2.2.0.md)
@@ -210,6 +269,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[3.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v3.0.0
 [2.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.2.0
 [2.1.1]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.1.1
 [2.1.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.1.0

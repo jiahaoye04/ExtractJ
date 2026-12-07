@@ -663,7 +663,7 @@ tema en caliente con la ventana abierta; regresión completa de la 2.0.
 ### Pendiente
 
 - Solo ficheros directamente en la carpeta, no subcarpetas.
-- Sin vista de diferencias antes de actualizar.
+- ~~Sin vista de diferencias antes de actualizar.~~ Resuelto en la 3.0.0.
 - ~~Sigue sin cancelar durante la copia de una extracción.~~ Resuelto en la
   2.2.0.
 
@@ -875,6 +875,209 @@ sin registro en *Sin referencia*. Capturas en claro y oscuro.
 ### Pendiente
 
 - Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
-- Sin vista de diferencias.
+- ~~Sin vista de diferencias.~~ Resuelto en la 3.0.0.
 - La búsqueda previa a la copia sigue en el hilo de la interfaz y no se puede
   cancelar; con orígenes enormes la ventana se queda quieta unos segundos.
+
+---
+
+## 3.0.0 · 2026-12-07 — Una ventana, diferencias, nombre de carpeta y extraer encima
+
+Versión mayor por dos cambios de comportamiento: las ventanas pasan a ser
+pantallas y extraer en una carpeta que ya existía deja de vaciarla.
+
+### Una sola ventana
+
+`Historial`, `Actualizar`, `Devolver` y `Ver ficheros` eran `Toplevel`; con dos
+abiertas, la barra de tareas de Windows obligaba a elegir. Ahora son `Pantalla`
+(`ttk.Frame`) en `Aplicacion.pila`:
+
+- `mostrar_pantalla(clase, crear, recibir)` apila. Si ya hay una de esa clase, se
+  vuelve a ella y `recibir` le pasa lo nuevo: nunca se duplica.
+- La principal no se destruye, solo se oculta con `pack_forget()`.
+- `Pantalla.programar()` es un `after` que muere con la pantalla. Sin eso, al
+  volver quedaban tareas que llamaban a widgets destruidos.
+- Cada análisis lleva **su** `Event` y **su** cola. Salir activa el evento y nadie
+  vuelve a leer esa cola, así que un análisis abandonado no puede mezclarse con el
+  siguiente. `comprobar_cancelado()` corta el hilo por dentro.
+- Los diálogos pequeños siguen siendo `Toplevel` con `transient` + `grab_set`, que
+  no salen en la barra de tareas.
+- El tamaño de cada pantalla va en `interfaz.tamanos`. Con la ventana maximizada
+  no se toca ni se apunta.
+
+### Tabla de revisión
+
+`TablaRevision` es común a *Devolver* y *Actualizar*. Las filas siguen siendo los
+dicts del análisis; el `iid` es su posición en la lista, así que ordenar o cambiar
+de pestaña no altera la selección. `ORDEN_ESTADOS` fija la importancia de cada
+estado y `ordenar_filas()` desempata por nombre, sin mayúsculas ni tildes.
+
+### Texto base
+
+`_base_extractj.zip`, junto al registro: el contenido de cada fichero de texto (de
+hasta 2 MB) la última vez que copia y original fueron iguales. Se actualiza en los
+mismos sitios que la huella.
+
+`leer_base()` solo da por bueno un texto **si su sha1 es la huella del registro**.
+Si la carpeta la toca después una 2.2, el registro avanza y la base no; comparar
+con una base vieja enseñaría cambios que no son.
+
+Registro y base se escriben con `escritura_atomica()` (temporal + `os.replace`).
+
+### Panel de diferencias
+
+- `SequenceMatcher` por líneas → `construir_filas()`. Dentro de un bloque
+  cambiado, `emparejar_bloque()` empareja las líneas por parecido; si no, meter
+  una línea al principio del bloque descuadraba todas las demás.
+- `trozos_cambiados()` compara por palabras, no por letras: con letras, dos
+  identificadores distintos salían moteados.
+- Cuatro `Text` de solo lectura con el mismo número de renglones. Cada pareja se
+  rellena con espacios hasta el mismo largo: `Text` calcula su recorrido horizontal
+  con lo que tiene a la vista y, sin relleno, los dos lados no se desplazaban a la
+  par. Al copiar se quita ese relleno.
+- La comparación va en un hilo. Cada una lleva un turno y anula las anteriores;
+  además se espera un momento, para que recorrer la tabla con las flechas no lance
+  una por fila.
+- En *Actualizar*, lo que entra es el original, así que verde y `+` son lo que trae
+  el original. En *Devolver*, al revés.
+
+### Carpeta creada por ExtractJ o preexistente
+
+Es la decisión más delicada de la versión: de ella depende que una carpeta se vacíe
+o no. El registro pasa al formato 3:
+
+    {"programa": "ExtractJ", "version": 3, "actualizado": "...",
+     "carpeta_preexistente": bool,
+     "origenes": {...}, "huellas": {...},
+     "ramas": {nombre: rama de git}}
+
+`es_preexistente(carpeta)`:
+
+| Carpeta                                                  | Se considera     |
+|----------------------------------------------------------|------------------|
+| Registro con `carpeta_preexistente`                      | Lo que diga      |
+| Sin registro, o ilegible                                 | Preexistente     |
+| Registro anterior a la 3.0 y nombre automático           | De ExtractJ      |
+| Registro anterior a la 3.0 y cualquier otro nombre       | Preexistente     |
+
+**El plan inicial daba por creada por ExtractJ toda carpeta con registro de la
+2.x.** No es cierto: *Actualizar carpeta* (desde la 2.1) y *Devolver* (desde la 2.2)
+también escriben el registro en carpetas hechas a mano. Con esa regla, la primera
+extracción en una `ConstanteJAVA` ya actualizada alguna vez la habría vaciado. Como
+hasta la 2.2 las extracciones solo creaban `Copia` + tipo, el nombre sirve para
+distinguirlas. Ante la duda, no se borra.
+
+Si `escribir_registro_origenes()` no recibe `preexistente`, conserva lo que haya. Así
+*Actualizar* y *Devolver* no pueden cambiarlo sin querer.
+
+### Extraer encima
+
+1. `planificar_encima()` clasifica cada fichero (copiar, idéntico, colisión,
+   imposible) **en el hilo de la interfaz**, porque los diálogos tienen que ir ahí.
+   Los nombres se comparan sin mayúsculas, como Windows, y se respeta el que ya
+   tiene el fichero.
+2. `DialogoColision` decide las colisiones. El foco empieza en *Mantener*: pulsar
+   Espacio sin mirar no pisa nada.
+3. `extraer_encima()` ejecuta el plan en el hilo:
+   - Primero guarda **todo** lo que va a sustituir en `<almacén>\_sustituidos`. Si
+     no puede, no toca nada.
+   - Cada fichero va a un temporal y se renombra.
+   - Si entre el plan y la copia un fichero aparece o cambia, no se pisa: cuenta
+     como fallido.
+   - Al cancelar, o con un error inesperado, borra lo creado y restaura lo
+     sustituido. Si algo no se puede restaurar, conserva la copia y dice dónde está.
+   - Registro y base se escriben **al final**, fusionados. Hasta entonces no se han
+     tocado, así que cancelar no tiene que restaurarlos.
+
+Otras decisiones:
+
+- Lo sustituido se guarda aunque *Guardar ficheros de* esté a 0: es una red de
+  seguridad, como las devoluciones, y comparte su límite de días y de número
+  (contando cada tipo por separado).
+- La copia guardada de una extracción encima lleva solo lo extraído, no toda la
+  carpeta.
+- Un fichero que se mantiene conserva lo que tuviera en el registro. Si no tenía
+  nada, se apunta su original sin huella: sale como *Sin referencia*.
+- En una carpeta preexistente, lo que no está en el registro no es «nuevo o
+  renombrado»: ya estaba. *Devolver* lo busca como en las carpetas sin registro; si
+  no, extraer tres ficheros en la Constante dejaba los demás sin poder devolverse.
+- No se extrae en una carpeta que sea un origen, lo contenga o contenga el almacén.
+
+### Rama de git
+
+`rama_git()` sube hasta dar con `.git` y lee `HEAD`, sin ejecutar git. `.git` puede
+ser un fichero (`gitdir: …`) en worktrees y submódulos. Con HEAD separado da
+«separado en 1a2b3c4». Los repositorios con *reftable* tienen un `HEAD` de relleno
+(`refs/heads/.invalid`): sin rama.
+
+Se guarda **por fichero** y no por raíz: con extracciones fusionadas en la misma
+carpeta, cada fichero puede venir de una rama. Al devolver, la rama se vuelve a leer
+en ese momento, porque puede haber cambiado desde el análisis.
+
+### Marca en Recientes
+
+`cambios_sin_devolver()` en un hilo, con memoria por carpeta según
+`firma_carpeta()` (fecha más reciente, número de ficheros y tamaño total). Además de
+al arrancar, al volver a la principal y tras extraer, se repasa al **activar la
+ventana**: los cambios se hacen en otro programa.
+
+Antes de extraer o de abrir otra pantalla se para el hilo y se espera a que suelte
+los ficheros: en Windows no se puede borrar ni renombrar encima de un fichero
+abierto, y el `rmtree` del destino fallaba.
+
+Si varios recientes comparten carpeta, solo lleva la marca el más nuevo.
+
+### Menú contextual
+
+`os.startfile()` sobre un `.js` o un `.bat` **los ejecuta**. `abrir_ruta()` usa el
+verbo `edit` (o el Bloc de notas) para los scripts y solo muestra en su carpeta los
+ejecutables. Si no hay programa asociado, se abre el «Abrir con» de Windows.
+
+`explorer /select,"ruta"` se lanza como texto y no como lista: `subprocess` pone
+comillas alrededor del argumento entero y `explorer` no lo entiende.
+
+### Atajos
+
+Tk atiende antes a la clase del widget que a `bind_all`, y en los campos de texto
+`Ctrl+H` es borrar un carácter. Los atajos globales se enlazan también en las clases
+de campo, donde **siempre** devuelven `"break"`, también cuando no toca atenderlos
+(con un diálogo abierto): que no borren letras solo a veces. `Alt+↓` se enlaza en
+`TSpinbox` por lo mismo: cambiaba el número.
+
+### Configuración (formato 5)
+
+`interfaz` (orden, panel abierto, ignorar espacios, reparto y tamaños), y
+`nombre_carpeta` en favoritos y recientes. Los recientes llevan también `destino`, la
+ruta real. El nombre de carpeta **no** se recuerda entre sesiones: arrancar con el de
+la última vez metería sin querer otra extracción en esa carpeta.
+
+### Probado (Windows 11, Python 3.14)
+
+Por primera vez hay pruebas automáticas: `python -m unittest` desde la raíz. Copian
+el `.py` a una carpeta temporal y lo importan desde allí, así que
+`directorio_programa()` nunca es la carpeta real y no tocan ni el `config.json` ni
+los datos de nadie. Las de interfaz crean la `Aplicacion` de verdad, sin `mainloop`;
+`test_humo.py` recorre todas las pantallas cambiando de tema y comprueba que solo
+haya una ventana.
+
+La compatibilidad con Python 3.8 se ha comprobado analizando la sintaxis
+(`ast.parse` con `feature_version`), no ejecutándolo en esa versión.
+
+### Pendiente / posibles mejoras
+
+Acordado para la 3.1:
+
+- **Aviso de Constante desactualizada:** al abrir, comparar en segundo plano las
+  huellas de la Constante con sus originales. Si hay cambios, una franja «5 ficheros
+  de ConstanteJAVA han cambiado en el original → Actualizar».
+- **Exportar cambios como `.patch`:** `difflib.unified_diff` de los marcados en
+  *Devolver*, aplicable con `git apply`.
+
+Sin fecha:
+
+- Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
+- La búsqueda previa a la copia sigue en el hilo de la interfaz y no se puede
+  cancelar.
+
+Descartado a propósito: commits, ramas o historial de versiones propios. Eso ya lo
+hace git.
