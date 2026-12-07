@@ -106,6 +106,13 @@ TIPOS_HISTORIAL = [
     ("deshacer", "Deshacer"),
 ]
 
+# Lo que Windows ejecutaria con 'Abrir'. Los scripts se abren para editarlos; los
+# programas, ni eso.
+EXTENSIONES_SCRIPT = {".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".hta", ".bat",
+                      ".cmd", ".ps1", ".psm1", ".py", ".pyw", ".sh", ".reg", ".inf"}
+EXTENSIONES_PROGRAMA = {".exe", ".com", ".scr", ".pif", ".msi", ".msp", ".jar", ".cpl",
+                        ".msc", ".lnk", ".url", ".application", ".appref-ms"}
+
 # Carpetas que no se recorren al buscar por nombre: control de versiones,
 # configuracion del IDE y salidas de compilacion. En build/classes de Eclipse
 # hay copias de .properties y .xml que darian falsos "varios candidatos".
@@ -535,6 +542,52 @@ def abrir_carpeta(ruta):
             subprocess.Popen(["open", ruta])
         else:                                 # Linux y similares
             subprocess.Popen(["xdg-open", ruta])
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def mostrar_en_carpeta(ruta):
+    """Abre el explorador con el fichero (o la carpeta) ya seleccionado."""
+    if os.name == "nt" and os.path.exists(ruta):
+        try:
+            # Como texto y no como lista: explorer no entiende las comillas que
+            # pone subprocess alrededor de '/select,...'. Y siempre sale con
+            # codigo 1, asi que no hay nada que comprobar despues.
+            subprocess.Popen('explorer /select,"%s"' % os.path.normpath(ruta))
+            return True
+        except OSError:
+            pass
+    return abrir_carpeta(os.path.dirname(ruta))
+
+
+def abrir_ruta(ruta):
+    """Abre un fichero con su programa, o una carpeta. True si va bien.
+
+    Abrir es para LEER: un .js o un .bat con doble clic se ejecutan, asi que los
+    scripts se abren para editar y los ejecutables solo se ensenan en su carpeta.
+    """
+    if os.path.isdir(ruta):
+        return abrir_carpeta(ruta)
+    if not os.path.isfile(ruta):
+        return False
+    extension = os.path.splitext(ruta)[1].lower()
+    if extension in EXTENSIONES_PROGRAMA:
+        return mostrar_en_carpeta(ruta)
+    try:
+        if not hasattr(os, "startfile"):
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", ruta])
+        elif extension in EXTENSIONES_SCRIPT:
+            try:
+                os.startfile(ruta, "edit")        # noqa: S606
+            except OSError:
+                subprocess.Popen(["notepad.exe", ruta])
+        else:
+            try:
+                os.startfile(ruta)                # noqa: S606
+            except OSError:
+                # Sin programa asociado (.java, .jsp...): que Windows pregunte.
+                subprocess.Popen('rundll32.exe shell32.dll,OpenAs_RunDLL %s' % ruta)
         return True
     except (OSError, ValueError):
         return False
@@ -3080,6 +3133,94 @@ class VentanaFiltros(tk.Toplevel):
 # Pantallas
 # ---------------------------------------------------------------------------
 
+class MenuContextual:
+    """Clic derecho (o la tecla de menu) sobre una fila de una tabla.
+
+    'opciones' es una funcion que devuelve la lista para la fila seleccionada:
+    (texto, accion), con accion None si no aplica (sale desactivada, no se
+    esconde), o None para un separador.
+    """
+
+    def __init__(self, arbol, opciones):
+        self.arbol = arbol
+        self.opciones = opciones
+        self.menu = None
+        arbol.bind("<Button-3>", self._clic)
+        for secuencia in ("<App>", "<Shift-F10>"):
+            try:
+                arbol.bind(secuencia, self._tecla)
+            except tk.TclError:          # la tecla de menu solo existe en Windows
+                pass
+
+    def _clic(self, evento):
+        fila = self.arbol.identify_row(evento.y)
+        if not fila or self.arbol.identify_region(evento.x, evento.y) == "heading":
+            return
+        self.arbol.focus_set()
+        self.arbol.selection_set(fila)
+        self.arbol.focus(fila)
+        self._abrir(evento.x_root, evento.y_root)
+
+    def _tecla(self, _evento):
+        seleccion = self.arbol.selection()
+        caja = self.arbol.bbox(seleccion[0]) if seleccion else ""
+        if caja:
+            self._abrir(self.arbol.winfo_rootx() + 40,
+                        self.arbol.winfo_rooty() + caja[1] + caja[3])
+        return "break"
+
+    def construir(self):
+        """Se hace nuevo cada vez: asi sale siempre con el tema de ahora."""
+        if self.menu is not None:
+            self.menu.destroy()
+        self.menu = tk.Menu(
+            self.arbol, tearoff=0, bd=1, relief="solid", font=(FUENTE, 9),
+            bg=P["tarjeta"], fg=P["texto"], activebackground=P["seleccion"],
+            activeforeground=P["seleccion_texto"], disabledforeground=P["desactivado"])
+        for opcion in self.opciones():
+            if opcion is None:
+                self.menu.add_separator()
+            else:
+                texto, accion = opcion
+                self.menu.add_command(label=texto, command=accion or (lambda: None),
+                                      state="normal" if accion else "disabled")
+        return self.menu
+
+    def _abrir(self, x, y):
+        menu = self.construir()
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+
+def opciones_rutas(widget, copia, original):
+    """Las seis opciones comunes del menu contextual. 'copia' y 'original' son
+    rutas de ficheros o de carpetas, o vacias si la fila no tiene."""
+    def abrir(ruta, como):
+        if not como(ruta):
+            messagebox.showerror(TITULO, "No se ha podido abrir:\n%s" % ruta, parent=widget)
+
+    def copiar(ruta):
+        widget.clipboard_clear()
+        widget.clipboard_append(ruta)
+
+    def accion(ruta, funcion, *resto):
+        return (lambda: funcion(ruta, *resto)) if ruta and os.path.exists(ruta) else None
+
+    copia, original = (os.path.normpath(r) if r else "" for r in (copia, original))
+    return [
+        ("Abrir copia", accion(copia, abrir, abrir_ruta)),
+        ("Abrir original", accion(original, abrir, abrir_ruta)),
+        None,
+        ("Mostrar copia en la carpeta", accion(copia, abrir, mostrar_en_carpeta)),
+        ("Mostrar original en la carpeta", accion(original, abrir, mostrar_en_carpeta)),
+        None,
+        ("Copiar ruta de la copia", accion(copia, copiar)),
+        ("Copiar ruta del original", accion(original, copiar)),
+    ]
+
+
 class Pantalla(ttk.Frame):
     """Base de todo lo que se abre encima de la pantalla principal.
 
@@ -3583,6 +3724,8 @@ class TablaRevision(ttk.Frame):
         self.arbol.bind("<Double-1>", lambda e: self._doble_clic(e, al_doble_clic))
         self.arbol.bind("<<TreeviewSelect>>", lambda _e: self.al_seleccionar())
 
+        self.menu = MenuContextual(self.arbol, self._opciones_menu)
+
         self.panel = PanelDiferencias(self.reparto, pantalla, self.alternar_panel)
         # Con el panel plegado queda esta barra para volver a abrirlo.
         self.barra_plegada = ttk.Button(self, text="\u25b8 Diferencias",
@@ -3731,6 +3874,10 @@ class TablaRevision(ttk.Frame):
         if not seleccion or int(seleccion[0]) >= len(self.filas):
             return None
         return self.filas[int(seleccion[0])]
+
+    def _opciones_menu(self):
+        fila = self.seleccionada()
+        return opciones_rutas(self.arbol, fila["local"], fila["origen"]) if fila else []
 
     # -- casillas -----------------------------------------------------------------
 
@@ -4041,7 +4188,7 @@ class PantallaContenido(Pantalla):
                    command=self._abrir).pack(side="right")
 
         columnas = ("nombre", "origen", "tamano")
-        tabla = ttk.Treeview(marco, columns=columnas, show="headings")
+        tabla = ttk.Treeview(marco, columns=columnas, show="headings", selectmode="browse")
         for clave, texto, ancho, alineacion in (
                 ("nombre", "Fichero", 230, "w"),
                 ("origen", "Original" if es_actualizacion else "Carpeta de origen",
@@ -4054,12 +4201,24 @@ class PantallaContenido(Pantalla):
         barra.pack(side="right", fill="y")
         tabla.pack(side="left", fill="both", expand=True)
 
-        for fichero in sorted(ficheros, key=lambda f: str(f.get("nombre", "")).lower()):
-            tabla.insert("", "end", values=(
+        self.tabla = tabla
+        self.ficheros = sorted(ficheros, key=lambda f: str(f.get("nombre", "")).lower())
+        self.menu = MenuContextual(tabla, self._opciones_menu)
+        for indice, fichero in enumerate(self.ficheros):
+            tabla.insert("", "end", iid=str(indice), values=(
                 fichero.get("nombre", ""),
                 os.path.dirname(str(fichero.get("origen", ""))),
                 formatear_tamano(fichero.get("bytes")),
             ))
+
+    def _opciones_menu(self):
+        seleccion = self.tabla.selection()
+        if not seleccion:
+            return []
+        fichero = self.ficheros[int(seleccion[0])]
+        nombre = str(fichero.get("nombre") or "")
+        return opciones_rutas(self, os.path.join(self.carpeta, nombre) if nombre else "",
+                              str(fichero.get("origen") or ""))
 
     def _abrir(self):
         if not abrir_carpeta(self.carpeta):
@@ -5288,6 +5447,7 @@ class PantallaHistorial(Pantalla):
         barra.pack(side="right", fill="y")
         self.tabla.pack(side="left", fill="both", expand=True)
         self.tabla.bind("<<TreeviewSelect>>", lambda _e: self._refrescar_deshacer())
+        self.menu = MenuContextual(self.tabla, self._opciones_menu)
 
         self.rellenar()
 
@@ -5395,15 +5555,50 @@ class PantallaHistorial(Pantalla):
             return None
         return self.config_app.historial[indice]
 
-    def _refrescar_deshacer(self):
+    @staticmethod
+    def _rutas_entrada(entrada):
+        """(copia, original) de una operacion. Suelen ser carpetas; en una
+        devolucion de un solo fichero, el original es ese fichero."""
+        origen = entrada.get("origen", "")
+        tipo = tipo_historial(entrada)
+        if tipo == "extraccion":
+            return entrada.get("destino", ""), origen
+        if tipo == "actualizacion":
+            return entrada.get("destino", ""), ""
+        originales = [str(o) for o in entrada.get("originales") or []]
+        if len(originales) < 2:
+            return origen, originales[0] if originales else ""
+        try:
+            return origen, os.path.commonpath([os.path.dirname(o) for o in originales])
+        except ValueError:               # en unidades distintas no hay carpeta comun
+            return origen, ""
+
+    def _opciones_menu(self):
         entrada = self._entrada_seleccionada()
-        se_puede = bool(entrada and tipo_historial(entrada) == "devolucion"
-                        and not entrada.get("deshecha"))
+        if not entrada:
+            return []
+        sustituidos = entrada.get("sustituidos", "")
+        datos = leer_contenido_guardado(sustituidos) if sustituidos else None
+        return opciones_rutas(self, *self._rutas_entrada(entrada)) + [
+            None,
+            ("Ver versiones sustituidas",
+             (lambda: self.app._abrir_contenido(sustituidos, datos)) if datos else None),
+            ("Deshacer devolucion",
+             self.deshacer if self._se_puede_deshacer(entrada) else None),
+        ]
+
+    @staticmethod
+    def _se_puede_deshacer(entrada):
+        return bool(entrada and tipo_historial(entrada) == "devolucion"
+                    and not entrada.get("deshecha"))
+
+    def _refrescar_deshacer(self):
+        se_puede = self._se_puede_deshacer(self._entrada_seleccionada())
         self.boton_deshacer.state(["!disabled"] if se_puede else ["disabled"])
 
     def deshacer(self):
         entrada = self._entrada_seleccionada()
-        if not entrada or tipo_historial(entrada) != "devolucion" or entrada.get("deshecha"):
+        if not self._se_puede_deshacer(entrada):
             return
         if deshacer_devolucion(self, self.config_app, entrada):
             self.rellenar()
