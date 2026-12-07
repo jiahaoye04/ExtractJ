@@ -232,6 +232,7 @@ dialog footer .boton { min-width: 96px; }
 .renglon.normal, .renglon.sin_original .celda:last-child { color: var(--texto_tenue); }
 .sin_filas { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; }
 .tabla > .sin_filas { position: absolute; inset: 34px 0 0; }
+.sin_filas p + .boton { margin-top: 10px; }
 .sin_filas .mensaje { color: var(--texto_tenue); max-width: 620px; }
 
 .contextual {
@@ -281,6 +282,18 @@ dialog footer .boton { min-width: 96px; }
 .revision + .pie .linea { align-items: center; }
 .pie .linea > .estado { flex: 1; align-self: center; max-width: none; }
 .ocupado .revision { opacity: .6; }
+
+/* ----------------------------------------------- historial y ver ficheros */
+.con_tabla { display: flex; flex-direction: column; gap: 10px; scrollbar-gutter: auto; padding-right: 20px; padding-bottom: 14px; }
+.con_tabla > .tabla { flex: 1 0 160px; }
+.con_tabla + .pie .linea { align-items: center; gap: 8px; }
+.filtros_historial { display: flex; align-items: flex-end; gap: 12px; }
+.filtros_historial > :first-child { flex: 1; }
+input.fecha { width: 104px; }
+.aviso_filtro { font-size: 12.5px; }
+.con_mas { display: flex; gap: 8px; align-items: baseline; }
+.con_mas > :last-child { flex: none; }
+.datos_copia { display: grid; gap: 2px; overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------- diferencias */
 .diferencias > .cabecera { margin: 4px 0; flex: none; gap: 10px; }

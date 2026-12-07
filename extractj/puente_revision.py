@@ -20,7 +20,7 @@ from extractj.revision import (
 )
 from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
-from extractj.textos import plural, tx
+from extractj.textos import lista_corta, plural, tx
 
 _numeros = itertools.count(1)                # el id de cada fila no se repite nunca
 
@@ -116,12 +116,6 @@ def _ver_renglon(fila):
     if tipo == "igual" and izq == der:
         return [n_izq, n_der, izq]
     return [n_izq, n_der, izq, der, tipo, _en_utf16(izq, trozos_izq), _en_utf16(der, trozos_der)]
-
-
-def _lista(nombres):
-    """Como mucho diez, uno por línea."""
-    lineas = nombres[:10] + ([tx("comun.y_mas", n=len(nombres) - 10)] if len(nombres) > 10 else [])
-    return "\n".join(lineas)
 
 
 class PuenteRevision:
@@ -461,7 +455,7 @@ class PuenteRevision:
         elif not guardar:
             partes.append(tx("actualizar.viejas_no"))
         if fallidos:
-            partes.append(tx("actualizar.fallidos", ficheros=_lista(fallidos)))
+            partes.append(tx("actualizar.fallidos", ficheros=lista_corta(fallidos)))
         if error_registro:
             partes.append(tx("actualizar.error_registro", error=error_registro))
         tarea.progreso(hecho=True)
@@ -509,9 +503,9 @@ class PuenteRevision:
             partes.append(tx("devolver.se_puede_deshacer", n=cfg.devoluciones_max,
                              dias=plural("dias", cfg.devoluciones_dias)))
         if movidas:
-            partes.append(tx("devolver.movidos", ficheros=_lista([f["nombre"] for f in movidas])))
+            partes.append(tx("devolver.movidos", ficheros=lista_corta([f["nombre"] for f in movidas])))
         if fallidos:
-            partes.append(tx("devolver.fallidos", ficheros=_lista(fallidos)))
+            partes.append(tx("devolver.fallidos", ficheros=lista_corta(fallidos)))
         if errores_registro:
             partes.append(tx("devolver.error_registro", carpetas="\n".join(errores_registro)))
         tarea.progreso(hecho=True)
@@ -527,7 +521,7 @@ class PuenteRevision:
                 fila["rama_actual"] = rama_git(os.path.dirname(fila["origen"]), cache)
         ajenas = [f for f in marcadas if en_otra_rama(f)]
         if ajenas:
-            lista = _lista([tx("devolver.otra_rama_linea", nombre=f["nombre"], antes=f["rama"],
+            lista = lista_corta([tx("devolver.otra_rama_linea", nombre=f["nombre"], antes=f["rama"],
                                ahora=f["rama_actual"]) for f in ajenas])
             if not tarea.confirmar(
                     tx("devolver.otra_rama"), plural("devolver.otra_rama_texto", len(ajenas),
@@ -537,5 +531,5 @@ class PuenteRevision:
         arriesgadas = ["· " + f["nombre"] for f in marcadas if f["estado"] != "cambiado"]
         return not arriesgadas or tarea.confirmar(
             tx("devolver.arriesgado"), plural("devolver.arriesgado_texto", len(arriesgadas),
-                                              ficheros=_lista(arriesgadas)),
+                                              ficheros=lista_corta(arriesgadas)),
             tx("devolver.sobrescribir"))

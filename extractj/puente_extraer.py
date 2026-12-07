@@ -34,7 +34,7 @@ def identificador(grupo):
     return hashlib.sha1("\n".join([tipo, *sorted(rutas)]).encode("utf-8")).hexdigest()[:16]
 
 
-def _buscar(grupos, quien):
+def buscar_grupo(grupos, quien):
     return next((g for g in grupos if identificador(g) == quien), None)
 
 
@@ -177,7 +177,7 @@ class PuenteExtraer:
     def cargar_grupo(self, cual, quien, formulario):
         """El formulario con un favorito o reciente cargado. None si ya no está."""
         with self._cerrojo:
-            grupo = _buscar(getattr(self._cfg, "recientes" if cual == "recientes" else "favoritos"),
+            grupo = buscar_grupo(getattr(self._cfg, "recientes" if cual == "recientes" else "favoritos"),
                             quien)
             return grupo and cargar_grupo(formulario, grupo, self._cfg.sustituir_al_cargar)
 
@@ -188,7 +188,7 @@ class PuenteExtraer:
     def alternar_favorito_reciente(self, tarea, quien):
         def trabajo(t):
             with self._cerrojo:
-                grupo = _buscar(self._cfg.recientes, quien)
+                grupo = buscar_grupo(self._cfg.recientes, quien)
             if not grupo:
                 return self._grupos()
             return self._alternar_favorito(t, grupo["rutas"], grupo.get("nombre_carpeta") or "")
@@ -226,7 +226,7 @@ class PuenteExtraer:
 
     def renombrar_favorito(self, tarea, quien):
         def trabajo(t):
-            grupo = _buscar(self._cfg.favoritos, quien)
+            grupo = buscar_grupo(self._cfg.favoritos, quien)
             nombre = grupo and t.preguntar(
                 "texto", titulo=tx("favorito.renombrar"), etiqueta=tx("favorito.renombrar_texto"),
                 valor=grupo.get("nombre") or titulo_grupo(grupo["rutas"]), texto="",
@@ -240,7 +240,7 @@ class PuenteExtraer:
 
     def quitar_favorito(self, quien):
         with self._cerrojo:
-            grupo = _buscar(self._cfg.favoritos, quien)
+            grupo = buscar_grupo(self._cfg.favoritos, quien)
             if grupo:
                 self._cfg.quitar_favorito(grupo["rutas"])
                 self._guardar()

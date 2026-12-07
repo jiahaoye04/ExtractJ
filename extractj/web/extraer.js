@@ -131,7 +131,7 @@ function pintarRecientes() {
         : h("span", { className: "hueco_icono" }, icono("actualizar")),
       fichaGrupo(g, g.titulo, () => (esExtraccion ? cargarGrupo("recientes", g.id) : irA("actualizar", { carpeta: g.actualizar }, true))),
       marca,
-      g.guardado && boton(g.guardado, () => irA("ficheros", { reciente: g.id }, true), "pequeno"));
+      g.guardado && boton(g.guardado, () => verFicheros("reciente", g.id), "pequeno"));
   }) : [vacio(t("extraer.recientes_vacio"), t("extraer.recientes_vacio_pista"))]));
   revisarRecientes();
 }

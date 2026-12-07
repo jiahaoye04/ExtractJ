@@ -11,8 +11,10 @@ import os
 from extractj import temas, winapi
 from extractj.config import Configuracion, normalizar_interfaz
 from extractj.filtros import MODOS_AZAR, MODOS_FILTRO
+from extractj.historial import TIPOS_HISTORIAL
 from extractj.puente_ajustes import PuenteAjustes
 from extractj.puente_extraer import PuenteExtraer
+from extractj.puente_historial import PuenteHistorial
 from extractj.puente_revision import PuenteRevision
 from extractj.revision import limpiar_devoluciones
 from extractj.tareas import Tareas
@@ -20,7 +22,7 @@ from extractj.textos import ES, tx
 from extractj.version import NOMBRE_APP, VERSION
 
 
-class Puente(PuenteExtraer, PuenteRevision, PuenteAjustes, Tareas):
+class Puente(PuenteExtraer, PuenteRevision, PuenteHistorial, PuenteAjustes, Tareas):
 
     def __init__(self, emitir, ventana=None):
         Tareas.__init__(self, emitir)
@@ -28,6 +30,7 @@ class Puente(PuenteExtraer, PuenteRevision, PuenteAjustes, Tareas):
         self._ventana = ventana              # lo que hace falta de la ventana: ventana.Ventana
         self._preparar_extraer()
         self._preparar_revision()
+        self._preparar_historial()
 
     # ---------------------------------------------------------------- arranque
     def _datos(self):
@@ -35,6 +38,7 @@ class Puente(PuenteExtraer, PuenteRevision, PuenteAjustes, Tareas):
         return {
             "nombre": NOMBRE_APP, "version": VERSION, "textos": ES,
             "modos_filtro": MODOS_FILTRO, "modos_azar": MODOS_AZAR, "temas": temas.TEMAS_APP,
+            "tipos_historial": TIPOS_HISTORIAL,
             "aspecto": self.aspecto(), "ajustes": self._ajustes(), "grupos": self._grupos(),
             "formulario": self._formulario, "interfaz": self._cfg.interfaz,
         }

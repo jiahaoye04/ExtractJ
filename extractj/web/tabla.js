@@ -87,13 +87,14 @@ function rutaRecortada(ruta) {
 const noCabe = (e) => [e, ...e.querySelectorAll("span")].some((x) => x.scrollWidth > x.clientWidth && x.clientWidth);
 
 /* -------------------------------------------------------------------- tabla */
-/* columnas: [{clave, ancho, titulo, ordena, clase}]; la última se estira.
+/* columnas: [{clave, ancho, titulo, ordena, clase, entera}]; la última se estira y, si
+   no caben, encogen las que no son `entera`.
    celda(fila, clave) da el contenido; las filas llevan un `id`. Avisos: alElegir(),
    alAbrir(fila) con doble clic o Enter, alMarcar(fila, valor) y menu(fila). */
 let numeroTabla = 0;
 function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, menu, orden, alOrdenar, alVacio }) {
   const yo = "tabla" + ++numeroTabla, ALTO = 32, anchos = columnas.map((c) => c.ancho);
-  const minimos = columnas.map((c) => (c.titulo ? Math.round(c.ancho * 0.62) : c.ancho));   // lo que encogen si no caben
+  const minimo = (c) => (c.titulo && !c.entera ? Math.round(c.ancho * 0.62) : c.ancho), minimos = columnas.map(minimo);
   let filas = [], elegido = null;
   const cabezas = columnas.map((c, i) => h("div", { className: "cabeza_columna " + (c.clase ?? ""), role: "columnheader" },
     c.ordena ? h("button", { onclick: () => alOrdenar(c.clave), ayuda: t("columna.ordenar", { columna: c.titulo.toLowerCase() }) }, h("span", {}, c.titulo), h("span", { className: "flecha", "aria-hidden": "true" })) : h("span", {}, c.titulo),
@@ -127,7 +128,7 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
       className: "tirador",
       onpointerdown: (e) => { anchos[i] = cabezas[i].offsetWidth; e.target.setPointerCapture(e.pointerId); e.target.addEventListener("pointermove", mover); },
       onlostpointercapture: (e) => e.target.removeEventListener("pointermove", mover),
-      ondblclick: () => { anchos[i] = columnas[i].ancho; minimos[i] = Math.round(anchos[i] * 0.62); ponerAnchos(); },
+      ondblclick: () => { anchos[i] = columnas[i].ancho; minimos[i] = minimo(columnas[i]); ponerAnchos(); },
     });
   }
   function ponerAnchos() {

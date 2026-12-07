@@ -15,8 +15,6 @@ ES = {
     "app.version": "v{version}",
     "comun.aceptar": "Aceptar",
     "comun.cancelar": "Cancelar",
-    "comun.cerrar": "Cerrar",
-    "comun.continuar": "Continuar",
     "comun.examinar": "Examinar…",
     "comun.quitar": "Quitar",
     "comun.volver": "Volver",
@@ -55,6 +53,7 @@ ES = {
     "seccion.devolver": "Devolver al origen",
     "seccion.actualizar": "Actualizar carpeta",
     "seccion.historial": "Historial",
+    "seccion.ficheros": "Ver ficheros",
     "seccion.ajustes": "Ajustes",
     "seccion_ayuda.extraer": "Copiar ficheros de varias carpetas a una sola",
     "seccion_ayuda.devolver": "Llevar a los originales lo cambiado en las copias (Ctrl+D)",
@@ -339,6 +338,15 @@ ES = {
 
     "guardado.no_esta": "La copia ya no está",
     "guardado.no_esta_texto": "La copia guardada de esta extracción ya no está en el disco:\n\n{carpeta}",
+    "guardado.vacia": "En esta copia no hay ficheros.",
+    "guardado.donde": "Guardado en",
+    "guardado.sustituidos.uno": "1 fichero sustituido en {carpeta}",
+    "guardado.sustituidos.varios": "{n} ficheros sustituidos en {carpeta}",
+    "guardado.origenes.uno": "1 carpeta de origen",
+    "guardado.origenes.varios": "{n} carpetas de origen",
+    "guardado_titulo.extraccion": "Extracción del {fecha}",
+    "guardado_titulo.actualizacion": "Versiones anteriores · actualización del {fecha}",
+    "guardado_titulo.sustitucion": "Versiones anteriores · extracción del {fecha}",
 
     "salir.titulo": "Hay una extracción en marcha",
     "salir.texto": "Si sales ahora, se cancela y no queda nada a medias.",
@@ -475,6 +483,15 @@ ES = {
     "columna.estado": "Estado",
     "columna.via": "Encontrado por",
     "columna.origen": "Original",
+    "columna.fecha": "Fecha",
+    "columna.hora": "Hora",
+    "columna.tipo": "Tipo",
+    "columna.total": "Ficheros",
+    "columna.rama": "Rama",
+    "columna.desde": "Origen",
+    "columna.destino": "Destino",
+    "columna.tamano": "Tamaño",
+    "columna.carpeta_original": "Carpeta del original",
     "columna.ordenar": "Ordenar por {columna}",
     "pestana.devolver_todos": "Todos",
     "pestana.devolver_marcados": "Marcados",
@@ -670,6 +687,88 @@ ES = {
     "dif_lados.tuyo_der": "Tu copia",
     "dif_lados.original_izq": "Como se extrajo",
     "dif_lados.original_der": "Original actual",
+
+    # -------------------------------------------------------------- historial
+    "historial.buscar": "Buscar",
+    "historial.buscar_pista": "Carpetas, ficheros, ramas o tipos",
+    "historial.tipo": "Tipo",
+    "historial.desde": "Desde",
+    "historial.hasta": "Hasta",
+    "historial.fecha_ejemplo": "03/12/2026",
+    "historial.fecha_mal": "«{fecha}» no es una fecha, así que no se filtra por fechas. Escríbela como 03/12/2026.",
+    "historial.limpiar": "Limpiar",
+    "historial.cuenta.uno": "1 entrada",
+    "historial.cuenta.varios": "{n} entradas",
+    "historial.cuenta_filtro": "{n} de {total} entradas",
+    "historial.y_mas": "+{n}",
+    "historial.vacio": "Todavía no hay nada en el historial.",
+    "historial.vacio_pista": "Aquí se apunta cada extracción, actualización y devolución, y desde aquí se deshacen las devoluciones.",
+    "historial.nada_filtro": "Ninguna entrada coincide con el filtro.",
+    "historial.sustituidas": "Ver las versiones sustituidas",
+    "historial.deshacer": "Deshacer devolución",
+    "historial.deshacer_ayuda": "Vuelve a poner los originales como estaban antes de la devolución elegida",
+    "historial.exportar": "Exportar CSV…",
+    "historial.exportar_ayuda": "Guarda lo que se ve, con el filtro puesto, para abrirlo con Excel",
+    "historial.csv": "Ficheros CSV",
+    "historial.nada_exportar": "No hay nada que exportar",
+    "historial.nada_exportar_texto": "Con este filtro no se ve ninguna entrada.",
+    "historial.no_exportado": "No se ha podido exportar",
+    "historial.exportado.uno": "1 entrada exportada",
+    "historial.exportado.varios": "{n} entradas exportadas",
+    "historial.vaciar": "Vaciar historial",
+    "historial.vaciar_titulo": "¿Vaciar el historial?",
+    "historial.vaciar_texto": (
+        "Se borra entero, también lo que no se ve con el filtro, y no se puede recuperar.\n\n"
+        "Las devoluciones dejarán de poder deshacerse desde aquí, aunque sus copias de "
+        "seguridad siguen guardadas hasta que les toque borrarse."
+    ),
+    "historial_tipo.todos": "Todos",
+    "historial_tipo.extraccion": "Extracciones",
+    "historial_tipo.actualizacion": "Actualizaciones",
+    "historial_tipo.devolucion": "Devoluciones",
+    "historial_tipo.deshacer": "Deshacer",
+    "historial_entrada.actualizacion": "Actualización",
+    "historial_entrada.devolucion": "Devolución",
+    "historial_entrada.deshecha": "Devolución (deshecha)",
+    "historial_entrada.deshacer": "Deshacer devolución",
+    "historial_csv.fecha": "Fecha",
+    "historial_csv.hora": "Hora",
+    "historial_csv.tipo": "Tipo",
+    "historial_csv.ficheros": "Ficheros",
+    "historial_csv.origen": "Origen",
+    "historial_csv.destino": "Destino",
+    "historial_csv.originales": "Originales",
+    "historial_csv.rama": "Rama",
+
+    "deshacer.titulo": "Deshacer la devolución",
+    "deshacer.boton": "Deshacer",
+    "deshacer.no_se_puede": "No se puede deshacer",
+    "deshacer.sin_copia": (
+        "La copia de seguridad de esta devolución ya no existe: se borró por antigüedad o "
+        "porque había demasiadas."
+    ),
+    "deshacer.nada": "En esta devolución no se llegó a cambiar ningún original.",
+    "deshacer.confirmar.uno": (
+        "Se va a restaurar 1 original tal como estaba antes de la devolución del {fecha} a las {hora}."
+    ),
+    "deshacer.confirmar.varios": (
+        "Se van a restaurar {n} originales tal como estaban antes de la devolución del {fecha} a las {hora}."
+    ),
+    "deshacer.tocados.uno": (
+        "1 original se ha vuelto a modificar después de la devolución:\n\n{ficheros}\n\n"
+        "Si lo restauras, lo que tiene ahora se guarda en la copia de seguridad, en «{carpeta}»."
+    ),
+    "deshacer.tocados.varios": (
+        "{n} originales se han vuelto a modificar después de la devolución:\n\n{ficheros}\n\n"
+        "Si los restauras, lo que tienen ahora se guarda en la copia de seguridad, en «{carpeta}»."
+    ),
+    "deshacer.todos": "Restaurar todos",
+    "deshacer.solo.uno": "Solo el que no se ha tocado",
+    "deshacer.solo.varios": "Solo los {n} sin tocar",
+    "deshacer.hecho.uno": "1 original restaurado",
+    "deshacer.hecho.varios": "{n} originales restaurados",
+    "deshacer.hecho_texto": "En la carpeta de copias siguen tus cambios: los puedes volver a devolver cuando quieras.",
+    "deshacer.fallidos": "No se han podido restaurar:\n{ficheros}",
 }
 
 
@@ -682,3 +781,9 @@ def tx(clave: str, **datos) -> str:
 def plural(clave: str, n: int, **datos) -> str:
     """`clave.uno` o `clave.varios`, según n."""
     return tx(clave + (".uno" if n == 1 else ".varios"), n=n, **datos)
+
+
+def lista_corta(nombres: list) -> str:
+    """Uno por línea y, como mucho, diez."""
+    resto = len(nombres) - 10
+    return "\n".join(nombres[:10] + ([tx("comun.y_mas", n=resto)] if resto > 0 else []))

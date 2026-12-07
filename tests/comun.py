@@ -78,6 +78,10 @@ class VentanaFalsa:
         self.inicial = inicial
         return self.elegida
 
+    def guardar_fichero(self, nombre, tipos):
+        self.propuesto = nombre
+        return self.elegida
+
     def geometria(self):
         return (10, 20, 900, 700, False)
 
