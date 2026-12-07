@@ -50,7 +50,7 @@ function montarMenu() {
 const ATAJOS = { h: "historial", d: "devolver", u: "actualizar" };
 document.addEventListener("keydown", (e) => {
   const tecla = e.key.toLowerCase();
-  const del_navegador = e.key === "F5" || e.key === "F3" || e.key === "F7" || (e.ctrlKey && ["r", "p", "f", "g", "s", "o", "j", "+", "-", "0"].includes(tecla));
+  const del_navegador = e.key === "F5" || e.key === "F3" || e.key === "F7" || (e.ctrlKey && ["r", "p", "f", "g", "s", "o", "j", "+", "=", "-", "0"].includes(tecla));
   if (del_navegador) return e.preventDefault();
   const conCtrl = e.ctrlKey && !e.altKey && !e.shiftKey;
   if (conCtrl && ATAJOS[tecla]) {         // también dentro de un campo, donde Ctrl+H borraría
@@ -63,8 +63,9 @@ document.addEventListener("keydown", (e) => {
   } else if (e.altKey && e.key === "ArrowLeft") {
     e.preventDefault();
     volver();
-  } else if (e.key === "Escape" && !e.defaultPrevented) volver();
-  else VISTAS[actual]?.tecla?.(e);
+  } else if (e.key === "Escape") {        // en un desplegable, Esc cierra su lista
+    if (!e.defaultPrevented && !e.target.matches?.("select")) volver();
+  } else VISTAS[actual]?.tecla?.(e);
 });
 
 /* Lo del navegador que no pinta nada en una aplicación. */

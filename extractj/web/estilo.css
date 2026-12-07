@@ -202,7 +202,9 @@ dialog footer .boton { min-width: 96px; }
 
 /* ------------------------------------------------------- tablas y menús */
 .tabla { position: relative; display: flex; min-height: 0; background: var(--superficie); border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; transition: background-color .25s, border-color .25s; }
-.filas { flex: 1; min-width: 0; overflow: auto; outline-offset: -2px; }
+.filas { flex: 1; min-width: 0; overflow: auto; }
+.filas:focus-visible { outline: 0; }
+.tabla:has(> .filas:focus-visible) { outline: 2px solid var(--acento); }
 .cabeza_tabla, .renglon { display: grid; grid-template-columns: var(--columnas); min-width: var(--ancho); }
 .cabeza_tabla { position: sticky; top: 0; z-index: 1; height: 33px; background: var(--superficie); border-bottom: 1px solid var(--borde); }
 .cabeza_columna { position: relative; display: flex; align-items: center; min-width: 0; font-size: 12.5px; color: var(--texto_tenue); }
