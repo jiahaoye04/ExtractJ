@@ -129,7 +129,7 @@ function pintarRecientes() {
         ? botonIcono(g.favorito ? "estrella_llena" : "estrella", t(g.favorito ? "extraer.favorito_puesto_ayuda" : "extraer.favorito_guardar"),
           async () => ponerGrupos(await lanzar("alternar_favorito_reciente", [g.id]).fin), "fino estrella" + (g.favorito ? " puesto" : ""))
         : h("span", { className: "hueco_icono" }, icono("actualizar")),
-      fichaGrupo(g, g.titulo, () => (esExtraccion ? cargarGrupo("recientes", g.id) : irA("actualizar", { carpeta: g.actualizar }, true))),
+      fichaGrupo(g, g.titulo, () => (esExtraccion ? cargarGrupo("recientes", g.id) : irA("actualizar", { carpetas: [g.actualizar] }, true))),
       marca,
       g.guardado && boton(g.guardado, () => verFicheros("reciente", g.id), "pequeno"));
   }) : [vacio(t("extraer.recientes_vacio"), t("extraer.recientes_vacio_pista"))]));

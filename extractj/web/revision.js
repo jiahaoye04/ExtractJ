@@ -13,13 +13,34 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   const estado = h("span", { className: "estado", role: "status" }), barra = barraProgreso(t("revision.progreso"));
   const explicacion = seccion === "devolver" && h("div", { className: "pista explicacion", role: "status" });
   const bElegir = boton(t("revision.elegir"), () => elegirOriginal(), "", t("revision.elegir_ayuda"));
+  /* Ignorar (o dejar de ignorar) lo seleccionado: solo en Devolver. */
+  const bIgnorar = seccion === "devolver" && h("button", { className: "boton", hidden: true, onclick: () => ignorarSeleccion() });
+  const queIgnorar = () => {
+    const sel = T.seleccionadas(), ign = sel.filter((f) => f.ignorable), des = sel.filter((f) => f.ignorado);
+    return pestana === "problemas" || ign.length ? [ign, true] : [des, false];
+  };
+  function repasarIgnorar() {
+    if (!bIgnorar) return;
+    const [filas, valor] = queIgnorar();
+    bIgnorar.hidden = pestana !== "problemas" && !filas.length;
+    bIgnorar.disabled = !filas.length;
+    bIgnorar.textContent = plural(valor ? "revision.ignorar" : "revision.dejar_de_ignorar", Math.max(1, filas.length));
+    ponerAyuda(bIgnorar, t(valor ? "revision.ignorar_ayuda" : "revision.dejar_de_ignorar_ayuda"));
+  }
+  async function ignorar(filas, valor) {
+    if (!filas.length) return;
+    await cola;
+    pintarResumen(await pedir("ignorar", filas.map((f) => f.id), valor));
+    await refrescarTabla({ seguir: true });
+  }
+  const ignorarSeleccion = () => ignorar(...queIgnorar());
 
   const botonesPestana = PESTANAS.map((p) => [h("button", {}, t("pestana." + seccion + "_" + p), h("span", { className: "cuenta" })), p]);
   const pestanas = grupo(h("div", { className: "pestanas", "aria-label": t("revision.pestanas") }, botonesPestana.map(([b]) => b)), botonesPestana,
-    () => pestana, (p) => { pestana = p; pestanas.repasar(); refrescarTabla(); }, "tab");
+    () => pestana, (p) => { pestana = p; pestanas.repasar(); refrescarTabla(); repasarIgnorar(); }, "tab");
 
   const T = tabla({
-    nombre: t("revision.previa"), columnas,
+    nombre: t("revision.previa"), columnas, multiple: seccion === "devolver",
     celda: (f, c) => (c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
     clase: (f) => f.tono + (f.original ? "" : " sin_original"),
     orden: () => D.interfaz.orden[seccion],
@@ -36,11 +57,20 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     alElegir() {
       const f = T.elegida();
       bElegir.disabled = !f;
+      bElegir.textContent = t(f?.elige === "carpeta" ? "revision.elegir_carpeta" : "revision.elegir");
       if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama].filter(Boolean).join(" ") : "";
+      repasarIgnorar();
       panel.mostrar(f);
     },
     alAbrir: () => elegirOriginal(),
-    menu: (f) => opcionesRutas(f.copia, f.original),
+    async menu(f, sel) {
+      const opciones = await opcionesRutas(f.copia, f.original);
+      if (seccion !== "devolver") return opciones;
+      const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado);
+      return [...opciones, null,
+        [plural("menu.ignorar", Math.max(1, ign.length)), ign.length > 0 && (() => ignorar(ign, true))],
+        [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))]];
+    },
     alVacio: () => (hayFilas ? h("p", { className: "pista" }, t("revision.nada_en_pestana"))
       : analisis ? h("p", { className: "pista" }, t("revision.analizando"))
         : h("div", {}, h("p", {}, t("revision_sin_analizar." + seccion)), h("p", { className: "pista" }, t("revision_sin_analizar_pista." + seccion)))),
@@ -141,7 +171,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   }
 
   const V = VISTAS[seccion] = {
-    analizar: lanzarAnalisis, refrescar: refrescarTabla,
+    analizar: lanzarAnalisis, refrescar: refrescarTabla, hayFilas: () => hayFilas,
     crear() {
       pestanas.repasar();
       repasarPanel();
@@ -149,7 +179,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
         h("div", { className: "cabecera" }, h("h2", {}, t("revision.previa")), resumen, bAnalizar), franja, pestanas, reparto),
       h("footer", { className: "pie" }, barra, h("div", { className: "linea" },
         boton(t("revision.marcar"), () => marcarVisibles(true), "", t("revision.marcar_ayuda")),
-        boton(t("revision.ninguno"), () => marcarVisibles(false), "", t("revision.ninguno_ayuda")), bElegir, estado, bAplicar))];
+        boton(t("revision.ninguno"), () => marcarVisibles(false), "", t("revision.ninguno_ayuda")), bElegir, bIgnorar, estado, bAplicar))];
     },
     /* Un análisis a medias se deja al salir; la tabla se queda como está. */
     salir() { analisis?.soltar(); panel.parar(); },
@@ -164,78 +194,77 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 const columna = (clave, ancho, mas) => ({ clave, ancho, titulo: t("columna." + clave), ordena: clave !== "marcado", ...mas });
 const CASILLA = columna("marcado", 42, { clase: "casilla_fila" }), ESTADO = { clase: "celda_estado" };
 
-/* ------------------------------------------------------------------ Devolver */
-{
-  const lista = h("div", { className: "carpetas" }), retencion = h("span");
-  const sumar = async (cual, ruta) => pintar(await pedir("sumar_carpeta", cual, ruta));
-  function pintar({ carpetas, error }) {
-    lista.replaceChildren(...(carpetas.length ? carpetas.map((c) => h("div", { className: "raiz" },
-      h("span", { className: "ruta" }, c.ruta), h("span", { className: "pista nota" + (c.mal ? " error" : "") }, c.nota),
-      botonIcono("quitar", t("comun.quitar"), async () => { pintar(await pedir("quitar_carpeta", c.ruta)); V.refrescar(); }, "fino")))
-      : [h("div", { className: "raiz pista" }, t("devolver.vacio"))]));
+/* Las carpetas de Devolver y Actualizar: una lista guardada en la que cada carpeta
+   tiene su casilla. Las desmarcadas se quedan apuntadas, pero no se analizan ni se
+   tocan. `botones` son los de añadir, que llaman a `sumar(cual, ruta)`. */
+function listaCarpetas(seccion, vacio, V) {
+  const lista = h("div", { className: "carpetas" });
+  let hayFilas = () => false;
+  async function pintar({ carpetas, error }) {
+    lista.replaceChildren(...(carpetas.length ? carpetas.map((c) => {
+      const usar = h("input", {
+        type: "checkbox", checked: c.activa, "aria-label": t("carpetas.usar", { ruta: c.ruta }), ayuda: t("carpetas.usar_ayuda"),
+        onchange: async () => {
+          pintar(await pedir("activar_carpeta", seccion, c.ruta, usar.checked));
+          if (usar.checked && hayFilas()) V.analizar(); else V.refrescar();
+        },
+      });
+      return h("div", { className: "raiz" + (c.activa ? "" : " apagada") }, usar,
+        h("span", { className: "ruta" }, c.ruta), h("span", { className: "pista nota" + (c.mal ? " error" : "") }, c.nota),
+        botonIcono("quitar", t("comun.quitar"), async () => { pintar(await pedir("quitar_carpeta", seccion, c.ruta)); V.refrescar(); }, "fino"));
+    }) : [h("div", { className: "raiz pista" }, vacio)]));
     lista.ultima = carpetas.at(-1)?.ruta;
     if (error) avisar(t("comun.no_se_puede"), error);
   }
+  const sumar = async (cual, ruta) => pintar(await pedir("sumar_carpeta", seccion, cual, ruta));
+  const anadir = h("button", { className: "boton", onclick: async () => { const elegida = await pedir("elegir_carpeta", lista.ultima ?? F.destino); if (elegida) sumar("ruta", elegida); } }, icono("anadir"), t("carpetas.anadir"));
+  return { lista, pintar, sumar, anadir, siHayFilas: (f) => { hayFilas = f; } };
+}
+
+/* ------------------------------------------------------------------ Devolver */
+{
+  const retencion = h("span");
+  const C = listaCarpetas("devolver", t("devolver.vacio"), { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
   const V = revisionDe("devolver",
     [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 150, ESTADO), columna("origen", 240)],
     () => [
       h("div", { className: "cabecera" }, h("h2", {}, t("devolver.carpetas")),
-        boton(t("devolver.ultima"), () => sumar("ultima"), "fino", t("devolver.ultima_ayuda")),
-        boton(t("devolver.constante"), () => sumar("constante"), "fino", t("devolver.constante_ayuda")),
-        h("button", { className: "boton", onclick: async () => { const elegida = await pedir("elegir_carpeta", lista.ultima ?? F.destino); if (elegida) sumar("ruta", elegida); } }, icono("anadir"), t("devolver.anadir"))),
-      tarjeta(lista, h("div", { className: "raiz pista" }, retencion, enlace(t("devolver.retencion_cambiar"), () => irA("ajustes", { en: "devoluciones" }, true)))),
+        boton(t("devolver.ultima"), () => C.sumar("ultima"), "fino", t("devolver.ultima_ayuda")),
+        boton(t("devolver.constante"), () => C.sumar("constante"), "fino", t("devolver.constante_ayuda")), C.anadir),
+      tarjeta(C.lista, h("div", { className: "raiz pista" }, retencion, enlace(t("devolver.retencion_cambiar"), () => irA("ajustes", { en: "devoluciones" }, true)))),
     ],
     () => ["analizar_devolver"]);
+  C.siHayFilas(() => V.hayFilas());
   alRefrescar(() => { retencion.textContent = t("devolver.retencion", { dias: plural("dias", A.devoluciones_dias), n: A.devoluciones_max }); });
   V.entrar = async ({ carpetas = [] } = {}) => {
-    pintar(await pedir("entrar_devolver", carpetas));
+    C.pintar(await pedir("entrar_carpetas", "devolver", carpetas));
     if (carpetas.length) V.analizar(); else V.refrescar();
   };
 }
 
 /* ---------------------------------------------------------------- Actualizar */
-let constanteGuardada = Promise.resolve();
 {
-  const base = campoRuta({ className: "largo", oninput: () => ver() }), nombre = campo({ oninput: () => ver() });
-  const aviso = h("div", { className: "aviso_destino pista" }), raices = h("span"), irABusqueda = enlace("", () => irA("ajustes", { en: "busqueda" }, true));
-  let turno = 0;
-  async function ver() {
-    const mio = ++turno, r = await pedir("ver_actualizar", base.value, nombre.value);
-    if (mio !== turno) return;
-    aviso.replaceChildren(r.aviso + " ", h("span", { className: "ruta" }, r.carpeta));
+  const raices = h("span"), irABusqueda = enlace("", () => irA("ajustes", { en: "busqueda" }, true));
+  const C = listaCarpetas("actualizar", t("actualizar.vacio"), { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
+  const pintar = C.pintar;
+  C.pintar = (r) => {
+    pintar(r);
     const hay = r.raices.length > 0;
     raices.replaceChildren(...(hay ? [t("actualizar.raices") + " ", ...r.raices.flatMap(({ ruta, existe }, i) => [i ? ", " : "", h("span", { className: existe ? "ruta" : "ruta error" }, existe ? ruta : t("actualizar.raiz_no_existe", { ruta }))])] : [t("actualizar.raices_vacio")]));
     irABusqueda.textContent = t(hay ? "actualizar.raices_cambiar" : "actualizar.raices_anadir");
-  }
-  const guardar = () => (constanteGuardada = pedir("recordar_constante", base.value, nombre.value).then((a) => { A = a; refrescar(); }));
-  const poner = async (ruta) => { const [donde, como] = await pedir("partir_carpeta", ruta); base.ponerRuta(donde); nombre.value = como; ver(); };
+  };
   const V = revisionDe("actualizar",
-    [CASILLA, columna("fichero", 220), columna("estado", 140, ESTADO), columna("via", 130), columna("origen", 240)],
+    [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 140, ESTADO), columna("via", 130), columna("origen", 240)],
     () => [
-      h("div", { className: "cabecera" }, h("h2", {}, t("actualizar.carpeta"))),
-      tarjeta(
-        h("div", { className: "bloque a_actualizar" },
-          etiquetado(t("actualizar.base"), base), etiquetado(t("actualizar.nombre"), nombre),
-          boton(t("comun.examinar"), async () => {
-            const elegida = await pedir("elegir_carpeta", await carpetaEscrita());
-            if (elegida) { await poner(elegida); guardar(); }
-          }), aviso),
+      h("div", { className: "cabecera" }, h("h2", {}, t("actualizar.carpetas")),
+        boton(t("devolver.constante"), () => C.sumar("constante"), "fino", t("actualizar.constante_ayuda")), C.anadir),
+      tarjeta(C.lista,
         h("div", { className: "raiz pista", ayuda: t("actualizar.raices_ayuda") }, h("span", { className: "recortada" }, raices), irABusqueda)),
     ],
-    () => ["analizar_actualizar", base.value, nombre.value]);
-  const carpetaEscrita = async () => {
-    const { carpeta } = await pedir("ver_actualizar", base.value, nombre.value);
-    return (await pedir("existen", [carpeta]))[0] ? carpeta : base.value;
-  };
-  const salir = V.salir;
-  V.salir = () => { salir(); guardar(); };
-  V.entrar = async ({ carpeta } = {}) => {
-    await constanteGuardada;
-    if (carpeta) { await poner(carpeta); return V.analizar(); }
-    A = await pedir("ajustes");           // puede haber cambiado en Ajustes, o el destino en Extraer
-    base.ponerRuta(A.constante_base_real);
-    nombre.value = A.constante_nombre;
-    ver();
-    V.refrescar();
+    () => ["analizar_actualizar"]);
+  C.siHayFilas(() => V.hayFilas());
+  V.entrar = async ({ carpetas = [] } = {}) => {
+    C.pintar(await pedir("entrar_carpetas", "actualizar", carpetas));
+    if (carpetas.length) V.analizar(); else V.refrescar();
   };
 }
