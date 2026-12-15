@@ -2,7 +2,7 @@
 
 # ExtractJ
 
-![Version](https://img.shields.io/badge/version-4.0.0-2f7fd1)
+![Version](https://img.shields.io/badge/version-4.1.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-555555)
 ![Dependencies](https://img.shields.io/badge/dependencies-pywebview-2e8b57)
@@ -32,15 +32,16 @@ overwriting anyone's work.
 > each button and option in Spanish, as you'll see it on screen, followed by
 > its meaning in English.
 
-> ### 🆕 What's new in 4.0 · “A New Interface”
+> ### 🆕 What's new in 4.1 · “Nothing Left Behind”
 >
-> The same features in a **new window**, in the style of Windows 11: a side menu,
-> messages inside the window itself and **ten themes**, one of them your own, created
-> from a single color. All the settings are **in one place**, and there's an
-> **`ExtractJ.exe`** that doesn't need Python.
+> *Send back to source* no longer leaves out what isn't in the source: you can
+> **create it where it belongs**, with any missing folders if you allow it, or
+> **ignore it** for good, one at a time or twenty at once with **multiple
+> selection**. The folders in *Send back* and *Update* have a **checkbox** and are
+> saved, and *Update folder* works with **several folders at once**.
 >
-> [Read the release notes →](docs/notas-de-version/4.0.0.en.md) ·
-> [What's new in 3.0 →](docs/notas-de-version/3.0.0.en.md)
+> [Read the release notes →](docs/notas-de-version/4.1.0.en.md) ·
+> [What's new in 4.0 →](docs/notas-de-version/4.0.0.en.md)
 
 ---
 
@@ -329,10 +330,15 @@ file: it never touches a folder it didn't create.
 1. In **Ajustes → Búsqueda de originales** (*Settings → Search for originals*), add
    where the originals are. For a Java project, the `src` folder; for JSP, CSS or JS,
    the web folder too. You only need to do it once.
-2. In **Actualizar carpeta** (*Update folder*), pick your folder with *Examinar…*
-   (*Browse*). By default it suggests `ConstanteJAVA` inside the destination.
+2. In **Actualizar carpeta** (*Update folder*), the list starts with your Constant
+   folder (`ConstanteJAVA` inside the destination, or the one set in *Settings*). Add
+   more with *Añadir carpeta…* (*Add folder*) or *Carpeta Constante*.
 3. Press **Analizar** (*Analyze*), check the preview and press **Actualizar
    marcados** (*Update checked*).
+
+Each folder in the list has a **checkbox**: only the checked ones are analysed and
+updated, and the unchecked ones stay in the list for later. The list is saved. With
+several folders, the table shows which one each file belongs to.
 
 ### How it finds the originals
 
@@ -369,12 +375,16 @@ subfolders.
 *New in 2.2.* For when you edit files in the copies folder and want to take
 the changes back where they belong.
 
-1. Go to **Devolver al origen** (*Send back to source*). It opens with your latest
-   extraction's folder already listed; you can add more
+1. Go to **Devolver al origen** (*Send back to source*). The first time, it opens
+   with your latest extraction's folder already listed; you can add more
    (*Añadir carpeta…* / *Add folder*, *Última extracción* / *Latest extraction*,
    *Carpeta Constante* / *Constant folder*).
 2. Press **Analizar** (*Analyze*) and check the preview.
 3. Press **Devolver marcados** (*Send back checked*).
+
+The folder list is saved, and each folder has a **checkbox**: unchecked ones stay
+listed but aren't analysed or sent back. Coming from a recent entry, that folder
+becomes the only one checked.
 
 ![Send back to source, with the file table and the differences of one of the files](docs/capturas/devolver.png)
 
@@ -392,12 +402,34 @@ and that fingerprint, ExtractJ knows who changed what.
 | **Sin referencia** (No reference)     | It isn't known how it was when extracted | Unchecked; your call                    |
 | **Cambió el original** (Original changed) | Only the original changed           | Nothing                                  |
 | **Igual** (Same)                      | Copy and original match                 | Nothing                                  |
-| **No registrado** (Not recorded)      | New or renamed file in the copy         | Ignored                                  |
-| **No encontrado** (Not found)         | The original is no longer where it was  | Double-click to point to it by hand      |
+| **No está en el origen** (Not in the source) | It doesn't exist in the source, but where it goes is known | Unchecked; check it to create it (see below) |
+| **No registrado** (Not recorded)      | New or renamed file with no known place | Double-click to choose its folder, or ignore it |
+| **No encontrado** (Not found)         | The original can't be found             | Double-click to point to it by hand      |
+| **Ignorado** (Ignored)                | A problem you chose to ignore           | Nothing                                  |
 
 *Marcar cambiados* (*Check changed*) only checks *Changed* files: conflicts
-are checked one by one. Right before writing, ExtractJ makes sure nothing
-changed since the analysis.
+and files to be created are checked one by one. Right before writing, ExtractJ
+makes sure nothing changed since the analysis.
+
+### What isn't in the source
+
+*New in 4.1.* A file in the copy shows up as **No está en el origen** when it
+doesn't exist in the source but ExtractJ knows where it would go: where it was, if
+it came from the extraction and someone deleted it; its search folder plus its
+`package`, for a new `.java`; or the folder you pick with **Elegir carpeta…**
+(*Choose folder*). Check it and sending back creates it there.
+
+If folders have to be created for the path to match, ExtractJ shows them first and
+creates nothing without your permission. You can send back just the rest. Undoing
+deletes the created file, and its folders too if they're left empty.
+
+### Ignore
+
+Anything under *Problemas* (*Problems*) that you don't want to send back can be
+ignored with **right click → Ignorar** (*Ignore*) or the **Ignorar** button. It
+moves to *Sin cambios* (*No changes*) and **is remembered in future extractions**.
+Stop ignoring it with a right click or in **Ajustes → Ficheros ignorados**
+(*Settings → Ignored files*).
 
 Folders from before 2.2 have no record: originals are searched for as in
 *Update folder*, and everything that differs shows up as *No reference*.
@@ -461,7 +493,11 @@ with the changes highlighted.
   not.
 - **Right-click** a row to open the copy or the original, show them in their
   folder or copy their path. Also in *View files* and *History*. *Open* never runs
-  a script or a program.
+  a script or a program. In *Send back*, also **Ignorar** (*Ignore*) and **Dejar de
+  ignorar** (*Stop ignoring*).
+- **Multiple selection** in *Send back*: `Ctrl`+click, `Shift`+click,
+  `Shift`+arrows and `Ctrl+A`. It's for ignoring several at once; it doesn't check
+  anything for sending back.
 
 ---
 
@@ -525,6 +561,8 @@ right away:
 - **Recientes y copias guardadas** (*Recents and saved copies*): how many and where.
 - **Copias de seguridad** (*Backups*): how long files overwritten when sending back
   or extracting on top are kept.
+- **Ficheros ignorados** (*Ignored files*): the ones that don't show up under
+  *Problems* when sending back. Stop ignoring them one by one or all at once.
 - **Búsqueda de originales** (*Search for originals*): the folders *Update folder*
   searches.
 - **Carpeta Constante** (*Constant folder*): the one *Update folder* suggests.

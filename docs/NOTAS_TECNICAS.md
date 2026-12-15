@@ -1234,3 +1234,128 @@ Sin fecha:
 - Al ejecutarlo desde el código, el icono es el de Python.
 - Al restaurar una ventana abierta maximizada, crece unos píxeles (8×25 en la prueba).
   Parece cosa de WinForms con monitores de distinta escala, sin confirmar.
+
+---
+
+## 4.1.0 · 2026-12-15 — Nada se queda fuera
+
+*Devolver al origen* solo sabía sobrescribir originales que existían. Lo que no
+estaba en el origen (un fichero nuevo en la copia, un original borrado) se quedaba
+fuera: *No registrado* se pintaba en *Sin cambios* y nadie lo veía. Esta versión lo
+lleva a *Problemas* y deja crearlo o ignorarlo. De paso, las carpetas de *Devolver* y
+*Actualizar* pasan a ser una lista guardada con casillas.
+
+### Estados nuevos
+
+| Estado | Cuándo | Pestaña |
+|---|---|---|
+| `crear` | No existe en el origen y hay un único destino conocido | Problemas, marcable |
+| `ignorado` | Un problema que está en la lista de ignorados | Sin cambios |
+
+`no_registrado` pasa de *Sin cambios* a *Problemas*. Los cinco estados de
+`PROBLEMAS_DEVOLVER` (`crear`, `no_registrado`, `varios`, `no_encontrado`, `error`)
+son los que se pueden ignorar.
+
+### De dónde sale el destino
+
+Todo pasa por `evaluar_devolucion()`, que ahora mira una lista `destinos` cuando no
+hay `origen`:
+
+- **Origen que ya no existe** (estaba en el registro): el propio origen pasa a
+  `destinos`. Se queda `perdido` para saber que estaba registrado (al deshacer, el
+  registro conserva la entrada) y para que *Elegir* abra el diálogo de fichero, por
+  si lo han movido.
+- **`.java` que no viene de la extracción** (`suelto`): `ubicar_por_package()`. Si
+  raíz + package + nombre existe, es su original y se compara como *Sin referencia*;
+  si no, `destinos_por_package()` se queda con las raíces que ya tienen más carpetas
+  del package. Empate → varios destinos → `varios`, y se elige de la lista.
+- **Lo demás**: *Elegir carpeta…*. El destino es carpeta + nombre; si ya existe, es
+  el original.
+
+Se busca por package también en las carpetas creadas por ExtractJ, no solo en las
+preexistentes, pero **no por nombre**: un `.xml` nuevo con el mismo nombre que otro
+del repo daría un original falso.
+
+### Crear y deshacer
+
+- `copia_seguridad()` marca `creado` y no copia nada. `devolver_ficheros()` crea las
+  carpetas de `carpetas_que_faltan()` con `os.mkdir`, una a una, apuntando cuáles ha
+  creado; si la copia falla y el fichero no llegó a existir, las quita.
+- `separar_movidas()`: uno que se iba a crear se ha movido si ahora existe. No se
+  pisa nunca.
+- El marcador de la copia de seguridad guarda, por fichero creado, `creado`,
+  `carpetas_creadas`, `registrado` y la huella que tenía el registro.
+- `restaurar_originales()`: lo creado se guarda en `_antes_de_deshacer`, se borra
+  (también si es de solo lectura) y se quitan sus carpetas de dentro hacia fuera,
+  parando en la primera que no esté vacía. El registro de la carpeta de copias
+  vuelve a como estaba: sin la entrada si no venía de la extracción.
+
+La confirmación es **una pregunta aparte**, después de la de ramas y la de
+sobrescribir, con *Cancelar* de serie y la opción de devolver solo lo demás. Las
+carpetas que faltan se recalculan justo antes de preguntar.
+
+### Ignorados
+
+En `config.json`, `{nombre, ruta, fecha}`. La ruta es donde iría el fichero
+(`destino` o `perdido`); sin ella, se reconoce por el nombre. Así sobrevive a una
+extracción nueva, que crea otra carpeta de copias. `poner_ignorados()` se aplica al
+final de cada análisis y al cambiar la lista desde Ajustes; guarda el estado de antes
+en `antes` para volver a él.
+
+### Selección múltiple
+
+En `tabla()`, opcional (`multiple`), solo en la tabla de *Devolver*. `seleccion` es
+un conjunto de ids aparte de `elegido`, que sigue siendo la fila del panel. El clic
+derecho sobre una fila ya seleccionada no deshace la selección. Va separada de las
+casillas a propósito: seleccionar no marca nada para devolver.
+
+### Carpetas con casilla
+
+`carpetas_devolver` y `carpetas_actualizar` en `config.json`, `[{ruta, activa}]`. Los
+métodos del puente son los mismos para las dos pantallas, con la sección como primer
+argumento (`entrar_carpetas`, `sumar_carpeta`, `quitar_carpeta`, `activar_carpeta`).
+`carpetas_actualizar` es `None` hasta la primera vez que se entra: entonces se llena
+con la Constante. Así un cambio de destino antes de esa primera vez se respeta.
+
+*Actualizar* con varias carpetas guarda primero las versiones anteriores de todas y
+solo después escribe: si una copia falla y se cancela, se borran las ya hechas y no
+se ha tocado ninguna carpeta.
+
+### Configuración (formato 7)
+
+`carpetas_devolver`, `carpetas_actualizar` e `ignorados`. El 6 se lee con la lista
+de *Devolver* vacía (se propone la última extracción, como antes), la de *Actualizar*
+sin hacer y ninguno ignorado.
+
+### Supuestos
+
+- Al entrar desde un reciente (o desde *Devolver primero…*), esa carpeta queda como
+  la única marcada y las demás se desmarcan, en vez de sustituir la lista: la lista
+  es del usuario y ya no se pierde.
+- Las carpetas marcadas que no existen siguen siendo un error al analizar: con una
+  casilla, basta con desmarcarlas.
+- Un ignorado sin ruta (un `.xml` sin carpeta elegida) vale para cualquier fichero con
+  ese nombre.
+- *Actualizar* pierde los campos «Dentro de» y «Nombre»: la Constante se edita en
+  Ajustes, y el botón *Carpeta Constante* la añade a la lista.
+- Versión menor aunque cambie dónde sale *No registrado*: no cambian ficheros, rutas
+  ni requisitos, y la configuración se migra sola.
+
+### Probado (Linux, Python 3.13, sin Windows)
+
+- 159 pruebas con `python -m unittest` (17 nuevas). Fallan 2, que también fallan en
+  `main` fuera de Windows porque usan rutas `C:\`. Como root falla además la de
+  «solo lectura», porque root escribe igual.
+- La página real en Chromium sin ventana, con el Puente de verdad sobre datos
+  inventados: *Problemas*, selección con `Mayús`+clic, menú con «Ignorar 3
+  ficheros», confirmación con carpetas, crear, desmarcar una carpeta, *Actualizar*
+  con su lista y Ajustes. Sin errores de JavaScript.
+
+Sin probar: la aplicación real en Windows (WebView2, diálogos de Windows, iconos y
+casillas con su fuente).
+
+### Pendiente / posibles mejoras
+
+- Ignorar en *Actualizar carpeta* (de momento, solo en *Devolver*).
+- La selección múltiple podría servir también para *Elegir carpeta…* de varios
+  ficheros a la vez.
