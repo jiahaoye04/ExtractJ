@@ -88,6 +88,21 @@ function raicesAjuste() {
   })), lista];
 }
 
+/* Lo ignorado en Devolver: sigue en la configuración hasta que se quita de aquí o con
+   «Dejar de ignorar» en la tabla. */
+function ignoradosAjuste() {
+  const lista = h("div"), vaciar = boton(t("ajustes.ignorados_vaciar"), () => ponerAjuste("ignorados_vaciados", true));
+  alRefrescar(() => {
+    vaciar.disabled = !A.ignorados.length;
+    lista.replaceChildren(...(A.ignorados.length ? A.ignorados.map((e) => h("div", { className: "raiz" },
+      h("span", { className: "ruta" }, h("strong", {}, e.nombre), " · ", e.ruta || t("ajustes.ignorado_sin_ruta")),
+      h("span", { className: "pista nota" }, e.fecha),
+      botonIcono("quitar", t("ajustes.ignorado_quitar"), () => ponerAjuste("ignorado_quitado", e.indice), "fino")))
+      : [h("div", { className: "raiz pista" }, t("ajustes.ignorados_vacio"))]));
+  });
+  return [fila(t("ajustes.ignorados_fila"), t("ajustes.ignorados_pista"), vaciar), lista];
+}
+
 function nombreConstante() {
   const error = h("div", { className: "error", role: "alert" });
   const i = campo({
@@ -123,6 +138,7 @@ VISTAS.ajustes = {
         h("div", { className: "bloque pista" }, t("ajustes.devoluciones_pista")),
         fila(t("ajustes.dias"), null, numeroAjuste("devoluciones_dias", 1, () => A.tope_dias, t("ajustes.dias"), t("ajustes.unidad_dias"))),
         fila(t("ajustes.maximo"), t("ajustes.maximo_pista"), numeroAjuste("devoluciones_max", 1, () => A.tope_devoluciones, t("ajustes.maximo"), t("ajustes.unidad_copias"))))),
+      apartado("ignorados", t("ajustes.ignorados"), tarjeta(ignoradosAjuste())),
       apartado("busqueda", t("ajustes.busqueda"), tarjeta(raicesAjuste())),
       apartado("constante", t("ajustes.constante"), tarjeta(
         h("div", { className: "bloque pista" }, t("ajustes.constante_pista")),
@@ -130,7 +146,6 @@ VISTAS.ajustes = {
         carpetaAjuste("constante_base", t("ajustes.constante_base"), () => A.constante_base_real, "ajustes.constante_base_defecto", t("ajustes.constante_restaurar")))))];
   },
   async entrar({ en } = {}) {
-    await constanteGuardada;              // puede venir de Actualizar, que la cambia al salir
     A = await pedir("ajustes");           // la Constante depende del destino de Extraer
     refrescar();
     if (en) VISTAS.ajustes.raiz.querySelector(`[data-en="${en}"]`).scrollIntoView({ block: "start" });

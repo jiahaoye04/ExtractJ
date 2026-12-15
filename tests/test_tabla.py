@@ -18,8 +18,9 @@ def nombres(filas):
 class Orden(unittest.TestCase):
 
     def test_estados_por_importancia(self):
-        esperado = ["conflicto", "cambiado", "sin_referencia", "varios", "no_encontrado",
-                    "error", "devuelto", "origen_nuevo", "no_registrado", "igual"]
+        esperado = ["conflicto", "cambiado", "sin_referencia", "crear", "varios",
+                    "no_registrado", "no_encontrado", "error", "devuelto", "origen_nuevo",
+                    "ignorado", "igual"]
         filas = [fila(e, e) for e in sorted(esperado)]
         self.assertEqual(nombres(ordenar_filas(filas, "estado")), esperado)
         self.assertEqual(nombres(ordenar_filas(filas, "estado", True)), esperado[::-1])
@@ -59,7 +60,10 @@ class Pestanas(unittest.TestCase):
         filas = [fila("a", "cambiado", marcado=True), fila("b", "conflicto"),
                  fila("c", "sin_referencia"), fila("d", "devuelto"), fila("e", "igual"),
                  fila("f", "origen_nuevo"), fila("g", "no_registrado"), fila("h", "varios"),
-                 fila("i", "no_encontrado"), fila("j", "error")]
+                 fila("i", "no_encontrado"), fila("j", "error"), fila("k", "crear"),
+                 fila("l", "ignorado")]
+        # Lo que no viene de la extracción, o no está en el origen, es un problema; lo
+        # ignorado ya no
         self.assertEqual(contar_grupos(filas, GRUPOS_DEVOLVER), {
-            "todos": 10, "marcados": 1, "pendientes": 3, "hechos": 1,
-            "sin_cambios": 3, "problemas": 3})
+            "todos": 12, "marcados": 1, "pendientes": 3, "hechos": 1,
+            "sin_cambios": 3, "problemas": 5})

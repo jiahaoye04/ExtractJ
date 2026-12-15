@@ -76,6 +76,7 @@ class PuenteAjustes:
             "constante_nombre": cfg.constante_nombre, "constante_base": cfg.constante_base,
             "constante_base_real": cfg.constante_base or base,
             "constante": cfg.carpeta_constante(),
+            "ignorados": [{**e, "indice": i} for i, e in enumerate(cfg.ignorados)],
             "abrir_al_terminar": cfg.abrir_al_terminar,
             "sustituir_al_cargar": cfg.sustituir_al_cargar,
         }
@@ -145,6 +146,19 @@ class PuenteAjustes:
     def _poner_devoluciones_max(self, tarea, valor):
         self._poner_retencion(tarea, self._cfg.devoluciones_dias,
                               _entero(valor, 1, TOPE_DEVOLUCIONES))
+
+    def _poner_ignorado_quitado(self, _tarea, indice):
+        """Deja de ignorar uno de la lista. Si está en la tabla de Devolver, vuelve a
+        salir en Problemas."""
+        with self._cerrojo:
+            if isinstance(indice, int) and 0 <= indice < len(self._cfg.ignorados):
+                del self._cfg.ignorados[indice]
+        self._repasar_ignorados()
+
+    def _poner_ignorados_vaciados(self, _tarea, _valor):
+        with self._cerrojo:
+            self._cfg.ignorados = []
+        self._repasar_ignorados()
 
     def _poner_raiz_nueva(self, _tarea, ruta):
         with self._cerrojo:

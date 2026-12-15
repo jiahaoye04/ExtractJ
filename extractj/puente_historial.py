@@ -136,12 +136,14 @@ class PuenteHistorial:
                 elegidos = elegidos + tocados
             elif eleccion != "seguros":
                 return False
-        elif not tarea.confirmar(
-                tx("deshacer.titulo"), plural("deshacer.confirmar", len(elegidos),
-                                              fecha=entrada.get("fecha", ""),
-                                              hora=entrada.get("hora", "")),
-                tx("deshacer.boton")):
-            return False
+        else:
+            texto = plural("deshacer.confirmar", len(elegidos), fecha=entrada.get("fecha", ""),
+                           hora=entrada.get("hora", ""))
+            creados = sum(1 for f in elegidos if f.get("creado"))
+            if creados:
+                texto += "\n\n" + plural("deshacer.creados", creados)
+            if not tarea.confirmar(tx("deshacer.titulo"), texto, tx("deshacer.boton")):
+                return False
 
         self._parar_revision()
         with self._sin_interrumpir():

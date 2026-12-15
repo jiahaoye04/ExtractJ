@@ -258,6 +258,8 @@ dialog footer .boton { min-width: 96px; }
 .carpetas .raiz:first-child, .carpetas + .raiz { border-top: 0; }
 .carpetas + .raiz { border-top: 1px solid var(--borde); min-height: 34px; }
 .raiz .nota { flex: none; }
+.raiz > input[type=checkbox] { flex: none; margin: 0; }
+.raiz.apagada .ruta, .raiz.apagada .nota { color: var(--texto_tenue); }
 .raiz .enlace { flex: none; }
 .raiz.pista { min-height: 34px; }
 .a_actualizar { display: grid; grid-template-columns: minmax(0, 1fr) 210px auto; gap: 8px 12px; align-items: end; }

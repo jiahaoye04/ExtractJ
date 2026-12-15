@@ -90,12 +90,14 @@ const noCabe = (e) => [e, ...e.querySelectorAll("span")].some((x) => x.scrollWid
 /* columnas: [{clave, ancho, titulo, ordena, clase, entera}]; la última se estira y, si
    no caben, encogen las que no son `entera`.
    celda(fila, clave) da el contenido; las filas llevan un `id`. Avisos: alElegir(),
-   alAbrir(fila) con doble clic o Enter, alMarcar(fila, valor) y menu(fila). */
+   alAbrir(fila) con doble clic o Enter, alMarcar(fila, valor) y menu(fila, seleccionadas).
+   Con `multiple`, se eligen varias como en el Explorador: Ctrl+clic, Mayús+clic,
+   Mayús+flechas y Ctrl+A. La elegida es la última tocada; `seleccionadas()`, todas. */
 let numeroTabla = 0;
-function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, menu, orden, alOrdenar, alVacio }) {
+function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, menu, orden, alOrdenar, alVacio, multiple = false }) {
   const yo = "tabla" + ++numeroTabla, ALTO = 32, anchos = columnas.map((c) => c.ancho);
   const minimo = (c) => (c.titulo && !c.entera ? Math.round(c.ancho * 0.62) : c.ancho), minimos = columnas.map(minimo);
-  let filas = [], elegido = null;
+  let filas = [], elegido = null, seleccion = new Set(), ancla = null;
   const cabezas = columnas.map((c, i) => h("div", { className: "cabeza_columna " + (c.clase ?? ""), role: "columnheader" },
     c.ordena ? h("button", { onclick: () => alOrdenar(c.clave), ayuda: t("columna.ordenar", { columna: c.titulo.toLowerCase() }) }, h("span", {}, c.titulo), h("span", { className: "flecha", "aria-hidden": "true" })) : h("span", {}, c.titulo),
     i < columnas.length - 1 && c.titulo && tirador(i)));
@@ -104,10 +106,11 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
     h("div", { className: "cabeza_tabla", role: "row" }, cabezas));
   const lista = listaVirtual(caja, ALTO, pintarFila);
   const raiz = h("div", { className: "tabla" }, caja, aviso);
+  if (multiple) caja.setAttribute("aria-multiselectable", "true");
 
   function pintarFila(i) {
     const f = filas[i];
-    return h("div", { className: "renglon " + (clase?.(f) ?? ""), role: "row", id: yo + "_" + f.id, "aria-selected": f.id === elegido, "aria-rowindex": i + 2, "data-i": i },
+    return h("div", { className: "renglon " + (clase?.(f) ?? ""), role: "row", id: yo + "_" + f.id, "aria-selected": seleccion.has(f.id), "aria-rowindex": i + 2, "data-i": i },
       columnas.map((c) => {
         const x = celda(f, c.clave);
         return h("div", { className: "celda " + (c.clase ?? ""), role: "gridcell" }, c.clave === "marcado"
@@ -138,17 +141,25 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
   ponerAnchos();
 
   const indice = () => filas.findIndex((f) => f.id === elegido);
-  function elegir(i, centrar = true) {
+  /* `como`: "sola" deja solo esa; "suma" la pone o la quita (Ctrl); "rango", de la
+     ancla hasta ella (Mayús). Sin `multiple`, siempre "sola". */
+  function elegir(i, centrar = true, como = "sola") {
     const f = filas[i];
     if (!f) return;
-    const cambia = f.id !== elegido;
-    elegido = f.id;
+    const antes = [...seleccion].join(), cambia = f.id !== elegido;   // (si se quita con Ctrl, la elegida pasa a otra)
+    if (!multiple || como === "sola" || ancla == null && como === "rango") { seleccion = new Set([f.id]); ancla = f.id; }
+    else if (como === "suma") { if (seleccion.has(f.id) && seleccion.size > 1) seleccion.delete(f.id); else seleccion.add(f.id); ancla = f.id; }
+    else {
+      const a = Math.max(0, filas.findIndex((x) => x.id === ancla));
+      seleccion = new Set(filas.slice(Math.min(a, i), Math.max(a, i) + 1).map((x) => x.id));
+    }
+    elegido = seleccion.has(f.id) ? f.id : [...seleccion].at(-1);
     marcarElegida();
     if (centrar) aLaVista(i);
-    if (cambia) alElegir?.();
+    if (cambia || antes !== [...seleccion].join()) alElegir?.();
   }
   function marcarElegida() {
-    for (const [i, e] of lista.vivos) e.setAttribute("aria-selected", filas[i].id === elegido);
+    for (const [i, e] of lista.vivos) e.setAttribute("aria-selected", seleccion.has(filas[i].id));
     if (indice() >= 0) caja.setAttribute("aria-activedescendant", yo + "_" + elegido); else caja.removeAttribute("aria-activedescendant");
   }
   function aLaVista(i) {
@@ -159,7 +170,12 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
 
   const renglonDe = (e) => e.target.closest(".renglon");
   const enCasilla = (e) => e.target.closest(".celda")?.classList.contains("casilla_fila");
-  caja.addEventListener("mousedown", (e) => { const r = renglonDe(e); if (r) elegir(+r.dataset.i, false); });
+  caja.addEventListener("mousedown", (e) => {
+    const r = renglonDe(e);
+    if (!r || e.button !== 0 && seleccion.has(filas[r.dataset.i].id)) return;   // el clic derecho no deshace la selección
+    if (e.shiftKey && multiple) e.preventDefault();                               // sin seleccionar texto
+    elegir(+r.dataset.i, false, e.ctrlKey || e.metaKey ? "suma" : e.shiftKey ? "rango" : "sola");
+  });
   caja.addEventListener("dblclick", (e) => { const r = renglonDe(e); if (r && !enCasilla(e)) alAbrir?.(filas[r.dataset.i]); });
   caja.addEventListener("contextmenu", async (e) => {
     const i = renglonDe(e) ? +renglonDe(e).dataset.i : e.target.closest(".cabeza_tabla") ? -1 : indice();
@@ -170,22 +186,34 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
       const r = caja.getBoundingClientRect();
       [x, y] = [r.left + 60, r.top + caja.firstChild.offsetHeight + (i + 1) * ALTO - caja.scrollTop];
     }
-    elegir(i);
-    abrirMenu(await menu(filas[i]), x, y);
+    if (!seleccion.has(filas[i].id)) elegir(i);
+    else { elegido = filas[i].id; marcarElegida(); }
+    abrirMenu(await menu(filas[i], seleccionadas()), x, y);
   });
   caja.addEventListener("keydown", (e) => {
-    if (e.altKey || e.ctrlKey || e.target !== caja && !e.target.closest(".renglon")) return;
+    if (e.target !== caja && !e.target.closest(".renglon")) return;
+    if (multiple && (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a" && filas.length) {
+      e.preventDefault();
+      seleccion = new Set(filas.map((f) => f.id));
+      if (indice() < 0) elegido = filas[0].id;
+      marcarElegida();
+      alElegir?.();
+      return;
+    }
+    if (e.altKey || e.ctrlKey) return;
     const i = indice(), pagina = Math.max(1, Math.floor(caja.clientHeight / ALTO) - 2);
     const a = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, PageDown: i + pagina, PageUp: i - pagina, Home: 0, End: filas.length - 1 }[e.key];
-    if (a != null) elegir(Math.max(0, Math.min(a, filas.length - 1)));
+    if (a != null) elegir(Math.max(0, Math.min(a, filas.length - 1)), true, e.shiftKey ? "rango" : "sola");
     else if (e.key === " " && i >= 0) { if (alMarcar && celda(filas[i], "marcado") != null) alMarcar(filas[i], !celda(filas[i], "marcado")); }
     else if (e.key === "Enter" && i >= 0) alAbrir?.(filas[i]);
     else if (e.key !== " ") return;
     e.preventDefault();
   });
 
+  function seleccionadas() { return filas.filter((f) => seleccion.has(f.id)); }
+
   return {
-    raiz, caja,
+    raiz, caja, seleccionadas,
     elegida: () => filas[indice()] ?? null,
     elegir: (id) => elegir(filas.findIndex((f) => f.id === id)),
     /* `nuevas`: son otras filas, así que se empieza de cero. Si no, se conservan la
@@ -195,6 +223,10 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
       filas = otras;
       if (nuevas) { elegido = null; caja.scrollTop = 0; }
       else if (seguir && i >= 0 && indice() < 0 && filas.length) elegido = filas[Math.min(i, filas.length - 1)].id;
+      const vivas = new Set(filas.map((f) => f.id));
+      seleccion = new Set([...seleccion].filter((id) => vivas.has(id) && !nuevas));
+      if (indice() >= 0) seleccion.add(elegido);
+      if (!vivas.has(ancla)) ancla = indice() >= 0 ? elegido : null;
       caja.setAttribute("aria-rowcount", filas.length + 1);
       lista.poner(filas.length);
       marcarElegida();

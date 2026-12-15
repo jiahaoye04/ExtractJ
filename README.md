@@ -2,7 +2,7 @@
 
 # ExtractJ
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-4.0.0-2f7fd1)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-4.1.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2011-555555)
 ![Dependencias](https://img.shields.io/badge/dependencias-pywebview-2e8b57)
@@ -26,15 +26,16 @@ devuelve a su sitio original sin pisar el trabajo de nadie.
 
 ![La sección Extraer, con dos carpetas de origen, los favoritos y las extracciones recientes](docs/capturas/extraer.png)
 
-> ### 🆕 Novedades de la 4.0 · «Interfaz nueva»
+> ### 🆕 Novedades de la 4.1 · «Nada se queda fuera»
 >
-> Las mismas funciones en una **ventana nueva**, al estilo de Windows 11: menú
-> lateral, avisos dentro de la propia ventana y **diez temas**, con uno a tu gusto
-> que se crea desde un color. Los ajustes están **todos en un sitio** y hay un
-> **`ExtractJ.exe`** que no necesita Python.
+> *Devolver al origen* ya no deja fuera lo que no está en el origen: lo puedes
+> **crear en su sitio**, con las carpetas que falten si das permiso, o **ignorarlo**
+> para siempre, de uno en uno o veinte de golpe con la **selección múltiple**. Las
+> carpetas de *Devolver* y *Actualizar* tienen **casilla** y se guardan, y
+> *Actualizar carpeta* trabaja con **varias carpetas a la vez**.
 >
-> [Leer las notas de la versión →](docs/notas-de-version/4.0.0.md) ·
-> [Novedades de la 3.0 →](docs/notas-de-version/3.0.0.md)
+> [Leer las notas de la versión →](docs/notas-de-version/4.1.0.md) ·
+> [Novedades de la 4.0 →](docs/notas-de-version/4.0.0.md)
 
 ---
 
@@ -320,9 +321,14 @@ quedan desfasadas.
 1. En **Ajustes → Búsqueda de originales**, añade dónde están los originales. Para
    un proyecto Java, la carpeta `src`; para JSP, CSS o JS, también la carpeta web.
    Solo hace falta la primera vez.
-2. En **Actualizar carpeta**, elige tu carpeta con *Examinar…*. Por defecto propone
-   `ConstanteJAVA` dentro del destino.
+2. En **Actualizar carpeta**, la lista empieza con tu carpeta Constante
+   (`ConstanteJAVA` dentro del destino, o la que pongas en *Ajustes*). Añade más con
+   *Añadir carpeta…* o *Carpeta Constante*.
 3. Pulsa **Analizar**, revisa la vista previa y pulsa **Actualizar marcados**.
+
+Cada carpeta de la lista tiene una **casilla**: solo se analizan y se actualizan las
+marcadas, y las desmarcadas se quedan en la lista para otra vez. La lista se guarda.
+Con varias carpetas, la tabla dice de cuál es cada fichero.
 
 ### Cómo encuentra los originales
 
@@ -359,11 +365,15 @@ sus subcarpetas.
 *Nuevo en la 2.2.* Para cuando retocas los ficheros en la carpeta de copias y
 quieres llevar los cambios a su sitio.
 
-1. Entra en **Devolver al origen**. Se abre con la carpeta de tu última extracción
-   ya puesta; puedes añadir más (*Añadir carpeta…*, *Última extracción*, *Carpeta
-   Constante*).
+1. Entra en **Devolver al origen**. La primera vez se abre con la carpeta de tu
+   última extracción; puedes añadir más (*Añadir carpeta…*, *Última extracción*,
+   *Carpeta Constante*).
 2. Pulsa **Analizar** y revisa la vista previa.
 3. Pulsa **Devolver marcados**.
+
+La lista de carpetas se guarda, y cada una tiene una **casilla**: las desmarcadas se
+quedan apuntadas pero no se analizan ni se devuelven. Al entrar desde un reciente,
+esa carpeta queda como la única marcada.
 
 ![Devolver al origen, con la tabla de ficheros y las diferencias de uno de ellos](docs/capturas/devolver.png)
 
@@ -381,12 +391,33 @@ huella, ExtractJ sabe quién ha cambiado.
 | **Sin referencia**     | No se sabe cómo era al extraerlo            | Desmarcado; lo decides tú                |
 | **Cambió el original** | Solo ha cambiado el original                | Nada                                     |
 | **Igual**              | Copia y original coinciden                  | Nada                                     |
-| **No registrado**      | Fichero nuevo o renombrado en la copia      | Se ignora                                |
-| **No encontrado**      | El original ya no está donde estaba         | Doble clic para indicarlo a mano         |
+| **No está en el origen** | No existe en el origen, pero se sabe dónde iría | Desmarcado; si lo marcas, se crea (ver abajo) |
+| **No registrado**      | Fichero nuevo o renombrado que no se sabe adónde va | Doble clic para elegir su carpeta, o ignorarlo |
+| **No encontrado**      | No se encuentra el original                 | Doble clic para indicarlo a mano         |
+| **Ignorado**           | Un problema que has decidido ignorar        | Nada                                     |
 
-*Marcar cambiados* solo marca los *Cambiado*: los conflictos se marcan uno a
-uno. Justo antes de escribir se comprueba que nada haya cambiado desde el
-análisis.
+*Marcar cambiados* solo marca los *Cambiado*: los conflictos y lo que se va a
+crear se marcan uno a uno. Justo antes de escribir se comprueba que nada haya
+cambiado desde el análisis.
+
+### Lo que no está en el origen
+
+*Nuevo en la 4.1.* Un fichero de la copia sale como **No está en el origen**
+cuando no existe en el origen pero se sabe dónde iría: donde estaba, si venía de
+la extracción y alguien lo ha borrado; su carpeta de búsqueda más su `package`, si
+es un `.java` nuevo; o la carpeta que elijas con **Elegir carpeta…**. Si lo marcas,
+al devolver se crea allí.
+
+Si para que la ruta coincida hay que crear carpetas, ExtractJ te las enseña antes y
+no crea nada sin tu permiso. Puedes devolver solo lo demás. Al deshacer, el fichero
+creado se borra, y sus carpetas también si han quedado vacías.
+
+### Ignorar
+
+Lo que salga en *Problemas* y no quieras devolver se ignora con **clic derecho →
+Ignorar** o con el botón **Ignorar**. Pasa a *Sin cambios* y **se recuerda en las
+próximas extracciones**. Se deja de ignorar con clic derecho o en **Ajustes →
+Ficheros ignorados**.
 
 Las carpetas de antes de la 2.2 no tienen registro: los originales se buscan
 como en *Actualizar carpeta* y todo lo distinto sale *Sin referencia*.
@@ -444,7 +475,10 @@ derecha, con los cambios resaltados.
   *Actualizar marcados*, sobre todos los marcados, se vean o no.
 - **Clic derecho** en una fila: abrir la copia o el original, mostrarlos en su
   carpeta o copiar su ruta. También en *Ver ficheros* y en *Historial*. *Abrir*
-  nunca ejecuta un script ni un programa.
+  nunca ejecuta un script ni un programa. En *Devolver*, además, **Ignorar** y
+  **Dejar de ignorar**.
+- **Selección múltiple** en *Devolver*: `Ctrl`+clic, `Mayús`+clic, `Mayús`+flechas
+  y `Ctrl+A`. Sirve para ignorar varios a la vez; no marca nada para devolver.
 
 ---
 
@@ -504,6 +538,8 @@ Todo lo que se configura una vez está aquí, y cada cambio se guarda al momento
 - **Recientes y copias guardadas:** cuántas y dónde.
 - **Copias de seguridad:** cuánto se conserva lo que se sobrescribe al devolver o al
   extraer encima.
+- **Ficheros ignorados:** los que no salen en *Problemas* al devolver. Se dejan de
+  ignorar de uno en uno o todos.
 - **Búsqueda de originales:** las carpetas en las que busca *Actualizar carpeta*.
 - **Carpeta Constante:** la que propone *Actualizar carpeta*.
 

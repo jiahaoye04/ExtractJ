@@ -15,7 +15,6 @@ ES = {
     "app.version": "v{version}",
     "comun.aceptar": "Aceptar",
     "comun.cancelar": "Cancelar",
-    "comun.examinar": "Examinar…",
     "comun.quitar": "Quitar",
     "comun.volver": "Volver",
     "comun.volver_ayuda": "Volver (Esc o Alt+←)",
@@ -386,6 +385,16 @@ ES = {
     "ajustes.unidad_dias": "días",
     "ajustes.unidad_copias": "copias",
     "ajustes.busqueda": "Búsqueda de originales",
+    "ajustes.ignorados": "Ficheros ignorados",
+    "ajustes.ignorados_fila": "Ignorados al devolver al origen",
+    "ajustes.ignorados_pista": (
+        "No salen en Problemas, tampoco en las próximas extracciones. Se reconocen por el nombre "
+        "y por dónde irían en el origen."
+    ),
+    "ajustes.ignorados_vacio": "Ninguno: se ignoran desde Devolver, con clic derecho o el botón Ignorar.",
+    "ajustes.ignorados_vaciar": "Dejar de ignorar todos",
+    "ajustes.ignorado_sin_ruta": "en cualquier sitio",
+    "ajustes.ignorado_quitar": "Dejar de ignorar",
     "ajustes.raices": "Dónde buscar los originales",
     "ajustes.raices_pista": (
         "Las usan Actualizar carpeta y Devolver al origen cuando una carpeta no trae registro. "
@@ -427,6 +436,8 @@ ES = {
     "estado.sin_referencia": "Sin referencia",
     "estado.origen_nuevo": "Cambió el original",
     "estado.no_registrado": "No registrado",
+    "estado.crear": "No está en el origen",
+    "estado.ignorado": "Ignorado",
     "estado.varios": "Varios candidatos",
     "estado.no_encontrado": "No encontrado",
     "estado.error": "Error al leer",
@@ -439,15 +450,26 @@ ES = {
         "No hay registro de cómo era al extraerlo: no se sabe si el original ha cambiado por su lado."
     ),
     "explicacion.origen_nuevo": "Solo ha cambiado el original: no hay nada que devolver.",
-    "explicacion.no_registrado": "No viene de la extracción (nuevo o renombrado): se ignora.",
+    "explicacion.no_registrado": (
+        "No viene de la extracción (nuevo o renombrado) y no se sabe adónde va: doble clic para "
+        "elegir su carpeta, o ignóralo."
+    ),
+    "explicacion.crear": (
+        "No existe en el origen, pero se sabe dónde va. Si lo marcas, al devolver se crea allí "
+        "(con las carpetas que falten, si das permiso). Doble clic para elegir otro sitio."
+    ),
+    "explicacion.ignorado": "Ignorado: no sale en Problemas. Clic derecho para dejar de ignorarlo.",
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
-    "origen.perdido": "Ya no existe: {ruta} (doble clic para indicarlo)",
     "origen.varios": "{n} posibles: doble clic para elegir",
+    "origen.crear_sin_carpetas": "Se creará: {ruta}",
+    "origen.crear.uno": "Se creará (falta 1 carpeta): {ruta}",
+    "origen.crear.varios": "Se creará (faltan {n} carpetas): {ruta}",
+    "origen.no_registrado": "Sin original: doble clic para elegir su carpeta",
     "origen.no_encontrado": "Doble clic para indicarlo a mano",
     "via.registro": "Registro",
     "via.package": "Package",
@@ -471,6 +493,16 @@ ES = {
     "revision.ninguno": "Ninguno",
     "revision.ninguno_ayuda": "Quitar la marca a los de esta pestaña",
     "revision.elegir": "Elegir original…",
+    "revision.elegir_carpeta": "Elegir carpeta…",
+    "revision.ignorar.uno": "Ignorar",
+    "revision.ignorar.varios": "Ignorar ({n})",
+    "revision.ignorar_ayuda": (
+        "No volver a ver en Problemas los ficheros seleccionados, tampoco en las próximas "
+        "extracciones. Selecciona varios con Ctrl o Mayús"
+    ),
+    "revision.dejar_de_ignorar.uno": "Dejar de ignorar",
+    "revision.dejar_de_ignorar.varios": "Dejar de ignorar ({n})",
+    "revision.dejar_de_ignorar_ayuda": "Que los ficheros seleccionados vuelvan a salir en Problemas",
     "revision.elegir_ayuda": "Indicar a mano el original del fichero seleccionado (doble clic o Enter)",
     "revision.progreso": "Progreso",
     "revision.pestanas": "Qué ficheros se ven",
@@ -507,10 +539,9 @@ ES = {
     "pestana.actualizar_problemas": "Problemas",
     "original.varios": "Hay varios ficheros llamados {nombre}",
     "original.varios_texto": "Elige cuál es el original. La elección se recuerda en la carpeta.",
-    "original.no_tiene": "No tiene original",
-    "original.no_registrado": (
-        "Este fichero no viene de la extracción (es nuevo o lo has renombrado), así que no se "
-        "devuelve a ningún sitio."
+    "original.destinos_texto": (
+        "Este fichero no está en el origen y podría ir en cualquiera de estos sitios. Elige "
+        "dónde se creará."
     ),
     "original.es_la_copia": "Ese es el propio fichero de la copia, no su original.",
     "menu.abrir_copia": "Abrir la copia",
@@ -519,10 +550,22 @@ ES = {
     "menu.mostrar_original": "Mostrar el original en su carpeta",
     "menu.copiar_copia": "Copiar la ruta de la copia",
     "menu.copiar_original": "Copiar la ruta del original",
+    "menu.ignorar.uno": "Ignorar",
+    "menu.ignorar.varios": "Ignorar {n} ficheros",
+    "menu.dejar_de_ignorar.uno": "Dejar de ignorar",
+    "menu.dejar_de_ignorar.varios": "Dejar de ignorar {n} ficheros",
+
+    # ------------------------------------------- Devolver y Actualizar: carpetas
+    "carpetas.anadir": "Añadir carpeta…",
+    "carpetas.usar": "Usar {ruta}",
+    "carpetas.usar_ayuda": "Desmarcada, la carpeta se queda en la lista pero no se analiza ni se toca",
+    "carpetas.ninguna_marcada": "Marca al menos una de las carpetas de la lista.",
+    "carpetas.ninguna.devolver": "Añade primero la carpeta donde has hecho los cambios.",
+    "carpetas.ninguna.actualizar": "Añade primero la carpeta que quieres poner al día.",
+    "carpetas.no_existen": "Estas carpetas marcadas no existen:\n\n{carpetas}",
 
     # --------------------------------------------------------------- devolver
     "devolver.carpetas": "Carpetas con los cambios",
-    "devolver.anadir": "Añadir carpeta…",
     "devolver.ultima": "Última extracción",
     "devolver.ultima_ayuda": "Añadir la carpeta de la última extracción",
     "devolver.constante": "Carpeta Constante",
@@ -542,10 +585,9 @@ ES = {
     "nota_carpeta.con_registro": "con registro de la extracción",
     "nota_carpeta.sin_huellas": "registro sin huellas (de la 2.1)",
     "nota_carpeta.sin_registro": "sin registro: se busca por nombre y nada sale marcado",
+    "nota_carpeta.sin_registro_actualizar": "aún sin registro: se busca cada original",
     "devolver.sin_ultima": "No hay ninguna extracción reciente cuya carpeta siga en el disco.",
     "devolver.sin_constante": "La carpeta Constante no existe:\n\n{ruta}",
-    "devolver.falta_carpeta": "Añade primero la carpeta donde has hecho los cambios.",
-    "devolver.no_existen": "Estas carpetas no existen:\n\n{carpetas}",
     "devolver.sin_registro": "Sin registro y sin dónde buscar",
     "devolver.sin_registro_texto": (
         "Estas carpetas no tienen registro de la extracción, y no hay ninguna carpeta donde "
@@ -575,6 +617,19 @@ ES = {
         "se puede deshacer desde el historial."
     ),
     "devolver.sobrescribir": "Sobrescribir",
+    "devolver.crear_titulo": "Crear ficheros en el origen",
+    "devolver.crear_titulo_carpetas": "Crear carpetas y ficheros en el origen",
+    "devolver.crear_texto.uno": "Este fichero no existe en el origen y se va a crear:\n\n{ficheros}",
+    "devolver.crear_texto.varios": "Estos {n} ficheros no existen en el origen y se van a crear:\n\n{ficheros}",
+    "devolver.crear_linea": "· {nombre} → {ruta}",
+    "devolver.crear_carpetas.uno": "Para que la ruta coincida, antes hay que crear esta carpeta:\n\n{carpetas}",
+    "devolver.crear_carpetas.varios": (
+        "Para que las rutas coincidan, antes hay que crear estas {n} carpetas:\n\n{carpetas}"
+    ),
+    "devolver.crear_boton": "Crear y devolver",
+    "devolver.crear_boton_carpetas": "Crear carpetas y devolver",
+    "devolver.solo_resto.uno": "Devolver solo el otro",
+    "devolver.solo_resto.varios": "Devolver solo los otros {n}",
     "devolver.nada": "No se ha devuelto nada",
     "devolver.movidos_todos": "Los ficheros han cambiado desde el análisis. Vuelve a analizar.",
     "devolver.sin_copia": (
@@ -584,6 +639,10 @@ ES = {
     "devolver.hecho.uno": "1 fichero devuelto a su sitio",
     "devolver.hecho.varios": "{n} ficheros devueltos a su sitio",
     "devolver.copia_en": "Los originales anteriores están guardados en:\n{carpeta}",
+    "devolver.creados.uno": "Se ha creado 1 fichero que no estaba en el origen.",
+    "devolver.creados.varios": "Se han creado {n} ficheros que no estaban en el origen.",
+    "devolver.carpetas_creadas.uno": "Ha hecho falta 1 carpeta nueva.",
+    "devolver.carpetas_creadas.varios": "Han hecho falta {n} carpetas nuevas.",
     "devolver.se_puede_deshacer": (
         "Se puede deshacer desde el historial mientras exista esa copia: {dias} (máximo, {n} copias)."
     ),
@@ -592,12 +651,9 @@ ES = {
     "devolver.error_registro": "No se ha podido actualizar el registro de:\n{carpetas}",
 
     # ------------------------------------------------------------- actualizar
-    "actualizar.carpeta": "Carpeta a actualizar",
-    "actualizar.base": "Dentro de",
-    "actualizar.nombre": "Nombre",
-    "actualizar.falta": "Indica dónde está la carpeta y cómo se llama.",
-    "actualizar.se_actualizara": "Se actualizará:",
-    "actualizar.no_existe": "No existe todavía:",
+    "actualizar.carpetas": "Carpetas a actualizar",
+    "actualizar.vacio": "Ninguna todavía: añade la carpeta que quieres poner al día.",
+    "actualizar.constante_ayuda": "Añadir la carpeta Constante (se configura en Ajustes)",
     "actualizar.raices": "Los originales se buscan en",
     "actualizar.raices_ayuda": (
         "Los .java, por su package dentro de cada carpeta (por ejemplo, la src del proyecto). "
@@ -607,7 +663,7 @@ ES = {
     "actualizar.raices_anadir": "Añadir en Ajustes",
     "actualizar.raices_cambiar": "Cambiar en Ajustes",
     "actualizar.raiz_no_existe": "{ruta} (no existe)",
-    "revision_sin_analizar.actualizar": "Pulsa Analizar para comparar la carpeta con sus originales.",
+    "revision_sin_analizar.actualizar": "Pulsa Analizar para comparar las carpetas marcadas con sus originales.",
     "revision_sin_analizar_pista.actualizar": "No se toca nada hasta que pulses Actualizar marcados.",
     "revision_boton.actualizar": "Actualizar marcados",
     "revision_boton_n.actualizar": "Actualizar marcados ({n})",
@@ -621,9 +677,8 @@ ES = {
         "a partir de ella con su package."
     ),
     "actualizar.raices_no_existen": "Estas carpetas donde buscar los originales no existen:\n\n{carpetas}",
-    "actualizar.carpeta_no_existe": "La carpeta a actualizar no existe:\n\n{ruta}",
-    "actualizar.ya_no_existe": "La carpeta a actualizar ya no existe:\n\n{ruta}",
-    "actualizar.vacia": "La carpeta no tiene ficheros que actualizar.",
+    "actualizar.ya_no_existe": "Estas carpetas a actualizar ya no existen:\n\n{carpetas}",
+    "actualizar.vacia": "Las carpetas marcadas no tienen ficheros que actualizar.",
     "actualizar.guardando": "Guardando las versiones anteriores…",
     "actualizar.sin_copia": "No se han podido guardar las versiones anteriores",
     "actualizar.sin_copia_texto": "{error}\n\n¿Actualizar igualmente, sin copia?",
@@ -656,11 +711,15 @@ ES = {
     "dif.resumen.uno": "+{mas} −{menos} · 1 bloque",
     "dif.resumen.varios": "+{mas} −{menos} · {n} bloques",
     "dif.ninguno": "Selecciona un fichero para ver sus diferencias",
-    "dif.perdido": "El original ya no existe:\n{ruta}",
     "dif.varios": "Hay {n} originales posibles. Elige uno con doble clic para ver las diferencias.",
     "dif.no_registrado": (
-        "No viene de la extracción (nuevo o renombrado): no tiene original con el que comparar."
+        "No viene de la extracción (nuevo o renombrado): no tiene original con el que comparar.\n"
+        "Elige su carpeta con doble clic para poder crearlo en el origen."
     ),
+    "dif.crear": "No existe en el origen: no hay nada con qué comparar. Al devolverlo se creará en:\n{ruta}",
+    "dif.crear_carpetas.uno": "Antes hay que crear esta carpeta:\n{carpetas}",
+    "dif.crear_carpetas.varios": "Antes hay que crear estas {n} carpetas:\n{carpetas}",
+    "dif.ignorado": "Ignorado: no se compara ni se devuelve.",
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
     "dif.ignorar": "Ignorar espacios y finales de línea",
@@ -767,6 +826,10 @@ ES = {
     "deshacer.solo.varios": "Solo los {n} sin tocar",
     "deshacer.hecho.uno": "1 original restaurado",
     "deshacer.hecho.varios": "{n} originales restaurados",
+    "deshacer.creados.uno": "1 fichero lo creó la devolución: se borrará (y sus carpetas, si quedan vacías).",
+    "deshacer.creados.varios": (
+        "{n} ficheros los creó la devolución: se borrarán (y sus carpetas, si quedan vacías)."
+    ),
     "deshacer.hecho_texto": "En la carpeta de copias siguen tus cambios: los puedes volver a devolver cuando quieras.",
     "deshacer.fallidos": "No se han podido restaurar:\n{ficheros}",
 }

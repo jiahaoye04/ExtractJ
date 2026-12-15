@@ -16,6 +16,44 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [4.1.0] — 2026-12-15 · «Nada se queda fuera»
+
+[Notas de la versión completas →](docs/notas-de-version/4.1.0.md)
+
+### Añadido
+
+- **Devolución forzada**: un fichero que no está en el origen pero cuyo sitio se
+  conoce (por el registro, por su `package` o porque eliges la carpeta) sale como
+  *No está en el origen*. Si lo marcas, al devolver se crea allí. Si faltan
+  carpetas, ExtractJ las enseña y pide permiso antes de crearlas.
+- **Deshacer una devolución forzada** borra el fichero creado y las carpetas que
+  creó, si han quedado vacías.
+- **Ignorar problemas**: con clic derecho o con el botón *Ignorar*, uno o varios a
+  la vez. Se recuerdan en las extracciones siguientes y se gestionan en **Ajustes →
+  Ficheros ignorados**.
+- **Selección múltiple** en la tabla de *Devolver*: `Ctrl`+clic, `Mayús`+clic,
+  `Mayús`+flechas y `Ctrl+A`.
+- **Carpetas con casilla** en *Devolver* y en *Actualizar*: la lista se guarda y
+  las desmarcadas se quedan en ella sin analizarse ni tocarse.
+- **Actualizar varias carpetas a la vez**, con la columna *Carpeta* en la tabla.
+- Un fichero sin original que no es `.java` se puede ubicar con **Elegir
+  carpeta…**.
+
+### Cambiado
+
+- ⚠️ **Lo que no viene de la extracción ya no se ignora solo.** *No registrado*
+  pasa de *Sin cambios* a *Problemas*, y un `.java` nuevo se busca por su
+  `package`: si existe en el origen, se compara; si no, se puede crear.
+- ⚠️ Un original **registrado que ya no existe** pasa de *No encontrado* a *No está
+  en el origen*, y se puede volver a crear o elegir dónde está ahora.
+- ⚠️ ***Actualizar carpeta* cambia los campos «Dentro de» y «Nombre» por una lista
+  de carpetas**, como la de *Devolver*. La Constante se sigue configurando en
+  *Ajustes* y es la primera carpeta de la lista.
+- Entrar desde un reciente deja esa carpeta como la única marcada. Las demás
+  siguen en la lista.
+- El formato de `config.json` pasa al 7 (`carpetas_devolver`,
+  `carpetas_actualizar` e `ignorados`). El 6 se convierte solo.
+
 ## [4.0.0] — 2026-12-07 · «Interfaz nueva»
 
 [Notas de la versión completas →](docs/notas-de-version/4.0.0.md)
@@ -331,6 +369,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[4.1.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.1.0
 [4.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.0.0
 [3.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v3.0.0
 [2.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v2.2.0

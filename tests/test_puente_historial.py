@@ -127,7 +127,7 @@ class Deshacer(CasoPuente):
         self.hacer("extraer", self.formulario((self.ruta("src"), ".java")))
         for n in "AB":
             escribir(os.path.join(self.copia, n + ".java"), "class %s { int x; }\n" % n)
-        self.puente.entrar_devolver([self.copia])
+        self.puente.entrar_carpetas("devolver", [self.copia])
         self.hacer("analizar_devolver")
         self.respuestas = ["aceptar"]
         self.hacer("aplicar", "devolver")

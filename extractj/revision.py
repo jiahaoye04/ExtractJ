@@ -39,30 +39,35 @@ ESTADOS = {
 }
 
 # Estados al devolver al origen. Los MARCABLES son los que se pueden enviar;
-# solo 'cambiado' sale marcado de serie.
+# solo 'cambiado' sale marcado de serie. 'crear' es un fichero que no esta en el
+# origen pero se sabe donde iria: la devolucion forzada lo crea (y las carpetas
+# que falten). 'ignorado', un problema que el usuario ha decidido no ver mas.
 ESTADOS_DEVOLVER = {
     "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho",
     "conflicto": "aviso", "sin_referencia": "aviso", "origen_nuevo": "normal",
-    "no_registrado": "normal", "varios": "aviso", "no_encontrado": "error", "error": "error",
+    "crear": "aviso", "no_registrado": "aviso", "varios": "aviso",
+    "no_encontrado": "error", "error": "error", "ignorado": "normal",
 }
-MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia"}
+MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 
 # Orden de los estados en las tablas: por importancia, no alfabetico. Arriba, lo
 # que pide una decision; abajo, lo que no tiene nada que hacer.
-ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "varios", "no_encontrado",
-                 "error", "devuelto", "actualizado", "origen_nuevo", "no_registrado",
-                 "igual"]
+ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "crear", "varios",
+                 "no_registrado", "no_encontrado", "error", "devuelto", "actualizado",
+                 "origen_nuevo", "ignorado", "igual"]
 
 # Pestanas de las tablas: (clave, estados). None = no depende del estado: 'todos'
 # son todos y 'marcados', los que tienen la casilla puesta.
 _PROBLEMAS = ("varios", "no_encontrado", "error")
+# Al devolver, tambien lo que no esta en el origen. Son los que se pueden ignorar.
+PROBLEMAS_DEVOLVER = ("crear", "no_registrado") + _PROBLEMAS
 GRUPOS_DEVOLVER = [
     ("todos", None),
     ("marcados", None),
     ("pendientes", ("cambiado", "conflicto", "sin_referencia")),
     ("hechos", ("devuelto",)),
-    ("sin_cambios", ("igual", "origen_nuevo", "no_registrado")),
-    ("problemas", _PROBLEMAS),
+    ("sin_cambios", ("igual", "origen_nuevo", "ignorado")),
+    ("problemas", PROBLEMAS_DEVOLVER),
 ]
 GRUPOS_ACTUALIZAR = [
     ("todos", None),
@@ -322,17 +327,120 @@ def estado_devolucion(local_h, origen_h, base_h):
     return "conflicto"             # los dos
 
 
+def carpetas_que_faltan(ruta):
+    """Las carpetas que hay que crear para poder escribir el fichero 'ruta', de
+    fuera hacia dentro. [] si su carpeta ya existe."""
+    faltan = []
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    while carpeta and not os.path.isdir(carpeta):
+        faltan.append(os.path.normpath(carpeta))
+        superior = os.path.dirname(carpeta)
+        if superior == carpeta:
+            break
+        carpeta = superior
+    return faltan[::-1]
+
+
+def destinos_por_package(nombre, paquete, raices):
+    """Donde iria un .java que no existe: raiz + package + nombre.
+
+    Se queda con las raices que ya tienen mas carpetas de esa ruta. Si empatan
+    varias, son varios destinos posibles y el usuario elige."""
+    partes = [p for p in paquete.split(".") if p]
+    mejores, fondo = [], -1
+    for raiz in raices:
+        hondo, carpeta = 0, raiz
+        for parte in partes:
+            carpeta = os.path.join(carpeta, parte)
+            if not os.path.isdir(carpeta):
+                break
+            hondo += 1
+        if hondo > fondo:
+            mejores, fondo = [raiz], hondo
+        elif hondo == fondo:
+            mejores.append(raiz)
+    return _sin_repetidos([os.path.join(r, *partes, nombre) for r in mejores])
+
+
 def evaluar_devolucion(fila):
-    """Rellena huellas y estado de una fila que ya tiene 'origen'."""
+    """Rellena huellas y estado de una fila.
+
+    Con 'origen' se compara. Si ese origen ya no existe, o no hay origen pero si
+    un unico destino posible ('destinos'), la fila pasa a 'crear': la devolucion
+    forzada lo crea alli. Sin nada, 'varios', 'no_registrado' (lo que no viene de
+    la extraccion) o 'no_encontrado'."""
+    if fila["origen"] and not os.path.exists(fila["origen"]):
+        fila["destinos"] = [os.path.normpath(fila["origen"])]
+        fila["origen"], fila["candidatos"] = None, []
     fila["h_local"] = huella_fichero(fila["local"])
     fila["h_origen"] = huella_fichero(fila["origen"]) if fila["origen"] else None
-    if not fila["origen"]:
-        fila["estado"] = "varios" if fila["candidatos"] else "no_encontrado"
-    else:
+    destinos = fila.get("destinos") or []
+    fila["destino"], fila["faltan"] = None, []
+    if fila["origen"]:
         fila["estado"] = estado_devolucion(fila["h_local"], fila["h_origen"],
                                            fila.get("base"))
+    elif fila["candidatos"] or len(destinos) > 1:
+        fila["estado"] = "varios"
+    elif destinos:
+        fila["estado"] = "crear" if fila["h_local"] else "error"
+        fila["destino"] = destinos[0]
+        fila["faltan"] = carpetas_que_faltan(destinos[0])
+    else:
+        fila["estado"] = "no_registrado" if fila.get("suelto") else "no_encontrado"
     fila["marcado"] = fila["estado"] == "cambiado"
     return fila
+
+
+def ubicar_por_package(fila, raices):
+    """Un .java sin original: si existe raiz + package + nombre, ese es; si no,
+    alli iria. Sin raices, o si no es .java, no cambia nada."""
+    if not raices or not fila["nombre"].lower().endswith(".java"):
+        return fila
+    paquete = leer_package(fila["local"])
+    if paquete is None:
+        return fila
+    relativa = paquete.replace(".", os.sep)
+    existentes = [c for c in (os.path.join(r, relativa, fila["nombre"]) for r in raices)
+                  if os.path.isfile(c)]
+    if existentes:
+        fila["candidatos"] = _sin_repetidos(existentes)
+        if len(fila["candidatos"]) == 1:
+            fila["origen"] = fila["candidatos"][0]
+    else:
+        fila["destinos"] = destinos_por_package(fila["nombre"], paquete, raices)
+    fila["via"] = "package"
+    return fila
+
+
+# -- ignorados ---------------------------------------------------------------------
+
+def ruta_ignorado(fila):
+    """La ruta con que se recuerda un fichero ignorado: donde iria, o '' si no se
+    sabe. Sin ruta, se reconoce solo por el nombre."""
+    return fila.get("destino") or fila.get("perdido") or ""
+
+
+def coincide_ignorado(entrada, fila):
+    if entrada.get("nombre", "").lower() != fila["nombre"].lower():
+        return False
+    ruta = entrada.get("ruta") or ""
+    return not ruta or normalizar_ruta(ruta) == normalizar_ruta(ruta_ignorado(fila))
+
+
+def poner_ignorados(filas, ignorados):
+    """Los problemas que estan en la lista pasan a 'ignorado'; los ignorados que
+    ya no estan en ella vuelven a su estado. Devuelve las filas que cambian."""
+    cambiadas = []
+    for fila in filas:
+        if fila["estado"] in PROBLEMAS_DEVOLVER:
+            if any(coincide_ignorado(e, fila) for e in ignorados):
+                fila["antes"], fila["estado"], fila["marcado"] = fila["estado"], "ignorado", False
+                cambiadas.append(fila)
+        elif fila["estado"] == "ignorado":
+            if not any(coincide_ignorado(e, fila) for e in ignorados):
+                fila["estado"], fila["marcado"] = fila.pop("antes", "no_registrado"), False
+                cambiadas.append(fila)
+    return cambiadas
 
 
 def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None):
@@ -358,22 +466,30 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
                     "estado": "no_registrado", "marcado": False}
             origen = origenes.get(nombre)
             if origen:
+                fila["origen"] = os.path.normpath(origen)
                 if os.path.isfile(origen):
-                    fila["origen"] = os.path.normpath(origen)
                     fila["candidatos"] = [fila["origen"]]
                 else:
-                    fila["perdido"] = origen
+                    fila["perdido"] = fila["origen"]    # se puede volver a crear
                 evaluar_devolucion(fila)
+            else:
+                fila.update(suelto=True, via="")
             filas.append(fila)
-        sueltos = [f["nombre"] for f in filas if f["estado"] == "no_registrado"]
+        sueltos = [f["nombre"] for f in filas if f.get("suelto")]
         if sueltos and raices and es_preexistente(carpeta):
             hallados = {}
             for fila in analizar_carpeta(carpeta, raices, excluir, avisar, cancelar,
                                          sueltos):
                 if fila["candidatos"]:
-                    fila["carpeta"], fila["base"] = carpeta, None
+                    fila.update(carpeta=carpeta, base=None, suelto=True)
                     hallados[fila["nombre"]] = evaluar_devolucion(fila)
             filas = [hallados.get(f["nombre"], f) for f in filas]
+        # Lo que no viene de la extraccion y sigue sin original: si es un .java, su
+        # package dice donde esta o donde iria.
+        for fila in filas:
+            comprobar_cancelado(cancelar)
+            if fila.get("suelto") and not fila["candidatos"]:
+                evaluar_devolucion(ubicar_por_package(fila, raices))
         if avisar:
             avisar(tx("analisis.comparando"))
         return anotar_ramas(filas, carpeta)
@@ -383,6 +499,8 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
         comprobar_cancelado(cancelar)
         fila["carpeta"] = carpeta
         fila["base"] = None
+        if not fila["candidatos"]:
+            ubicar_por_package(fila, raices)
         evaluar_devolucion(fila)
     return filas
 
