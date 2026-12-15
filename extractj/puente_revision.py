@@ -7,16 +7,16 @@ from extractj.aplicar import (
     actualizar_ficheros, copia_seguridad, devolver_ficheros, entrada_actualizacion,
     guardar_versiones, registrar_devolucion, separar_movidas,
 )
-from extractj.config import NOMBRE_CONSTANTE_DEFECTO
 from extractj.diferencias import bloques_de_filas, comparar_fuentes, contar_cambios
-from extractj.formulario import limpiar_ruta
 from extractj.git import rama_git
 from extractj.historial import tipo_historial
 from extractj.registro import borrar_carpeta_guardada, firma_fichero, leer_base, leer_registro
 from extractj.revision import (
     ESTADOS, ESTADOS_DEVOLVER, GRUPOS_ACTUALIZAR, GRUPOS_DEVOLVER, MARCABLES_DEVOLVER,
-    analizar_carpeta, analizar_devolucion, aviso_ramas, contar_grupos, en_otra_rama,
-    evaluar_devolucion, fila_en_grupo, limpiar_devoluciones, ordenar_filas, resolver_fila,
+    PROBLEMAS_DEVOLVER, analizar_carpeta, analizar_devolucion, aviso_ramas,
+    carpetas_que_faltan, coincide_ignorado, contar_grupos, en_otra_rama, evaluar_devolucion,
+    fila_en_grupo, limpiar_devoluciones, ordenar_filas, poner_ignorados, resolver_fila,
+    ruta_ignorado,
 )
 from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
@@ -35,7 +35,7 @@ class Revision:
         self.grupos = grupos
         self.filas = []
         self.por_id = {}
-        self.carpeta = ""                    # la analizada, en Actualizar
+        self.carpetas = []                   # las del último análisis
         self.tarea = None                    # el análisis en marcha
 
     def poner(self, filas):
@@ -48,8 +48,9 @@ class Revision:
         return [f for f in self.filas if fila_en_grupo(f, pestana, self.grupos)]
 
     def marcadas(self):
-        return [f for f in self.filas
-                if f["marcado"] and f["estado"] in self.marcables and f["origen"]]
+        """Las que se van a aplicar: con original o, al devolver, para crear."""
+        return [f for f in self.filas if f["marcado"] and f["estado"] in self.marcables
+                and (f["origen"] or f["estado"] == "crear")]
 
     def resumen(self):
         cuenta = {}
@@ -76,29 +77,59 @@ class Revision:
             "via": tx("via." + fila["via"]) if fila["via"] else "",
             "texto_origen": _texto_origen(fila), "copia": fila["local"],
             "original": fila["origen"] or "",
+            "ignorable": self.clave == "devolver" and fila["estado"] in PROBLEMAS_DEVOLVER,
+            "ignorado": fila["estado"] == "ignorado",
+            "elige": _que_se_elige(self.clave, fila),
             "rama": tx("explicacion.rama", antes=fila["rama"], ahora=fila["rama_actual"])
             if en_otra_rama(fila) else "",
         }
 
 
+def _posibles(fila):
+    """Entre qué hay que elegir: los originales que existen o, si no hay ninguno,
+    los sitios donde se podría crear."""
+    return fila["candidatos"] if len(fila["candidatos"]) > 1 else fila.get("destinos") or []
+
+
+def _que_se_elige(clave, fila):
+    """Con «Elegir»: de una «lista»; la «carpeta» donde va lo que no viene de la
+    extracción o se iba a crear; o el «fichero» original."""
+    estado = fila.get("antes", "") if fila["estado"] == "ignorado" else fila["estado"]
+    if len(_posibles(fila)) > 1:
+        return "lista"
+    if clave == "devolver" and estado in ("no_registrado", "crear") and not fila.get("perdido"):
+        return "carpeta"
+    return "fichero"
+
+
 def _texto_origen(fila):
     if fila["origen"]:
         return fila["origen"]
-    if fila.get("perdido"):
-        return tx("origen.perdido", ruta=fila["perdido"])
-    if fila["estado"] == "varios":
-        return tx("origen.varios", n=len(fila["candidatos"]))
-    return tx("origen.no_encontrado") if fila["estado"] == "no_encontrado" else ""
+    estado = fila.get("antes", "") if fila["estado"] == "ignorado" else fila["estado"]
+    if estado == "crear":
+        return plural("origen.crear", len(fila["faltan"]), ruta=fila["destino"]) \
+            if fila["faltan"] else tx("origen.crear_sin_carpetas", ruta=fila["destino"])
+    if estado == "varios":
+        return tx("origen.varios", n=len(_posibles(fila)))
+    if estado == "no_registrado":
+        return tx("origen.no_registrado")
+    return tx("origen.no_encontrado") if estado == "no_encontrado" else ""
 
 
 def _sin_comparar(fila):
     """Por qué no hay con qué comparar una fila, o ''."""
     if fila["origen"]:
         return ""
-    if fila.get("perdido"):
-        return tx("dif.perdido", ruta=fila["perdido"])
+    if fila["estado"] == "ignorado":
+        return tx("dif.ignorado")
+    if fila["estado"] == "crear":
+        texto = tx("dif.crear", ruta=fila["destino"])
+        if fila["faltan"]:
+            texto += "\n\n" + plural("dif.crear_carpetas", len(fila["faltan"]),
+                                      carpetas="\n".join(fila["faltan"]))
+        return texto
     if fila["estado"] == "varios":
-        return tx("dif.varios", n=len(fila["candidatos"]))
+        return tx("dif.varios", n=len(_posibles(fila)))
     return tx("dif.no_registrado" if fila["estado"] == "no_registrado" else "dif.no_encontrado")
 
 
@@ -125,8 +156,6 @@ class PuenteRevision:
             "devolver": Revision("devolver", ESTADOS_DEVOLVER, MARCABLES_DEVOLVER, GRUPOS_DEVOLVER),
             "actualizar": Revision("actualizar", ESTADOS, {"cambiado"}, GRUPOS_ACTUALIZAR),
         }
-        self._carpetas = []                  # las de Devolver
-        self._carpeta_propuesta = ""         # la que se puso sola, si nadie ha tocado nada
 
     # ------------------------------------------------------------------ tabla
     def ver_revision(self, seccion, pestana):
@@ -152,6 +181,29 @@ class PuenteRevision:
                 if not valor or fila["estado"] == "cambiado":
                     fila["marcado"] = bool(valor)
             return self.ver_revision(seccion, pestana)
+
+    # --------------------------------------------------------------- ignorar
+    def ignorar(self, quienes, valor):
+        """Ignora (o deja de ignorar) los problemas elegidos en Devolver. Se guarda en
+        la configuración: sirve también en las extracciones siguientes."""
+        with self._cerrojo:
+            r, cfg = self._revisiones["devolver"], self._cfg
+            filas = [r.por_id[q] for q in quienes if q in r.por_id]
+            if valor:
+                cfg.ignorar([{"nombre": f["nombre"], "ruta": ruta_ignorado(f)}
+                             for f in filas if f["estado"] in PROBLEMAS_DEVOLVER])
+            else:
+                quitar = [f for f in filas if f["estado"] == "ignorado"]
+                cfg.ignorados = [e for e in cfg.ignorados
+                                 if not any(coincide_ignorado(e, f) for f in quitar)]
+            cambiadas = poner_ignorados(r.filas, cfg.ignorados)
+            self._guardar()
+            return {**r.resumen(), "cambiadas": len(cambiadas)}
+
+    def _repasar_ignorados(self):
+        """Tras cambiar la lista desde Ajustes."""
+        with self._cerrojo:
+            poner_ignorados(self._revisiones["devolver"].filas, self._cfg.ignorados)
 
     # ------------------------------------------------------------ diferencias
     def diferencias(self, tarea, seccion, quien, modo, forzar, vista):
@@ -205,30 +257,41 @@ class PuenteRevision:
         """Entre los candidatos si hay varios y, si no, con el diálogo de Windows."""
         self._lanzar(tarea, lambda t: self._elegir_original(t, self._revisiones[seccion], quien))
 
+    def _inicial(self, ruta):
+        """La carpeta más cercana a `ruta` que exista, para abrir un diálogo."""
+        carpeta = os.path.dirname(ruta or "")
+        while carpeta and not os.path.isdir(carpeta) and os.path.dirname(carpeta) != carpeta:
+            carpeta = os.path.dirname(carpeta)
+        return carpeta if carpeta and os.path.isdir(carpeta) else \
+            next(iter(self._raices()), directorio_programa())
+
     def _elegir_original(self, tarea, revision, quien):
+        """Entre varios, de la lista. Si no viene de la extracción (o lo que no está se
+        iba a crear), se elige la carpeta donde va; si no, el fichero original."""
         fila = revision.por_id.get(quien)
         if not fila:
             return False
-        if fila["estado"] == "no_registrado":
-            tarea.avisar(tx("original.no_tiene"), tx("original.no_registrado"))
-            return False
-        if len(fila["candidatos"]) > 1:
+        posibles, elige = _posibles(fila), _que_se_elige(revision.clave, fila)
+        if elige == "lista":
+            de_crear = posibles is not fila["candidatos"]
             elegido = tarea.preguntar(
                 "lista", titulo=tx("original.varios", nombre=fila["nombre"]),
-                texto=tx("original.varios_texto"), opciones=fila["candidatos"],
-                elegida=fila["origen"] or fila["candidatos"][0], boton=tx("comun.aceptar"))
+                texto=tx("original.destinos_texto" if de_crear else "original.varios_texto"),
+                opciones=posibles, elegida=fila["origen"] or posibles[0], boton=tx("comun.aceptar"))
+        elif elige == "carpeta":
+            carpeta = self._ventana.elegir_carpeta(self._inicial(fila.get("destino") or ""))
+            elegido = os.path.join(carpeta, fila["nombre"]) if carpeta else ""
         else:
-            inicial = os.path.dirname(fila["origen"] or fila.get("perdido") or "")
-            if not os.path.isdir(inicial):
-                inicial = next(iter(self._raices()), directorio_programa())
-            elegido = self._ventana.elegir_fichero(inicial)
+            elegido = self._ventana.elegir_fichero(self._inicial(
+                fila["origen"] or fila.get("perdido") or ""))
         if not elegido:
             return False
         if normalizar_ruta(elegido) == normalizar_ruta(fila["local"]):
             tarea.avisar(tx("comun.no_se_puede"), tx("original.es_la_copia"), "error")
             return False
-        nueva = {**fila, "origen": os.path.normpath(elegido)}
+        nueva = {**fila, "origen": os.path.normpath(elegido), "destinos": []}
         nueva.pop("perdido", None)
+        nueva.pop("antes", None)
         if revision.clave == "devolver":
             nueva["via"] = "elegido"
             evaluar_devolucion(nueva)
@@ -236,9 +299,10 @@ class PuenteRevision:
             resolver_fila(nueva, elegido)
             if nueva["via"] != "package" or nueva["origen"] not in nueva["candidatos"]:
                 nueva["via"] = "elegido"
-        nueva["rama_actual"] = rama_git(os.path.dirname(nueva["origen"]))
+        nueva["rama_actual"] = rama_git(os.path.dirname(nueva["origen"] or nueva["destino"]))
         with self._cerrojo:                  # de una vez: la página puede estar mirando
             fila.pop("perdido", None)
+            fila.pop("antes", None)
             fila.update(nueva)
         return True
 
@@ -246,7 +310,7 @@ class PuenteRevision:
         return [r for r in self._cfg.raices_busqueda if os.path.isdir(r)]
 
     # --------------------------------------------------------------- analizar
-    def _analizar(self, tarea, revision, trabajo, carpeta=""):
+    def _analizar(self, tarea, revision, trabajo, carpetas):
         """`trabajo(avisar, cancelar)` devuelve las filas. Un análisis abandonado no
         cambia nada: solo cuenta el último."""
         with self._cerrojo:
@@ -258,21 +322,42 @@ class PuenteRevision:
         filas = trabajo(lambda texto: tarea.progreso(texto=texto), tarea.cancelada)
         with self._cerrojo:
             comprobar_cancelado(tarea.cancelada)
+            if revision.clave == "devolver":
+                poner_ignorados(filas, self._cfg.ignorados)
             revision.poner(filas)
-            revision.carpeta = carpeta
+            revision.carpetas = list(carpetas)
             revision.tarea = None
         return len(filas)
 
-    # --------------------------------------------------- Devolver: las carpetas
-    def _ver_carpetas(self, error=""):
+    # -------------------------------------------------- las carpetas de cada pantalla
+    # Devolver y Actualizar tienen su lista de carpetas, guardada en la configuración.
+    # Cada una con su casilla: las desmarcadas se quedan apuntadas, pero no se analizan
+    # ni se tocan.
+    def _lista(self, seccion):
+        cfg = self._cfg
+        if seccion == "actualizar" and cfg.carpetas_actualizar is None:
+            cfg.carpetas_actualizar = [{"ruta": cfg.carpeta_constante(), "activa": True}]
+        return cfg.carpetas_devolver if seccion == "devolver" else cfg.carpetas_actualizar
+
+    def _activas(self, seccion):
+        return [c["ruta"] for c in self._lista(seccion) if c["activa"]]
+
+    def _ver_carpetas(self, seccion, error=""):
         carpetas = []
-        for carpeta in self._carpetas:
-            registro = leer_registro(carpeta) or ({}, {})
-            nota = ("no_existe" if not os.path.isdir(carpeta) else "con_registro" if registro[1]
-                    else "sin_huellas" if registro[0] else "sin_registro")
-            carpetas.append({"ruta": carpeta, "nota": tx("nota_carpeta." + nota),
+        for c in self._lista(seccion):
+            ruta = c["ruta"]
+            if not os.path.isdir(ruta):
+                nota = "no_existe"
+            elif seccion == "actualizar":
+                nota = "con_registro" if leer_registro(ruta) else "sin_registro_actualizar"
+            else:
+                registro = leer_registro(ruta) or ({}, {})
+                nota = ("con_registro" if registro[1] else "sin_huellas" if registro[0]
+                        else "sin_registro")
+            carpetas.append({"ruta": ruta, "activa": c["activa"], "nota": tx("nota_carpeta." + nota),
                              "mal": nota == "no_existe"})
-        return {"carpetas": carpetas, "error": error}
+        return {"carpetas": carpetas, "error": error,
+                "raices": [{"ruta": r, "existe": os.path.isdir(r)} for r in self._cfg.raices_busqueda]}
 
     def _ultima_extraccion(self):
         """La carpeta de la extracción más reciente que siga en el disco, o ''."""
@@ -282,66 +367,101 @@ class PuenteRevision:
                 return destino
         return ""
 
-    def _sumar_carpeta(self, ruta):
+    def _sumar_carpeta(self, seccion, ruta, activa=True):
         ruta = os.path.normpath(ruta)
-        if normalizar_ruta(ruta) not in map(normalizar_ruta, self._carpetas):
-            self._carpetas.append(ruta)
-        self._carpeta_propuesta = ""
+        lista = self._lista(seccion)
+        for c in lista:
+            if normalizar_ruta(c["ruta"]) == normalizar_ruta(ruta):
+                c["activa"] = c["activa"] or activa
+                return
+        lista.append({"ruta": ruta, "activa": activa})
 
-    def entrar_devolver(self, carpetas):
-        """Al entrar. Con carpetas, se cambia lo que hubiera por ellas. Si no hay nada
-        puesto, se propone la última extracción."""
+    def _quitar_filas(self, seccion, rutas):
+        r = self._revisiones[seccion]
+        fuera = {normalizar_ruta(x) for x in rutas}
+        r.poner([f for f in r.filas if normalizar_ruta(f.get("carpeta", "")) not in fuera])
+
+    def entrar_carpetas(self, seccion, carpetas):
+        """Al entrar. Con carpetas (desde un reciente o al extraer), esas quedan como
+        las únicas marcadas; las demás siguen en la lista. Si la lista de Devolver
+        está vacía, se propone la última extracción."""
         with self._cerrojo:
+            lista = self._lista(seccion)         # la de Actualizar empieza con la Constante
             if carpetas:
-                self._carpetas = []
-            for carpeta in carpetas:
-                self._sumar_carpeta(carpeta)
-            sin_tocar = not self._carpetas or (
-                self._carpetas == [self._carpeta_propuesta]
-                and not self._revisiones["devolver"].filas)
-            if sin_tocar:
+                for c in lista:
+                    c["activa"] = False
+                for carpeta in carpetas:
+                    self._sumar_carpeta(seccion, carpeta)
+                self._quitar_filas(seccion, [c["ruta"] for c in self._lista(seccion)
+                                             if not c["activa"]])
+            elif seccion == "devolver" and not lista:
                 ultima = self._ultima_extraccion()
-                self._carpetas = [ultima] if ultima else []
-                self._carpeta_propuesta = ultima
-            return self._ver_carpetas()
+                if ultima:
+                    self._sumar_carpeta(seccion, ultima)
+            self._guardar()
+            return self._ver_carpetas(seccion)
 
-    def sumar_carpeta(self, cual, ruta=""):
+    def sumar_carpeta(self, seccion, cual, ruta=""):
         """`cual`: la elegida («ruta»), la última extracción o la Constante."""
         with self._cerrojo:
             if cual == "ultima":
                 ruta = self._ultima_extraccion()
                 if not ruta:
-                    return self._ver_carpetas(tx("devolver.sin_ultima"))
+                    return self._ver_carpetas(seccion, tx("devolver.sin_ultima"))
             elif cual == "constante":
                 ruta = self._cfg.carpeta_constante()
                 if not os.path.isdir(ruta):
-                    return self._ver_carpetas(tx("devolver.sin_constante", ruta=ruta))
-            self._sumar_carpeta(ruta)
-            return self._ver_carpetas()
+                    return self._ver_carpetas(seccion, tx("devolver.sin_constante", ruta=ruta))
+            self._sumar_carpeta(seccion, ruta)
+            self._guardar()
+            return self._ver_carpetas(seccion)
 
-    def quitar_carpeta(self, ruta):
+    def quitar_carpeta(self, seccion, ruta):
         """Con ella se van sus filas."""
         with self._cerrojo:
-            self._carpetas = [c for c in self._carpetas if c != ruta]
-            self._carpeta_propuesta = ""
-            r = self._revisiones["devolver"]
-            r.poner([f for f in r.filas if normalizar_ruta(f["carpeta"]) != normalizar_ruta(ruta)])
-            return self._ver_carpetas()
+            lista = self._lista(seccion)
+            lista[:] = [c for c in lista if c["ruta"] != ruta]
+            self._quitar_filas(seccion, [ruta])
+            self._guardar()
+            return self._ver_carpetas(seccion)
 
+    def activar_carpeta(self, seccion, ruta, valor):
+        """Desmarcada, sus filas salen de la tabla. Al volver a marcarla, la página
+        vuelve a analizar."""
+        with self._cerrojo:
+            for c in self._lista(seccion):
+                if c["ruta"] == ruta:
+                    c["activa"] = bool(valor)
+            if not valor:
+                self._quitar_filas(seccion, [ruta])
+            self._guardar()
+            return self._ver_carpetas(seccion)
+
+    def _carpetas_para_analizar(self, tarea, seccion):
+        """Las marcadas, o None tras avisar de por qué no se puede."""
+        titulo = tx("analisis.no_se_puede")
+        with self._cerrojo:
+            hay, carpetas = bool(self._lista(seccion)), self._activas(seccion)
+        if not carpetas:
+            return tarea.avisar(titulo, tx("carpetas.ninguna_marcada" if hay
+                                           else "carpetas.ninguna." + seccion))
+        faltan = [c for c in carpetas if not os.path.isdir(c)]
+        if faltan:
+            return tarea.avisar(titulo, tx("carpetas.no_existen", carpetas="\n".join(faltan)),
+                                "error")
+        return carpetas
+
+    # ------------------------------------------------------------ Devolver: analizar
     def analizar_devolver(self, tarea):
         """El resultado es el número de ficheros, o None si no se ha podido analizar."""
         self._lanzar(tarea, self._analizar_devolver)
 
     def _analizar_devolver(self, tarea):
-        titulo = tx("analisis.no_se_puede")
-        with self._cerrojo:
-            carpetas, raices = list(self._carpetas), self._raices()
-            self._carpeta_propuesta = ""
+        carpetas = self._carpetas_para_analizar(tarea, "devolver")
         if not carpetas:
-            return tarea.avisar(titulo, tx("devolver.falta_carpeta"))
-        faltan = [c for c in carpetas if not os.path.isdir(c)]
-        if faltan:
-            return tarea.avisar(titulo, tx("devolver.no_existen", carpetas="\n".join(faltan)), "error")
+            return None
+        with self._cerrojo:
+            raices = self._raices()
         sin_registro = [c for c in carpetas if not (leer_registro(c) or ({},))[0]]
         if sin_registro and not raices:
             tarea.avisar(tx("devolver.sin_registro"), tx(
@@ -354,48 +474,18 @@ class PuenteRevision:
                 avisar(tx("analisis.carpeta", carpeta=nombre_carpeta(carpeta)))
                 filas += analizar_devolucion(carpeta, raices, excluir, avisar, cancelar)
             return filas
-        n = self._analizar(tarea, self._revisiones["devolver"], trabajo)
+        n = self._analizar(tarea, self._revisiones["devolver"], trabajo, carpetas)
         if not n:
             tarea.avisar(tx("analisis.vacio"), tx("devolver.vacias"))
         return n
 
-    # -------------------------------------------------- Actualizar: la carpeta
-    @staticmethod
-    def _carpeta_a_actualizar(base, nombre):
-        base, nombre = limpiar_ruta(base), limpiar_ruta(nombre)
-        return os.path.normpath(os.path.join(base, nombre)) if base and nombre else ""
-
-    def ver_actualizar(self, base, nombre):
-        """Lo que se lee bajo los campos, y dónde se van a buscar los originales."""
-        carpeta = self._carpeta_a_actualizar(base, nombre)
-        aviso = ("actualizar.falta" if not carpeta else "actualizar.se_actualizara"
-                 if os.path.isdir(carpeta) else "actualizar.no_existe")
-        with self._cerrojo:
-            raices = list(self._cfg.raices_busqueda)
-        return {"aviso": tx(aviso), "carpeta": carpeta,
-                "raices": [{"ruta": r, "existe": os.path.isdir(r)} for r in raices]}
-
-    def partir_carpeta(self, ruta):
-        """Dónde está y cómo se llama, que es como se escribe en la página."""
-        return list(os.path.split(os.path.normpath(ruta)))
-
-    def recordar_constante(self, base, nombre):
-        """Si la ruta es la de destino se guarda vacía: así sigue al destino."""
-        base = limpiar_ruta(base)
-        with self._cerrojo:
-            cfg = self._cfg
-            igual = base and cfg.destino and normalizar_ruta(base) == normalizar_ruta(cfg.destino)
-            cfg.constante_base = "" if igual else base
-            cfg.constante_nombre = limpiar_ruta(nombre) or NOMBRE_CONSTANTE_DEFECTO
-            self._guardar()
-            return self._ajustes()
-
-    def analizar_actualizar(self, tarea, base, nombre):
+    # ---------------------------------------------------------- Actualizar: analizar
+    def analizar_actualizar(self, tarea):
         """El resultado es el número de ficheros, o None si no se ha podido analizar."""
-        self._lanzar(tarea, lambda t: self._analizar_actualizar(t, base, nombre))
+        self._lanzar(tarea, self._analizar_actualizar)
 
-    def _analizar_actualizar(self, tarea, base, nombre):
-        titulo, carpeta = tx("analisis.no_se_puede"), self._carpeta_a_actualizar(base, nombre)
+    def _analizar_actualizar(self, tarea):
+        titulo = tx("analisis.no_se_puede")
         with self._cerrojo:
             raices, almacen = list(self._cfg.raices_busqueda), self._cfg.almacen()
         if not raices:
@@ -404,12 +494,20 @@ class PuenteRevision:
         if faltan:
             return tarea.avisar(titulo, tx("actualizar.raices_no_existen",
                                            carpetas="\n".join(faltan)), "error")
-        if not os.path.isdir(carpeta):
-            return tarea.avisar(titulo, tx("actualizar.carpeta_no_existe",
-                                           ruta=carpeta or tx("comun.sin_ruta")), "error")
-        self.recordar_constante(base, nombre)
-        n = self._analizar(tarea, self._revisiones["actualizar"], lambda avisar, cancelar:
-                           analizar_carpeta(carpeta, raices, [almacen], avisar, cancelar), carpeta)
+        carpetas = self._carpetas_para_analizar(tarea, "actualizar")
+        if not carpetas:
+            return None
+
+        def trabajo(avisar, cancelar):
+            filas = []
+            for carpeta in carpetas:
+                avisar(tx("analisis.carpeta", carpeta=nombre_carpeta(carpeta)))
+                otras = [c for c in carpetas if c != carpeta]
+                for fila in analizar_carpeta(carpeta, raices, [almacen] + otras, avisar, cancelar):
+                    fila["carpeta"] = carpeta
+                    filas.append(fila)
+            return filas
+        n = self._analizar(tarea, self._revisiones["actualizar"], trabajo, carpetas)
         if not n:
             tarea.avisar(tx("analisis.vacio"), tx("actualizar.vacia"))
         return n
@@ -420,54 +518,80 @@ class PuenteRevision:
         self._lanzar(tarea, getattr(self, "_aplicar_" + seccion))
 
     def _aplicar_actualizar(self, tarea):
+        """Carpeta a carpeta: actualiza lo marcado y apunta el original de cada fichero,
+        aunque no haya nada marcado. Antes de tocar nada se guardan, de todas, las
+        versiones que se van a sustituir."""
         r, cfg = self._revisiones["actualizar"], self._cfg
-        carpeta, marcadas = r.carpeta, r.marcadas()
-        if not os.path.isdir(carpeta):
-            return tarea.avisar(tx("comun.no_se_puede"), tx("actualizar.ya_no_existe", ruta=carpeta),
-                                "error")
+        carpetas = [c for c in r.carpetas if any(normalizar_ruta(f["carpeta"]) == normalizar_ruta(c)
+                                                 and f["origen"] for f in r.filas)]
+        perdidas = [c for c in carpetas if not os.path.isdir(c)]
+        if perdidas:
+            return tarea.avisar(tx("comun.no_se_puede"), tx(
+                "actualizar.ya_no_existe", carpetas="\n".join(perdidas)), "error")
         self._parar_revision()
-        guardar, guardado = bool(marcadas and cfg.max_guardados), None
+        todas = r.marcadas()
+        trabajo = []                         # (carpeta, sus filas, sus marcadas)
+        for carpeta in carpetas:
+            suyas = [f for f in r.filas if normalizar_ruta(f["carpeta"]) == normalizar_ruta(carpeta)]
+            trabajo.append((carpeta, suyas, [f for f in todas if f in suyas]))
+
+        guardar, guardados, errores = bool(todas and cfg.max_guardados), {}, []
         if guardar:
             tarea.progreso(texto=tx("actualizar.guardando"))
             with self._sin_interrumpir():
-                guardado, error = guardar_versiones(carpeta, marcadas, cfg.almacen())
-            if error and not tarea.confirmar(
-                    tx("actualizar.sin_copia"), tx("actualizar.sin_copia_texto", error=error),
+                for carpeta, _, marcadas in trabajo:
+                    if marcadas:
+                        guardado, error = guardar_versiones(carpeta, marcadas, cfg.almacen())
+                        if error:
+                            errores.append("%s: %s" % (carpeta, error))
+                        else:
+                            guardados[carpeta] = guardado
+            if errores and not tarea.confirmar(
+                    tx("actualizar.sin_copia"), tx("actualizar.sin_copia_texto",
+                                                   error="\n".join(errores)),
                     tx("actualizar.sin_copia_boton"), por_defecto=False):
+                for guardado in guardados.values():
+                    borrar_carpeta_guardada(guardado["carpeta"])
                 return None
-        with self._sin_interrumpir():
-            n, fallidos, error_registro = actualizar_ficheros(
-                carpeta, r.filas, marcadas, lambda i, nombre: tarea.avanzar(
-                    i, len(marcadas), tx("extraer.copiando", nombre=nombre)))
-            entrada = entrada_actualizacion(carpeta)
-            with self._cerrojo:
-                cfg.anadir_reciente(entrada, tipo="actualizacion")
-                if guardado:
-                    cfg.asignar_guardado(entrada, guardado, tipo="actualizacion")
-                cfg.anadir_historial_actualizacion(carpeta, n)
-                self._guardar()
 
-        partes = [tx("actualizar.hecho_en", carpeta=carpeta)]
-        if not marcadas:
-            partes = [tx("actualizar.solo_registro", carpeta=carpeta)]
-        elif guardado:
-            partes.append(tx("actualizar.viejas_en", carpeta=guardado["carpeta"]))
-        elif not guardar:
-            partes.append(tx("actualizar.viejas_no"))
-        if fallidos:
-            partes.append(tx("actualizar.fallidos", ficheros=lista_corta(fallidos)))
-        if error_registro:
-            partes.append(tx("actualizar.error_registro", error=error_registro))
+        total, partes, problemas = 0, [], bool(errores)
+        with self._sin_interrumpir():
+            for carpeta, suyas, marcadas in trabajo:
+                n, fallidos, error_registro = actualizar_ficheros(
+                    carpeta, suyas, marcadas, lambda i, nombre: tarea.avanzar(
+                        i, len(marcadas), tx("extraer.copiando", nombre=nombre)))
+                guardado = guardados.get(carpeta)
+                entrada = entrada_actualizacion(carpeta)
+                with self._cerrojo:
+                    cfg.anadir_reciente(entrada, tipo="actualizacion")
+                    if guardado:
+                        cfg.asignar_guardado(entrada, guardado, tipo="actualizacion")
+                    cfg.anadir_historial_actualizacion(carpeta, n)
+                    self._guardar()
+                total += n
+                parte = [tx("actualizar.hecho_en", carpeta=carpeta) if marcadas
+                         else tx("actualizar.solo_registro", carpeta=carpeta)]
+                if guardado:
+                    parte.append(tx("actualizar.viejas_en", carpeta=guardado["carpeta"]))
+                elif marcadas and not guardar:
+                    parte.append(tx("actualizar.viejas_no"))
+                if fallidos:
+                    parte.append(tx("actualizar.fallidos", ficheros=lista_corta(fallidos)))
+                if error_registro:
+                    parte.append(tx("actualizar.error_registro", error=error_registro))
+                problemas = problemas or bool(fallidos or error_registro)
+                partes.append("\n".join(parte))
+
         tarea.progreso(hecho=True)
-        tarea.avisar(plural("actualizar.hecho", n) if marcadas else tx("actualizar.registrado"),
-                     "\n\n".join(partes), "aviso" if fallidos or error_registro else "hecho")
+        tarea.avisar(plural("actualizar.hecho", total) if todas else tx("actualizar.registrado"),
+                     "\n\n".join(partes), "aviso" if problemas else "hecho")
         return {"grupos": self._grupos()}
 
     # -------------------------------------------------------- aplicar: devolver
     def _aplicar_devolver(self, tarea):
         r, cfg = self._revisiones["devolver"], self._cfg
-        marcadas = r.marcadas()
-        if not marcadas or not self._confirmar_devolver(tarea, marcadas):
+        marcadas = self._confirmar_devolver(tarea, r.marcadas()) if r.marcadas() else None
+        if not marcadas:
             return None
         self._parar_revision()
         with self._sin_interrumpir():
@@ -487,7 +611,8 @@ class PuenteRevision:
                             [(f["origen"], f["nombre"]) for f in tocadas], copia["carpeta"])
                     for fila in devueltas:
                         fila.update(estado="devuelto", marcado=False, h_origen=fila["h_local"],
-                                    base=fila["h_local"])
+                                    base=fila["h_local"], candidatos=[fila["origen"]],
+                                    destino=None, destinos=[], faltan=[], suelto=False)
                     self._guardar()
                 if not tocadas:
                     borrar_carpeta_guardada(copia["carpeta"])
@@ -498,8 +623,15 @@ class PuenteRevision:
             return tarea.avisar(tx("devolver.nada"), tx("devolver.sin_copia", error=error), "error")
 
         partes = []
-        if tocadas:
+        creados = [f for f in devueltas if f["creado"]]
+        if creados:
+            carpetas_nuevas = sum(len(f["creadas"]) for f in creados)
+            partes.append(plural("devolver.creados", len(creados)) + (
+                " " + plural("devolver.carpetas_creadas", carpetas_nuevas)
+                if carpetas_nuevas else ""))
+        if any(not f["creado"] for f in tocadas):
             partes.append(tx("devolver.copia_en", carpeta=copia["carpeta"]))
+        if tocadas:
             partes.append(tx("devolver.se_puede_deshacer", n=cfg.devoluciones_max,
                              dias=plural("dias", cfg.devoluciones_dias)))
         if movidas:
@@ -514,11 +646,13 @@ class PuenteRevision:
         return {"grupos": self._grupos()}
 
     def _confirmar_devolver(self, tarea, marcadas):
+        """Las filas que se devuelven al final, o None si se cancela."""
         # La rama se vuelve a mirar ahora: puede haber cambiado desde el análisis
         cache = {}
         with self._cerrojo:
             for fila in marcadas:
-                fila["rama_actual"] = rama_git(os.path.dirname(fila["origen"]), cache)
+                fila["rama_actual"] = rama_git(os.path.dirname(fila["origen"] or fila["destino"]),
+                                               cache)
         ajenas = [f for f in marcadas if en_otra_rama(f)]
         if ajenas:
             lista = lista_corta([tx("devolver.otra_rama_linea", nombre=f["nombre"], antes=f["rama"],
@@ -527,9 +661,42 @@ class PuenteRevision:
                     tx("devolver.otra_rama"), plural("devolver.otra_rama_texto", len(ajenas),
                                                      ficheros=lista),
                     tx("devolver.igualmente"), por_defecto=False):
-                return False
-        arriesgadas = ["· " + f["nombre"] for f in marcadas if f["estado"] != "cambiado"]
-        return not arriesgadas or tarea.confirmar(
-            tx("devolver.arriesgado"), plural("devolver.arriesgado_texto", len(arriesgadas),
-                                              ficheros=lista_corta(arriesgadas)),
-            tx("devolver.sobrescribir"))
+                return None
+        arriesgadas = ["· " + f["nombre"] for f in marcadas
+                       if f["estado"] not in ("cambiado", "crear")]
+        if arriesgadas and not tarea.confirmar(
+                tx("devolver.arriesgado"), plural("devolver.arriesgado_texto", len(arriesgadas),
+                                                  ficheros=lista_corta(arriesgadas)),
+                tx("devolver.sobrescribir")):
+            return None
+        return self._confirmar_crear(tarea, marcadas)
+
+    def _confirmar_crear(self, tarea, marcadas):
+        """Lo que no está en el origen solo se crea, con sus carpetas, si se acepta.
+        Se puede devolver solo lo demás."""
+        nuevas = [f for f in marcadas if f["estado"] == "crear"]
+        if not nuevas:
+            return marcadas
+        carpetas, vistas = [], set()
+        with self._cerrojo:
+            for fila in nuevas:
+                fila["faltan"] = carpetas_que_faltan(fila["destino"])
+                for carpeta in fila["faltan"]:
+                    if normalizar_ruta(carpeta) not in vistas:
+                        vistas.add(normalizar_ruta(carpeta))
+                        carpetas.append(carpeta)
+        texto = plural("devolver.crear_texto", len(nuevas), ficheros=lista_corta(
+            [tx("devolver.crear_linea", nombre=f["nombre"], ruta=f["destino"]) for f in nuevas]))
+        if carpetas:
+            texto += "\n\n" + plural("devolver.crear_carpetas", len(carpetas),
+                                      carpetas=lista_corta(carpetas))
+        resto = [f for f in marcadas if f["estado"] != "crear"]
+        botones = [("crear", tx("devolver.crear_boton_carpetas" if carpetas else "devolver.crear_boton"))]
+        if resto:
+            botones.append(("resto", plural("devolver.solo_resto", len(resto))))
+        botones.append(("cancelar", tx("comun.cancelar")))
+        eleccion = tarea.elegir(tx("devolver.crear_titulo_carpetas" if carpetas
+                                   else "devolver.crear_titulo"), texto, botones, "cancelar")
+        if eleccion == "resto":
+            return resto
+        return marcadas if eleccion == "crear" else None

@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import stat
 import time
 from datetime import datetime
 
@@ -13,7 +14,9 @@ from extractj.registro import (
     FIRMA_PROGRAMA, MARCADOR_GUARDADO, actualizar_base, borrar_carpeta,
     escribir_registro_origenes, huella_fichero, leer_registro, leer_registro_completo,
 )
-from extractj.revision import CARPETA_DEVOLUCIONES, SUBCARPETA_ANTES_DESHACER, nombre_unico
+from extractj.revision import (
+    CARPETA_DEVOLUCIONES, SUBCARPETA_ANTES_DESHACER, carpetas_que_faltan, nombre_unico,
+)
 from extractj.rutas import nombre_carpeta, normalizar_ruta
 
 
@@ -111,11 +114,16 @@ def _poner_al_dia(carpeta, filas, hechas):
 
 def separar_movidas(filas):
     """(validas, movidas): las movidas han cambiado desde el analisis, por un lado
-    o por el otro, y no se tocan."""
+    o por el otro, y no se tocan. Un fichero que se iba a crear se ha movido si
+    ahora ya existe."""
     validas, movidas = [], []
     for fila in filas:
-        igual = (huella_fichero(fila["local"]) == fila["h_local"]
-                 and huella_fichero(fila["origen"]) == fila["h_origen"])
+        if fila["estado"] == "crear":
+            igual = (huella_fichero(fila["local"]) == fila["h_local"]
+                     and not os.path.lexists(fila["destino"]))
+        else:
+            igual = (huella_fichero(fila["local"]) == fila["h_local"]
+                     and huella_fichero(fila["origen"]) == fila["h_origen"])
         (validas if igual else movidas).append(fila)
     return validas, movidas
 
@@ -131,6 +139,12 @@ def copia_seguridad(filas, almacen):
                                 ahora.strftime("%Y-%m-%d_%H-%M-%S") + "_Devolucion")
         for fila in filas:
             fila["aplicado"] = False
+            # Lo que se crea no tiene original que guardar: deshacer es borrarlo
+            fila["creado"] = fila["estado"] == "crear"
+            fila["creadas"] = []
+            if fila["creado"]:
+                fila["guardado_como"] = ""
+                continue
             fila["guardado_como"] = nombre_unico(carpeta, fila["nombre"], usados)
             shutil.copy2(fila["origen"], os.path.join(carpeta, fila["guardado_como"]))
         copia = {"carpeta": carpeta, "fecha": ahora, "filas": filas}
@@ -142,32 +156,74 @@ def copia_seguridad(filas, almacen):
     return copia, None
 
 
+def _ficha_devuelta(carpeta, f):
+    """Lo que apunta el marcador de cada fichero. Uno creado no tiene copia: en
+    'huella_previa' va la referencia que tenia el registro (para dejarlo como
+    estaba al deshacer) y se apuntan las carpetas que se crearon."""
+    ficha = {
+        "nombre": f["guardado_como"],
+        "original": f["origen"] or f["destino"],
+        "copia": f["local"],
+        "carpeta_copia": f["carpeta"],
+        "nombre_copia": f["nombre"],
+        "huella_previa": f.get("base") if f["creado"] else f["h_origen"],
+        "huella_nueva": f["h_local"],
+        "bytes": 0 if f["creado"] else os.path.getsize(os.path.join(carpeta, f["guardado_como"])),
+        "aplicado": f["aplicado"],
+    }
+    if f["creado"]:
+        ficha.update(creado=True, carpetas_creadas=list(f["creadas"]),
+                     registrado=bool(f.get("perdido")))
+    return ficha
+
+
 def _marcar_copia(copia):
     carpeta, ahora = copia["carpeta"], copia["fecha"]
     _escribir_marcador(carpeta, {
         "tipo": "devolucion",
         "fecha": ahora.strftime("%d/%m/%Y %H:%M:%S"),
         "marca_tiempo": time.mktime(ahora.timetuple()),
-        "ficheros": [{
-            "nombre": f["guardado_como"],
-            "original": f["origen"],
-            "copia": f["local"],
-            "carpeta_copia": f["carpeta"],
-            "nombre_copia": f["nombre"],
-            "huella_previa": f["h_origen"],
-            "huella_nueva": f["h_local"],
-            "bytes": os.path.getsize(os.path.join(carpeta, f["guardado_como"])),
-            "aplicado": f["aplicado"],
-        } for f in copia["filas"]],
+        "ficheros": [_ficha_devuelta(carpeta, f) for f in copia["filas"]],
     })
 
 
+def _crear_en_origen(fila):
+    """Crea las carpetas que falten y escribe el fichero. Si falla, quita las
+    carpetas que acaba de crear. Lanza OSError."""
+    destino = fila["destino"]
+    try:
+        for carpeta in carpetas_que_faltan(destino):
+            os.mkdir(carpeta)
+            fila["creadas"].append(carpeta)
+        shutil.copy2(fila["local"], destino)
+    except OSError:
+        if not os.path.lexists(destino):
+            for carpeta in reversed(fila["creadas"]):
+                try:
+                    os.rmdir(carpeta)
+                except OSError:
+                    break
+            fila["creadas"] = []
+        raise
+    finally:
+        if os.path.lexists(destino):
+            fila["origen"] = destino     # a medio escribir tambien hay que poder deshacerlo
+
+
 def devolver_ficheros(copia, avisar=None):
-    """Escribe cada copia en su original. Devuelve (devueltas, fallidos)."""
+    """Escribe cada copia en su original, o lo crea. Devuelve (devueltas, fallidos)."""
     devueltas, fallidos = [], []
     for n, fila in enumerate(copia["filas"]):
         if avisar:
             avisar(n, fila["nombre"])
+        if fila["creado"]:
+            try:
+                _crear_en_origen(fila)
+                devueltas.append(fila)
+            except OSError as error:
+                fallidos.append("%s: %s" % (fila["nombre"], error))
+            fila["aplicado"] = bool(fila["origen"])
+            continue
         try:
             shutil.copy2(fila["local"], fila["origen"])
             fila["aplicado"] = True
@@ -216,8 +272,28 @@ def separar_tocados(ficheros):
     return seguros, tocados
 
 
+def _borrar_fichero(ruta):
+    """os.remove que tambien puede con los de solo lectura."""
+    if not os.access(ruta, os.W_OK):
+        try:
+            os.chmod(ruta, stat.S_IWRITE)
+        except OSError:
+            pass
+    os.remove(ruta)
+
+
+def _quitar_carpetas_creadas(carpetas):
+    """De dentro hacia fuera, y solo si estan vacias."""
+    for carpeta in reversed(carpetas or []):
+        try:
+            os.rmdir(carpeta)
+        except OSError:
+            break
+
+
 def restaurar_originales(carpeta, ficheros):
-    """Vuelve a poner los originales guardados en 'carpeta'. Lo que hay ahora se
+    """Vuelve a poner los originales guardados en 'carpeta'; lo que creo la
+    devolucion, se borra (y sus carpetas, si quedan vacias). Lo que hay ahora se
     guarda antes en _antes_de_deshacer. Devuelve (restaurados, fallidos)."""
     aparte, usados = os.path.join(carpeta, SUBCARPETA_ANTES_DESHACER), set()
     restaurados, fallidos = [], []
@@ -228,8 +304,13 @@ def restaurar_originales(carpeta, ficheros):
                 os.makedirs(aparte, exist_ok=True)
                 shutil.copy2(original, os.path.join(
                     aparte, nombre_unico(aparte, os.path.basename(original), usados)))
-            os.makedirs(os.path.dirname(original), exist_ok=True)
-            shutil.copy2(os.path.join(carpeta, fichero["nombre"]), original)
+            if fichero.get("creado"):
+                if os.path.lexists(original):
+                    _borrar_fichero(original)
+                _quitar_carpetas_creadas(fichero.get("carpetas_creadas"))
+            else:
+                os.makedirs(os.path.dirname(original), exist_ok=True)
+                shutil.copy2(os.path.join(carpeta, fichero["nombre"]), original)
             restaurados.append(fichero)
         except OSError as error:
             fallidos.append("%s: %s" % (os.path.basename(original), error))
@@ -247,8 +328,18 @@ def restaurar_originales(carpeta, ficheros):
         bases = {}
         for fichero in suyos:
             nombre = fichero.get("nombre_copia")
-            if nombre in origenes and fichero.get("huella_previa") and normalizar_ruta(
-                    origenes[nombre]) == normalizar_ruta(fichero["original"]):
+            if nombre not in origenes or normalizar_ruta(
+                    origenes[nombre]) != normalizar_ruta(fichero["original"]):
+                continue
+            if fichero.get("creado"):
+                # El registro, como estaba: sin el fichero si no venia de la extraccion
+                if not fichero.get("registrado"):
+                    origenes.pop(nombre)
+                if fichero.get("huella_previa"):
+                    huellas[nombre] = fichero["huella_previa"]
+                else:
+                    huellas.pop(nombre, None)
+            elif fichero.get("huella_previa"):
                 huellas[nombre] = fichero["huella_previa"]
                 bases[nombre] = os.path.join(carpeta, fichero["nombre"])
         try:

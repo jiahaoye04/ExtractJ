@@ -16,7 +16,7 @@ from extractj.revision import PREFIJO_CONSTANTE
 from extractj.rutas import FICHERO_CONFIG, almacen_por_defecto, directorio_programa, normalizar_ruta
 from extractj.temas import TEMAS_APP, normalizar_semillas
 
-VERSION_CONFIG = 6
+VERSION_CONFIG = 7
 MAX_HISTORIAL = 200
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
 RECIENTES_POR_DEFECTO = 3
@@ -30,8 +30,36 @@ TOPE_DEVOLUCIONES = 100
 # Columnas por las que se puede ordenar cada tabla de revision.
 COLUMNAS_ORDENABLES = {
     "devolver": ("fichero", "carpeta", "estado", "origen"),
-    "actualizar": ("fichero", "estado", "via", "origen"),
+    "actualizar": ("fichero", "carpeta", "estado", "via", "origen"),
 }
+
+
+def normalizar_carpetas(bruto):
+    """Lista de carpetas de Devolver o Actualizar: [{"ruta", "activa"}], sin
+    repetidas. None si no hay lista (config anterior al formato 7)."""
+    if not isinstance(bruto, list):
+        return None
+    limpias, vistas = [], set()
+    for elemento in bruto:
+        if not isinstance(elemento, dict) or not isinstance(elemento.get("ruta"), str):
+            continue
+        ruta = elemento["ruta"].strip()
+        if ruta and normalizar_ruta(ruta) not in vistas:
+            vistas.add(normalizar_ruta(ruta))
+            limpias.append({"ruta": ruta, "activa": bool(elemento.get("activa", True))})
+    return limpias
+
+
+def normalizar_ignorados(bruto):
+    """Ficheros ignorados al devolver: [{"nombre", "ruta", "fecha"}]."""
+    limpios = []
+    for elemento in bruto if isinstance(bruto, list) else []:
+        if isinstance(elemento, dict) and isinstance(elemento.get("nombre"), str) \
+                and elemento["nombre"].strip():
+            limpios.append({"nombre": elemento["nombre"].strip(),
+                            "ruta": str(elemento.get("ruta") or ""),
+                            "fecha": str(elemento.get("fecha") or "")})
+    return limpios
 
 
 def interfaz_por_defecto():
@@ -94,6 +122,12 @@ class Configuracion:
     de la ventana. Hasta el 5 guardaba un tamano por pantalla, que ya no se usa.
     Los formatos 1 a 5 se migran al cargar (sin 'subcarpetas' = True y sin
     'nombre_carpeta' = "", que es como funcionaba antes).
+
+    Formato 7: "carpetas_devolver" y "carpetas_actualizar" son las listas de
+    carpetas de esas pantallas, cada una con su casilla ({"ruta", "activa"}), e
+    "ignorados", los ficheros que no se quieren ver mas en Problemas al devolver.
+    El 6 no las trae: Devolver empieza vacia, Actualizar con la Constante
+    (None hasta que se entra) e ignorados, vacia.
     """
 
     def __init__(self):
@@ -114,6 +148,9 @@ class Configuracion:
         self.devoluciones_dias = DIAS_DEVOLUCION_DEFECTO
         self.devoluciones_max = MAX_DEVOLUCIONES_DEFECTO
         self.interfaz = interfaz_por_defecto()
+        self.carpetas_devolver = []
+        self.carpetas_actualizar = None      # None = aun no se ha entrado: la Constante
+        self.ignorados = []
         self.favoritos = []
         self.recientes = []
         self.historial = []
@@ -180,6 +217,9 @@ class Configuracion:
             setattr(self, clave, max(1, min(valor, tope)))
 
         self.interfaz = normalizar_interfaz(datos.get("interfaz"))
+        self.carpetas_devolver = normalizar_carpetas(datos.get("carpetas_devolver")) or []
+        self.carpetas_actualizar = normalizar_carpetas(datos.get("carpetas_actualizar"))
+        self.ignorados = normalizar_ignorados(datos.get("ignorados"))
 
         ext_defecto = self.extension or ".java"
         self.favoritos = self._migrar_grupos(datos.get("favoritos", []),
@@ -222,6 +262,9 @@ class Configuracion:
             "devoluciones_dias": self.devoluciones_dias,
             "devoluciones_max": self.devoluciones_max,
             "interfaz": self.interfaz,
+            "carpetas_devolver": self.carpetas_devolver,
+            "carpetas_actualizar": self.carpetas_actualizar,
+            "ignorados": self.ignorados,
             "favoritos": self.favoritos,
             "recientes": self.recientes,
             "historial": self.historial,
@@ -478,6 +521,22 @@ class Configuracion:
     def carpeta_constante(self):
         base = self.constante_base or self.destino or directorio_programa()
         return os.path.join(base, self.constante_nombre or NOMBRE_CONSTANTE_DEFECTO)
+
+    # -- ignorados al devolver ---------------------------------------------------
+
+    def ignorar(self, entradas):
+        """Anade {"nombre", "ruta"} a la lista, sin repetir. Devuelve cuantas."""
+        nuevas = 0
+        fecha = datetime.now().strftime("%d/%m/%Y")
+        for entrada in entradas:
+            clave = (entrada["nombre"].lower(), normalizar_ruta(entrada["ruta"]) if entrada["ruta"] else "")
+            if any((e["nombre"].lower(), normalizar_ruta(e["ruta"]) if e["ruta"] else "") == clave
+                   for e in self.ignorados):
+                continue
+            self.ignorados.append({"nombre": entrada["nombre"], "ruta": entrada["ruta"],
+                                   "fecha": fecha})
+            nuevas += 1
+        return nuevas
 
     def anadir_historial_actualizacion(self, carpeta, total):
         ahora = datetime.now()

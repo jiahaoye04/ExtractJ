@@ -49,31 +49,62 @@ class Devolver(CasoRevision):
         self.extraer()
 
     def analizar(self, *carpetas):
-        self.puente.entrar_devolver(list(carpetas) or [self.copia])
+        self.puente.entrar_carpetas("devolver", list(carpetas) or [self.copia])
         return self.hacer("analizar_devolver")
 
+    def activas(self, ver):
+        return [c["ruta"] for c in ver["carpetas"] if c["activa"]]
+
     def test_propone_la_ultima_extraccion(self):
-        ver = self.puente.entrar_devolver([])
+        ver = self.puente.entrar_carpetas("devolver", [])
         self.assertEqual([c["ruta"] for c in ver["carpetas"]], [self.copia])
         self.assertIn("con registro", ver["carpetas"][0]["nota"])
-        # Lo pedido desde un reciente sustituye a lo que hubiera
+        # Lo pedido desde un reciente queda como la única marcada; las demás siguen
         otra = self.ruta("otra")
         os.makedirs(otra)
-        self.assertEqual([c["ruta"] for c in self.puente.entrar_devolver([otra])["carpetas"]], [otra])
-        # y ya no se cambia sola al volver
-        self.assertEqual([c["ruta"] for c in self.puente.entrar_devolver([])["carpetas"]], [otra])
+        ver = self.puente.entrar_carpetas("devolver", [otra])
+        self.assertEqual([c["ruta"] for c in ver["carpetas"]], [self.copia, otra])
+        self.assertEqual(self.activas(ver), [otra])
+        # y al volver, la lista sigue como estaba
+        self.assertEqual(self.activas(self.puente.entrar_carpetas("devolver", [])), [otra])
+
+    def test_la_lista_se_guarda_con_sus_casillas(self):
+        otra = self.ruta("otra")
+        os.makedirs(otra)
+        self.puente.entrar_carpetas("devolver", [])
+        self.puente.sumar_carpeta("devolver", "ruta", otra)
+        self.puente.activar_carpeta("devolver", self.copia, False)
+        self.abrir_puente()
+        ver = self.puente.entrar_carpetas("devolver", [])
+        self.assertEqual([(c["ruta"], c["activa"]) for c in ver["carpetas"]],
+                         [(self.copia, False), (otra, True)])
+        self.assertEqual(self.leer_config()["carpetas_devolver"][0], {"ruta": self.copia, "activa": False})
+
+    def test_una_carpeta_desmarcada_no_se_analiza_y_sus_filas_se_van(self):
+        otra = self.ruta("otra")
+        escribir(os.path.join(otra, "Z.java"), "package p;\nclass Z {}\n")
+        self.puente.entrar_carpetas("devolver", [self.copia, otra])
+        self.respuestas = ["aceptar"]                # no tiene registro: se busca y no hay raíces
+        self.assertEqual(self.hacer("analizar_devolver"), 4)
+        self.puente.activar_carpeta("devolver", otra, False)
+        self.assertEqual(sorted(self.estados()), ["A.java", "B.java", "C.java"])
+        self.assertEqual(self.hacer("analizar_devolver"), 3)
+        self.puente.activar_carpeta("devolver", self.copia, False)
+        self.respuestas = ["aceptar"]
+        self.assertIsNone(self.hacer("analizar_devolver"))
+        self.assertIn("Marca al menos", self.dialogos[-1]["texto"])
 
     def test_anadir_y_quitar_carpetas(self):
         self.analizar()
-        self.assertEqual(len(self.puente.sumar_carpeta("ultima")["carpetas"]), 1)
-        self.assertTrue(self.puente.sumar_carpeta("constante")["error"])
+        self.assertEqual(len(self.puente.sumar_carpeta("devolver", "ultima")["carpetas"]), 1)
+        self.assertTrue(self.puente.sumar_carpeta("devolver", "constante")["error"])
         otra = self.ruta("otra")
-        self.assertEqual(self.puente.sumar_carpeta("ruta", otra)["carpetas"][1]["mal"], True)
+        self.assertEqual(self.puente.sumar_carpeta("devolver", "ruta", otra)["carpetas"][1]["mal"], True)
         self.respuestas = ["aceptar"]
         self.assertIsNone(self.hacer("analizar_devolver"))
         self.assertIn(otra, self.dialogos[0]["texto"])
         self.assertEqual(len(self.vista()["filas"]), 3)      # lo que había sigue
-        self.puente.quitar_carpeta(self.copia)
+        self.puente.quitar_carpeta("devolver", self.copia)
         self.assertEqual(self.vista()["filas"], [])
 
     def test_devolver_y_lo_que_queda_escrito(self):
@@ -176,14 +207,14 @@ class Devolver(CasoRevision):
         self.assertEqual(os.listdir(os.path.join(self.puente._cfg.almacen(), "_devoluciones")), [])
 
     def test_original_perdido_y_elegido_a_mano(self):
-        escribir(os.path.join(self.copia, "Nuevo.java"), "x")
         os.rename(self.original("A.java"), self.ruta("src", "Movido.java"))
         self.analizar()
-        self.assertEqual(self.estados()["A.java"], "no_encontrado")
-        self.assertIn("ya no existe", self.dif("A.java")["mensaje"])
-        self.respuestas = ["aceptar"]
-        self.assertFalse(self.hacer("elegir_original", "devolver", self.fila("Nuevo.java")["id"]))
-        quien = self.fila("A.java")["id"]
+        # Se sabe dónde estaba: se puede volver a crear allí, o elegir dónde está ahora
+        fila = self.fila("A.java")
+        self.assertEqual((fila["estado"], fila["elige"]), ("crear", "fichero"))
+        self.assertIn(self.original("A.java"), fila["texto_origen"])
+        self.assertIn("No existe en el origen", self.dif("A.java")["mensaje"])
+        quien = fila["id"]
         self.ventana.elegida = os.path.join(self.copia, "A.java")
         self.respuestas = ["aceptar"]
         self.assertFalse(self.hacer("elegir_original", "devolver", quien))
@@ -248,7 +279,7 @@ class Devolver(CasoRevision):
             parado.set()
             seguir.wait(10)
             return [{"nombre": "viejo"}]
-        self.puente.entrar_devolver([self.copia])
+        self.puente.entrar_carpetas("devolver", [self.copia])
         with mock.patch.object(puente_revision, "analizar_devolucion", lento):
             self.acabada.clear()
             self.puente.analizar_devolver("lenta")
@@ -274,25 +305,50 @@ class Actualizar(CasoRevision):
     def analizar(self, *raices):
         for raiz in raices or (self.src,):
             self.hacer("cambiar_ajuste", "raiz_nueva", raiz)
-        return self.hacer("analizar_actualizar", self.tmp, "Constante")
+        self.puente.entrar_carpetas("actualizar", [self.carpeta])
+        return self.hacer("analizar_actualizar")
 
     def test_lo_que_hace_falta(self):
-        self.assertEqual(self.puente.ver_actualizar(self.tmp, "")["carpeta"], "")
-        self.assertIn("No existe", self.puente.ver_actualizar(self.tmp, "nada")["aviso"])
+        # Sin donde buscar no se puede, aunque haya carpeta
+        self.puente.entrar_carpetas("actualizar", [self.carpeta])
         self.respuestas = ["aceptar"]
-        self.assertIsNone(self.hacer("analizar_actualizar", self.tmp, "Constante"))
+        self.assertIsNone(self.hacer("analizar_actualizar"))
         self.assertIn("Ajustes", self.dialogos[0]["texto"])
         self.hacer("cambiar_ajuste", "raiz_nueva", self.src)
-        self.assertTrue(self.puente.ver_actualizar(self.tmp, "Constante")["raices"][0]["existe"])
+        self.assertTrue(self.puente.entrar_carpetas("actualizar", [])["raices"][0]["existe"])
+        # Una carpeta marcada que no existe
+        ver = self.puente.sumar_carpeta("actualizar", "ruta", self.ruta("nada"))
+        self.assertTrue(ver["carpetas"][-1]["mal"])
         self.respuestas = ["aceptar"]
-        self.assertIsNone(self.hacer("analizar_actualizar", self.tmp, "nada"))
+        self.assertIsNone(self.hacer("analizar_actualizar"))
+        self.assertIn("nada", self.dialogos[-1]["texto"])
 
-    def test_la_constante_sigue_al_destino(self):
+    def test_empieza_con_la_constante(self):
         self.puente._cfg.destino = self.tmp
-        self.assertEqual(self.puente.recordar_constante(self.tmp, "X")["constante_base"], "")
-        ajustes = self.puente.recordar_constante(self.src, "")
-        self.assertEqual((ajustes["constante_base"], ajustes["constante_nombre"]),
-                         (self.src, "ConstanteJAVA"))
+        self.puente._cfg.constante_nombre = "Constante"
+        ver = self.puente.entrar_carpetas("actualizar", [])
+        self.assertEqual([(c["ruta"], c["activa"]) for c in ver["carpetas"]], [(self.carpeta, True)])
+        self.assertEqual(self.leer_config()["carpetas_actualizar"], [{"ruta": self.carpeta, "activa": True}])
+
+    def test_varias_carpetas_a_la_vez(self):
+        otra = self.ruta("OtraConstante")
+        escribir(os.path.join(otra, "A.java"), "package p;\nde la otra\n")
+        self.hacer("cambiar_ajuste", "raiz_nueva", self.src)
+        self.puente.entrar_carpetas("actualizar", [self.carpeta])
+        self.puente.sumar_carpeta("actualizar", "ruta", otra)
+        self.assertEqual(self.hacer("analizar_actualizar"), 4)
+        self.assertEqual({(f["fichero"], f["carpeta"]) for f in self.vista("pendientes")["filas"]},
+                         {("A.java", "Constante"), ("B.java", "Constante"), ("A.java", "OtraConstante")})
+        self.respuestas = ["aceptar"]
+        self.hacer("aplicar", "actualizar")
+        for carpeta in (self.carpeta, otra):
+            self.assertEqual(leer(os.path.join(carpeta, "A.java")), leer(self.original("A.java")))
+            self.assertIn("A.java", leer_registro(carpeta)[0])
+        self.assertEqual([e["origen"] for e in self.puente._cfg.historial[:2]], [otra, self.carpeta])
+        # Desmarcada, se queda en la lista y no se analiza
+        self.puente.activar_carpeta("actualizar", otra, False)
+        self.assertEqual(len(self.vista()["filas"]), 3)
+        self.assertEqual(self.hacer("analizar_actualizar"), 3)
 
     def test_actualizar_y_lo_que_queda_escrito(self):
         self.assertEqual(self.analizar(), 3)
@@ -303,8 +359,6 @@ class Actualizar(CasoRevision):
         self.assertTrue(r["entra_izquierda"])
         self.puente.marcar("actualizar", self.fila("B.java")["id"], False)
         self.respuestas = ["aceptar"]
-        # Los campos pueden haber cambiado: se escribe en la carpeta que se analizó
-        self.puente.recordar_constante(self.src, "otra")
         self.assertTrue(self.hacer("aplicar", "actualizar")["grupos"]["recientes"])
         self.assertEqual(leer(os.path.join(self.carpeta, "A.java")), leer(self.original("A.java")))
         self.assertIn(b"vieja", leer(os.path.join(self.carpeta, "B.java")))
