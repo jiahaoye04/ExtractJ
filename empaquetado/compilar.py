@@ -14,26 +14,12 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 
 import PyInstaller.__main__  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
 
 from extractj.version import NOMBRE_APP, VERSION  # noqa: E402
 
 BUILD = os.path.join(RAIZ, "build")
 DIST = os.path.join(RAIZ, "dist")
-AZUL, AZUL_OSCURO, BLANCO = "#2f7df0", "#1a56b8", "#ffffff"
-
-
-def crear_icono(ruta: str) -> None:
-    """Una carpeta de la que sale una flecha."""
-    lado = 1024                             # se reduce: bordes suaves
-    img = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle((40, 150, 520, 520), 80, fill=AZUL_OSCURO)      # la pestaña
-    d.rounded_rectangle((40, 250, 984, 900), 90, fill=AZUL)
-    d.rounded_rectangle((452, 360, 572, 640), 30, fill=BLANCO)
-    d.polygon([(300, 570), (724, 570), (512, 800)], fill=BLANCO)
-    img = img.resize((256, 256), Image.Resampling.LANCZOS)
-    img.save(ruta, sizes=[(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 256)])
+ICONO = os.path.join(RAIZ, "extractj", "recursos", "extractj.ico")
 
 
 def crear_datos_version(ruta: str) -> None:
@@ -55,15 +41,14 @@ def crear_datos_version(ruta: str) -> None:
 
 def main() -> None:
     os.makedirs(BUILD, exist_ok=True)
-    icono, version = os.path.join(BUILD, "ExtractJ.ico"), os.path.join(BUILD, "version.txt")
-    crear_icono(icono)
+    version = os.path.join(BUILD, "version.txt")
     crear_datos_version(version)
     # En modo carpeta: con --onefile arranca más lento y lo marcan algunos antivirus
     PyInstaller.__main__.run([
         os.path.join(RAIZ, "ExtractJ.pyw"),
         "--name", NOMBRE_APP, "--onedir", "--windowed", "--noconfirm", "--clean",
-        "--icon", icono, "--version-file", version,
-        "--paths", RAIZ, "--collect-data", "extractj",
+        "--icon", ICONO, "--version-file", version,
+        "--paths", RAIZ, "--collect-data", "extractj",     # web/, temas/ y recursos/
         "--distpath", DIST, "--workpath", BUILD, "--specpath", BUILD,
     ])
     print(shutil.make_archive(

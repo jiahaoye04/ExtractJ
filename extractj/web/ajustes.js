@@ -143,7 +143,9 @@ VISTAS.ajustes = {
       apartado("constante", t("ajustes.constante"), tarjeta(
         h("div", { className: "bloque pista" }, t("ajustes.constante_pista")),
         nombreConstante(),
-        carpetaAjuste("constante_base", t("ajustes.constante_base"), () => A.constante_base_real, "ajustes.constante_base_defecto", t("ajustes.constante_restaurar")))))];
+        carpetaAjuste("constante_base", t("ajustes.constante_base"), () => A.constante_base_real, "ajustes.constante_base_defecto", t("ajustes.constante_restaurar")))),
+      h("div", { className: "acerca" }, h("img", { src: D.logo, alt: "" }),
+        h("div", {}, h("strong", {}, D.nombre), h("div", { className: "pista" }, t("ajustes.version", { version: D.version })))))];
   },
   async entrar({ en } = {}) {
     A = await pedir("ajustes");           // la Constante depende del destino de Extraer

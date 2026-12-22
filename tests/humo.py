@@ -24,13 +24,13 @@ from ctypes import wintypes
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 
-from PIL import ImageGrab  # noqa: E402
+from PIL import Image, ImageGrab  # noqa: E402
 
 from extractj import rutas, ventana, winapi  # noqa: E402
 from extractj.extraccion import extraer_en_limpio  # noqa: E402
-from extractj.version import NOMBRE_APP, VERSION  # noqa: E402
+from extractj.version import IDENTIDAD_WINDOWS, NOMBRE_APP, VERSION  # noqa: E402
 
-WM_CLOSE = 0x0010
+WM_CLOSE, WM_GETICON = 0x0010, 0x007F
 ESPERA_S = 60
 TOPE_S = 240                         # si algo se cuelga, se corta con una captura
 fallos = []
@@ -79,6 +79,50 @@ def cerrar(hwnd):
     ctypes.WinDLL("user32").PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0)
 
 
+# ------------------------------------------------------------------------- el logo
+def identidad():
+    """El AppUserModelID de este proceso, o '' si no tiene."""
+    texto = ctypes.c_wchar_p()
+    ctypes.WinDLL("shell32").GetCurrentProcessExplicitAppUserModelID(ctypes.byref(texto))
+    return texto.value or ""
+
+
+def es_el_logo(icono):
+    """Si un System.Drawing.Icon es el logo de su tamaño, píxel a píxel."""
+    lado, dibujo = icono.Width, icono.ToBitmap()
+    ruta = os.path.join(ventana.RECURSOS, f"logo_{lado}.png")
+    if not os.path.exists(ruta):
+        return False
+    logo = Image.open(ruta).convert("RGBA")
+    for x in range(lado):
+        for y in range(lado):
+            r, g, b, a = logo.getpixel((x, y))
+            p = dibujo.GetPixel(x, y)
+            if a == 255 and (p.R, p.G, p.B) != (r, g, b):
+                return False
+    return True
+
+
+def icono_de_la_ventana(hwnd, grande):
+    """El que usa Windows: el grande en la barra de tareas y Alt+Tab; el pequeño, en la
+    barra de título."""
+    from System import IntPtr
+    from System.Drawing import Icon
+    enviar = ctypes.WinDLL("user32").SendMessageW
+    enviar.restype, enviar.argtypes = ctypes.c_void_p, [
+        wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+    mango = enviar(hwnd, WM_GETICON, int(grande), 0)
+    return Icon.FromHandle(IntPtr(mango)) if mango else None
+
+
+def comprobar_logo(hwnd):
+    comprobar("tiene su botón en la barra de tareas", identidad() == IDENTIDAD_WINDOWS, identidad())
+    for grande, donde in ((True, "la barra de tareas"), (False, "la barra de título")):
+        icono = icono_de_la_ventana(hwnd, grande)
+        comprobar("el logo sale en " + donde, bool(icono) and es_el_logo(icono),
+                  f"{icono.Width} px" if icono else "sin icono")
+
+
 # ------------------------------------------------------------------- desde el código
 def preparar(carpeta):
     """Un proyecto inventado, extraído a CopiaJAVA y con un fichero retocado."""
@@ -104,11 +148,16 @@ def guion(app, capturas, original, copia):
     js = app._web.evaluate_js
     hwnd = esperar(lambda: ventanas(f"{NOMBRE_APP} {VERSION}"), "la ventana no sale")[0]
     comprobar("la ventana se abre con su título", True)
+    comprobar_logo(hwnd)
     for seccion in ("extraer", "actualizar", "historial", "ajustes"):
         js(f'irA("{seccion}")')
         time.sleep(1)
         comprobar(f"se ve la sección {seccion}", js("actual") == seccion)
         capturar(capturas, "codigo_" + seccion)
+    js('document.querySelector(".acerca").scrollIntoView()')
+    comprobar("el logo se ve en Ajustes", js('document.querySelector(".acerca img").naturalWidth') == 32)
+    time.sleep(0.5)
+    capturar(capturas, "codigo_version")
 
     js('irA("devolver", {carpetas: [%s]})' % json.dumps(copia))
     esperar(lambda: js('document.querySelectorAll(".devolver .renglon").length') == 3, "sin analizar")
@@ -177,6 +226,10 @@ def el_exe(capturas, exe):
     config = os.path.join(os.path.dirname(exe), rutas.FICHERO_CONFIG)
     if os.path.exists(config):
         sys.exit("Ese ExtractJ.exe ya se ha usado: tiene su config.json. No se toca.")
+    import clr
+    clr.AddReference("System.Drawing")
+    from System.Drawing import Icon
+    comprobar("ExtractJ.exe lleva el logo", es_el_logo(Icon.ExtractAssociatedIcon(exe)))
     proceso = subprocess.Popen([exe])
     try:
         hwnd = esperar(lambda: ventanas(f"{NOMBRE_APP} {VERSION}", proceso.pid),

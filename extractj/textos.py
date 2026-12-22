@@ -412,6 +412,7 @@ ES = {
     "ajustes.constante_base": "Dentro de",
     "ajustes.constante_base_defecto": "{ruta} (el destino de Extraer)",
     "ajustes.constante_restaurar": "El destino de Extraer",
+    "ajustes.version": "Versión {version}",
     "ajustes.borrar_copias": "¿Borrar copias guardadas?",
     "ajustes.borrar_copias_texto.uno": "Con ese límite sobra 1 copia, que se borrará del disco ahora.",
     "ajustes.borrar_copias_texto.varios": "Con ese límite sobran {n} copias, que se borrarán del disco ahora.",

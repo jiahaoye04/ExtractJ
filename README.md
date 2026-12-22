@@ -1,5 +1,7 @@
 **Español** · [English](README.en.md)
 
+<img src="docs/img/logo.png" alt="" width="128" height="128">
+
 # ExtractJ
 
 ![Versión](https://img.shields.io/badge/versi%C3%B3n-4.1.0-2f7fd1)

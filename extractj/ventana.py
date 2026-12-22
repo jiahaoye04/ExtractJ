@@ -3,6 +3,7 @@ La ventana: HTML y CSS con pywebview. Viene de BarraJ (barraj/ventana.py), aquí
 un solo proceso.
 """
 
+import base64
 import json
 import os
 import traceback
@@ -10,9 +11,13 @@ import traceback
 from extractj import winapi
 from extractj.puente import Puente
 from extractj.textos import tx
-from extractj.version import NOMBRE_APP, VERSION
+from extractj.version import IDENTIDAD_WINDOWS, NOMBRE_APP, VERSION
 
-CARPETA_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+PAQUETE = os.path.dirname(os.path.abspath(__file__))
+CARPETA_WEB = os.path.join(PAQUETE, "web")
+RECURSOS = os.path.join(PAQUETE, "recursos")
+ICONO = os.path.join(RECURSOS, "extractj.ico")
+LOGO = os.path.join(RECURSOS, "logo_32.png")
 GUIONES = ("base.js", "dialogos.js", "tabla.js", "extraer.js", "diferencias.js", "revision.js",
            "historial.js", "ajustes.js", "inicio.js")
 ANCHO, ALTO = 1180, 800              # a 96 ppp
@@ -26,6 +31,12 @@ VARIABLE_MONITOR = "EXTRACTJ_MONITOR"
 def _archivo(nombre):
     with open(os.path.join(CARPETA_WEB, nombre), encoding="utf-8") as f:
         return f.read()
+
+
+def logo():
+    """El logo para la página, que no puede leer ficheros: va dentro de ella."""
+    with open(LOGO, "rb") as f:
+        return "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
 
 
 def pagina(datos):
@@ -96,6 +107,7 @@ class Ventana:
             interfaz["ventana"], winapi.monitores())
         winapi.mover_ventana(self._hwnd, *sitio)
         self._poner_minimo()
+        self._poner_icono()
         winapi.mover_ventana(self._hwnd, *sitio)
         if self._monitor_pruebas:
             winapi.mostrar_sin_activar(self._hwnd)
@@ -117,6 +129,15 @@ class Ventana:
         forma = self._web.native
         minimo = Size(ANCHO_MIN * dpi // 96, ALTO_MIN * dpi // 96)
         forma.Invoke(Action(lambda: setattr(forma, "MinimumSize", minimo)))
+
+    def _poner_icono(self):
+        """El de la barra de título, Alt+Tab y la barra de tareas. pywebview pone el del
+        ejecutable, que desde el código es el de Python."""
+        from System import Action
+        from System.Drawing import Icon, Size
+        forma, lado = self._web.native, 32 * self._dpi // 96
+        icono = Icon(ICONO, Size(lado, lado))        # del .ico, el tamaño más parecido
+        forma.Invoke(Action(lambda: setattr(forma, "Icon", icono)))
 
     def barra_titulo(self, oscura):
         if self._hwnd:
@@ -154,7 +175,7 @@ class Ventana:
 
     def abrir(self):
         import webview
-        datos = self._puente._datos()
+        datos = {**self._puente._datos(), "logo": logo()}
         opciones = {}
         if self._monitor_pruebas:
             izq, arriba = self._monitor_pruebas.trabajo[:2]
@@ -172,6 +193,7 @@ class Ventana:
 def main():
     codigo = 0
     try:
+        winapi.poner_identidad(IDENTIDAD_WINDOWS)
         winapi.activar_dpi_por_monitor()
         Ventana().abrir()
     except Exception as error:

@@ -343,6 +343,8 @@ input[type=radio] { accent-color: var(--acento); flex: none; }
 .temas .muestra b { width: 62%; } .temas .muestra s { width: 42%; opacity: .5; }
 .temas .muestra i { position: absolute; left: 0; right: 35%; bottom: 0; height: 5px; }
 .temas button[aria-checked=true] .muestra { outline: 2px solid var(--acento); outline-offset: 2px; }
+.acerca { display: flex; align-items: center; gap: 14px; padding: 26px 4px 8px; }
+.acerca img { width: 64px; height: 64px; image-rendering: pixelated; }     /* pixel art: sin suavizar */
 .raiz { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px 4px 16px; border-top: 1px solid var(--borde); }
 .raiz .ruta { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
