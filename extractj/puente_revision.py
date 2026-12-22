@@ -683,6 +683,9 @@ class PuenteRevision:
         editadas = copias_editadas(marcadas)
         if not editadas:
             return marcadas
+        varias = len({f["carpeta"] for f in marcadas}) > 1
+        lista = ["· " + f["nombre"] + ("  (%s)" % nombre_carpeta(f["carpeta"]) if varias else "")
+                 for f in editadas]
         fuera = {f["id"] for f in editadas}
         resto = [f for f in marcadas if f["id"] not in fuera]
         botones = [("todas", tx("actualizar.editadas_boton"))]
@@ -690,9 +693,8 @@ class PuenteRevision:
             botones.append(("resto", plural("actualizar.solo_resto", len(resto))))
         botones.append(("cancelar", tx("comun.cancelar")))
         eleccion = tarea.elegir(
-            tx("actualizar.editadas"), plural(
-                "actualizar.editadas_texto", len(editadas),
-                ficheros=lista_corta(["· " + f["nombre"] for f in editadas]))
+            tx("actualizar.editadas"),
+            plural("actualizar.editadas_texto", len(editadas), ficheros=lista_corta(lista))
             + "\n\n" + tx("actualizar.editadas_se_guardan" if self._cfg.max_guardados
                           else "actualizar.editadas_se_pierden"),
             botones, "resto" if resto else "cancelar")

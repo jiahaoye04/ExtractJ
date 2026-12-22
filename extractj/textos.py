@@ -572,7 +572,7 @@ ES = {
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
     "explicacion.choca": (
-        "Hay otra copia distinta que va al mismo original: solo se puede devolver una de las dos."
+        "Hay otra copia distinta que va al mismo original: solo se puede devolver una."
     ),
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
     "origen.varios": "{n} posibles: doble clic para elegir",
