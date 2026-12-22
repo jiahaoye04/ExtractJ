@@ -33,7 +33,9 @@ const avisar = (titulo, texto, tono = "info") =>
 
 /* Lo que pregunta Python a mitad de una tarea (tareas.py). */
 const PREGUNTAS = {
-  opciones: (d) => dialogo({ ...d, cuerpo: [parrafos(d.texto)] }),
+  /* `clase` dice qué se pregunta: como clase de CSS sería la de la lista de opciones, que
+     corta el diálogo a 300 px. */
+  opciones: (d) => dialogo({ ...d, clase: "", cuerpo: [parrafos(d.texto)] }),
 
   async texto(d) {
     const i = campo({ value: d.valor, "data-foco": "", maxLength: 200 });
