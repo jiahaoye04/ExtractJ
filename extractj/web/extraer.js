@@ -24,8 +24,11 @@ async function revisarFormulario() {
   ponerAyuda(X.favorito, t(r.favorito ? "extraer.favorito_puesto_ayuda" : "extraer.favorito_ayuda"));
   X.nombre.placeholder = r.automatico;
   X.nombre.classList.toggle("mal", !!r.destino.error);
-  X.aviso.classList.toggle("error", !!r.destino.error);
-  X.aviso.replaceChildren(...(r.destino.error ? [r.destino.error] : r.destino.carpeta ? [r.destino.aviso + " ", h("span", { className: "ruta" }, r.destino.carpeta)] : []));
+  X.destino.classList.toggle("mal", !!r.destino.mal);
+  const error = r.destino.error || r.destino.mal;
+  ponerAyuda(X.aviso, error || r.destino.carpeta);
+  X.aviso.classList.toggle("error", !!error);
+  X.aviso.replaceChildren(...(error ? [error] : r.destino.carpeta ? [r.destino.aviso + " ", h("span", { className: "ruta" }, r.destino.carpeta)] : []));
 }
 
 function pintarLineas() {
@@ -80,7 +83,15 @@ async function aplicarGlobal() {
 function ponerFormulario(nuevo) {
   F = nuevo;
   X.nombre.value = F.nombre_carpeta;
+  X.destino.ponerRuta(F.destino);
+  repasarModo();
   pintarLineas();
+}
+
+/* Con «Usar esta carpeta» no se crea ninguna, así que el nombre no pinta nada. */
+function repasarModo() {
+  X.modo.value = F.modo_destino;
+  X.campoNombre.hidden = F.modo_destino === "aqui";
 }
 
 /* ------------------------------------------------------ favoritos y recientes */
@@ -199,6 +210,7 @@ VISTAS.extraer = {
       buscar: campo({ className: "largo", placeholder: t("extraer.favoritos_buscar"), "aria-label": t("extraer.favoritos_buscar"), oninput: pintarFavoritos }),
       destino: campoRuta({ className: "largo", value: F.destino, oninput: () => { F.destino = X.destino.value; cambioFormulario(); } }),
       nombre: campo({ value: F.nombre_carpeta, ayuda: t("extraer.nombre_ayuda"), oninput: () => { F.nombre_carpeta = X.nombre.value; cambioFormulario(); } }),
+      modo: desplegable(pares(D.modos_destino, "modo_destino."), F.modo_destino, (v) => { F.modo_destino = v; repasarModo(); cambioFormulario(0); }, t("extraer.modo")),
       aviso: h("div", { className: "aviso_destino pista" }),
       estado: h("span", { className: "estado", role: "status" }, t("extraer.listo")), contador: h("span", { className: "contador" }),
       barra: barraProgreso(t("extraer.progreso")),
@@ -228,14 +240,16 @@ VISTAS.extraer = {
         tarjeta(X.buscador, X.favoritos, h("div", { className: "fila", ayuda: t("extraer.sustituir_ayuda") },
           h("div", { className: "texto" }, t("extraer.sustituir")), interruptor(() => A.sustituir_al_cargar, (v) => ponerAjuste("sustituir_al_cargar", v), t("extraer.sustituir"))))));
     X.campos = h("div", { className: "campos" },
-      h("div", { className: "etiquetado destino" }, h("span", {}, t("extraer.destino")), h("div", { className: "control" }, X.destino,
+      h("div", { className: "etiquetado destino" }, h("div", { className: "con_modo" }, h("span", {}, t("extraer.destino")), X.modo), h("div", { className: "control" }, X.destino,
         botonIcono("carpeta", t("extraer.elegir"), async () => {
           const elegida = await pedir("elegir_carpeta", F.destino);
           if (elegida) { F.destino = elegida; X.destino.ponerRuta(elegida); cambioFormulario(0); }
         }))),
-      etiquetado(t("extraer.nombre"), X.nombre),
+      X.campoNombre = etiquetado(t("extraer.nombre"), X.nombre),
       h("div", { className: "abrir" }, interruptor(() => A.abrir_al_terminar, (v) => ponerAjuste("abrir_al_terminar", v), t("extraer.abrir")), h("span", {}, t("extraer.abrir"))));
     X.destino.setAttribute("aria-label", t("extraer.destino"));
+    ponerAyuda(X.modo, t("extraer.modo_ayuda"));
+    repasarModo();
     pintarLineas();
     pintarFavoritos();
     pintarRecientes();

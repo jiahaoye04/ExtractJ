@@ -584,6 +584,17 @@ def nombre_unico(carpeta, nombre, usados):
     return candidato
 
 
+def subcarpetas_con_algo(carpeta):
+    """Las subcarpetas con algun fichero dentro. Una extraccion es plana: si hay
+    alguna, es del usuario, y al vaciar la carpeta se perderia."""
+    try:
+        with os.scandir(carpeta) as entradas:
+            hijas = [e.path for e in entradas if e.is_dir()]
+    except OSError:
+        return []
+    return [h for h in hijas if any(ficheros for _, _, ficheros in os.walk(h))]
+
+
 def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):
     """Lo que se perderia al borrar una carpeta de copias.
 

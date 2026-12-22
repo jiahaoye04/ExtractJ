@@ -6,7 +6,7 @@ import os
 import re
 import unittest
 
-from extractj import filtros, temas, ventana
+from extractj import filtros, grupos, temas, ventana
 from extractj.textos import ES, plural, tx
 
 PAQUETE = os.path.dirname(ventana.CARPETA_WEB)
@@ -54,6 +54,7 @@ class Textos(unittest.TestCase):
 
     def test_hay_etiqueta_para_cada_opcion(self):
         for prefijo, valores in (("tema.", temas.TEMAS_APP), ("filtro_modo.", filtros.MODOS_FILTRO),
+                                 ("modo_destino.", (grupos.DENTRO, grupos.AQUI)),
                                  ("azar.", [m or "todos" for m in filtros.MODOS_AZAR])):
             for valor in valores:
                 self.assertIn(prefijo + valor, ES)

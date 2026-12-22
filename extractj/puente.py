@@ -11,6 +11,7 @@ import os
 from extractj import temas, winapi
 from extractj.config import Configuracion, normalizar_interfaz
 from extractj.filtros import MODOS_AZAR, MODOS_FILTRO
+from extractj.grupos import AQUI, DENTRO
 from extractj.historial import TIPOS_HISTORIAL
 from extractj.puente_ajustes import PuenteAjustes
 from extractj.puente_extraer import PuenteExtraer
@@ -37,7 +38,8 @@ class Puente(PuenteExtraer, PuenteRevision, PuenteHistorial, PuenteAjustes, Tare
         """Todo lo que necesita la página para pintarse la primera vez."""
         return {
             "nombre": NOMBRE_APP, "version": VERSION, "textos": ES,
-            "modos_filtro": MODOS_FILTRO, "modos_azar": MODOS_AZAR, "temas": temas.TEMAS_APP,
+            "modos_filtro": MODOS_FILTRO, "modos_azar": MODOS_AZAR,
+            "modos_destino": (DENTRO, AQUI), "temas": temas.TEMAS_APP,
             "tipos_historial": TIPOS_HISTORIAL,
             "aspecto": self.aspecto(), "ajustes": self._ajustes(), "grupos": self._grupos(),
             "formulario": self._formulario, "interfaz": self._cfg.interfaz,

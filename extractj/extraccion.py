@@ -1,5 +1,6 @@
 """Extraer: planificar, copiar, extraer encima de una carpeta que ya existía y deshacer si se cancela."""
 
+import contextlib
 import filecmp
 import json
 import os
@@ -18,7 +19,9 @@ from extractj.registro import (
     borrar_carpeta, borrar_carpeta_guardada, copiar_con_huella, escribir_registro_origenes,
     huella_fichero, leer_registro_completo,
 )
-from extractj.rutas import acortar, esta_dentro, nombre_carpeta, normalizar_ruta
+from extractj.rutas import (
+    acortar, directorio_programa, esta_dentro, nombre_carpeta, normalizar_ruta,
+)
 from extractj.tareas import AnalisisCancelado, comprobar_cancelado
 from extractj.textos import plural, tx
 
@@ -306,11 +309,15 @@ def _deshacer_encima(destino, resultado):
 # en que anda. Devuelven un dict con copiados, total, destino y, si no se cancela,
 # fallidos, guardado, error_guardado, error_registro, ramas y encima.
 
-def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisar, decir):
+def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisar, decir,
+                      del_usuario=False):
     """Extraccion en una carpeta de ExtractJ, nueva o vaciada antes. Lanza OSError
-    si no se puede preparar la carpeta. 'almacen' es None si no se guardan copias."""
+    si no se puede preparar la carpeta. 'almacen' es None si no se guardan copias. Con
+    'del_usuario' la carpeta cuenta como suya, aunque se cree ahora: no se vaciara nunca."""
     if vaciar:
         borrar_carpeta(destino)
+    superior = os.path.dirname(destino)
+    crear_superior = not os.path.isdir(superior)
     os.makedirs(destino)                 # si ha aparecido entretanto, no es nuestra
 
     fallidos = []
@@ -333,6 +340,9 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
         # Lo copiado a medias no sirve. Se borra la carpeta, que la acaba de
         # crear esta misma funcion.
         borrar_carpeta(destino, ignore_errors=True)
+        if crear_superior:
+            with contextlib.suppress(OSError):
+                os.rmdir(superior)
         return {"copiados": len(origenes), "total": len(ficheros), "destino": destino,
                 "cancelado": tx("extraer.cancelada_borrada", destino=destino)}
 
@@ -341,7 +351,8 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
     error_registro = None
     decir(tx("extraer.guardando_registro"))
     try:
-        escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=False)
+        escribir_registro_origenes(destino, origenes, huellas, ramas,
+                                   preexistente=del_usuario)
         actualizar_base(destino, {n: os.path.join(destino, n) for n in origenes},
                         conservar=False)
     except OSError as error:
@@ -446,6 +457,8 @@ def error_destino(destino, rutas, almacen):
     """Por que no se puede extraer en 'destino', o '' si se puede."""
     if os.path.lexists(destino) and not os.path.isdir(destino):
         return tx("extraer.error_destino_fichero", ruta=destino)
+    if normalizar_ruta(destino) == normalizar_ruta(directorio_programa()):
+        return tx("extraer.error_destino_programa", ruta=destino)
     for entrada in rutas:
         if esta_dentro(destino, entrada["ruta"]):
             return tx("extraer.error_destino_dentro", ruta=entrada["ruta"])

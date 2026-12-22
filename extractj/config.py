@@ -7,8 +7,8 @@ from datetime import datetime
 
 from extractj.filtros import MODOS_FILTRO, filtros_vacios, normalizar_filtros
 from extractj.grupos import (
-    clave_completa, clave_reciente, clave_rutas, copiar_entrada, resumen_extensiones,
-    resumen_originales, resumen_rutas,
+    AQUI, DENTRO, clave_completa, clave_reciente, clave_rutas, copiar_entrada, donde_de,
+    modo_destino, resumen_extensiones, resumen_originales, resumen_rutas,
 )
 from extractj.nombres import formatear_extensiones, normalizar_extension, parsear_extensiones
 from extractj.registro import borrar_carpeta_guardada, escritura_atomica
@@ -128,12 +128,20 @@ class Configuracion:
     "ignorados", los ficheros que no se quieren ver mas en Problemas al devolver.
     El 6 no las trae: Devolver empieza vacia, Actualizar con la Constante
     (None hasta que se entra) e ignorados, vacia.
+
+    Desde la 4.2, un favorito o reciente que extrae con «Usar esta carpeta» lleva
+    "modo_destino": "aqui" y la ruta en "destino". Sin "modo_destino", es «Crear carpeta
+    dentro», como todos los de antes. En la raiz, "modo_destino" y "destino_aqui" son los
+    de la ultima vez; "destino" sigue siendo el ultimo de «Crear carpeta dentro», del que
+    cuelga la Constante.
     """
 
     def __init__(self):
         self.ruta = os.path.join(directorio_programa(), FICHERO_CONFIG)
         self.extension = ""
         self.destino = directorio_programa()
+        self.modo_destino = DENTRO
+        self.destino_aqui = ""
         self.abrir_al_terminar = True
         self.max_recientes = RECIENTES_POR_DEFECTO
         self.max_guardados = GUARDADOS_POR_DEFECTO
@@ -173,6 +181,9 @@ class Configuracion:
 
         self.extension = normalizar_extension(datos.get("extension", ""))
         self.destino = datos.get("destino", self.destino) or self.destino
+        aqui = datos.get("destino_aqui")
+        self.destino_aqui = aqui if isinstance(aqui, str) else ""
+        self.modo_destino = modo_destino(datos) if self.destino_aqui else DENTRO
         self.abrir_al_terminar = bool(datos.get("abrir_al_terminar", True))
         self.sustituir_al_cargar = bool(datos.get("sustituir_al_cargar", False))
         self.respetar_formato = bool(datos.get("respetar_formato", True))
@@ -250,6 +261,8 @@ class Configuracion:
             "version": VERSION_CONFIG,
             "extension": self.extension,
             "destino": self.destino,
+            "modo_destino": self.modo_destino,
+            "destino_aqui": self.destino_aqui,
             "abrir_al_terminar": self.abrir_al_terminar,
             "sustituir_al_cargar": self.sustituir_al_cargar,
             "respetar_formato": self.respetar_formato,
@@ -318,13 +331,17 @@ class Configuracion:
                 carpeta = elemento.get("nombre_carpeta")
                 grupo = {"rutas": rutas,
                          "nombre_carpeta": carpeta if isinstance(carpeta, str) else ""}
+                destino = elemento.get("destino")
+                destino = destino if isinstance(destino, str) else ""
+                if destino and modo_destino(elemento) == AQUI:
+                    grupo.update(nombre_carpeta="", modo_destino=AQUI, destino=destino)
                 if con_nombre:
                     grupo["nombre"] = elemento.get("nombre") or resumen_rutas(rutas)
                 else:
                     if elemento.get("tipo") == "actualizacion":
                         grupo["tipo"] = "actualizacion"
-                    if isinstance(elemento.get("destino"), str) and elemento["destino"]:
-                        grupo["destino"] = elemento["destino"]
+                    if destino:
+                        grupo["destino"] = destino
                     guardado = elemento.get("guardado")
                     if isinstance(guardado, dict) and guardado.get("carpeta"):
                         grupo["guardado"] = {
@@ -401,20 +418,19 @@ class Configuracion:
                 return grupo
         return None
 
-    def es_favorito_exacto(self, rutas, carpeta=""):
-        """True solo si coinciden rutas, extensiones, filtros y nombre de la
-        carpeta de extraccion."""
-        clave = clave_completa(rutas, carpeta)
+    def favorito_exacto(self, grupo):
+        """El favorito en el que coinciden rutas, extensiones, filtros y donde se
+        extrae, o None."""
+        clave = clave_completa(grupo)
         if not clave:
-            return False
-        return any(clave_completa(g["rutas"], g.get("nombre_carpeta")) == clave
-                   for g in self.favoritos)
+            return None
+        return next((g for g in self.favoritos if clave_completa(g) == clave), None)
 
-    def guardar_favorito(self, rutas, nombre, carpeta=""):
+    def guardar_favorito(self, grupo, nombre):
         """Alta o sobrescritura. Devuelve el grupo guardado."""
-        clave = clave_rutas(rutas)
-        nuevo = {"nombre": nombre, "nombre_carpeta": carpeta,
-                 "rutas": [copiar_entrada(r) for r in rutas]}
+        clave = clave_rutas(grupo["rutas"])
+        nuevo = {"nombre": nombre, **donde_de(grupo),
+                 "rutas": [copiar_entrada(r) for r in grupo["rutas"]]}
 
         for indice, grupo in enumerate(self.favoritos):
             if clave_rutas(grupo["rutas"]) == clave:
@@ -424,19 +440,13 @@ class Configuracion:
         self.favoritos.append(nuevo)
         return nuevo
 
-    def quitar_favorito(self, rutas):
-        clave = clave_rutas(rutas)
-        self.favoritos = [g for g in self.favoritos
-                          if clave_rutas(g["rutas"]) != clave]
-
-    def renombrar_favorito(self, rutas, nombre):
-        grupo = self.buscar_favorito(rutas)
-        if grupo is not None:
-            grupo["nombre"] = nombre or resumen_rutas(grupo["rutas"])
+    def quitar_favorito(self, favorito):
+        """Solo ese, por identidad."""
+        self.favoritos = [g for g in self.favoritos if g is not favorito]
 
     # -- recientes ----------------------------------------------------------
 
-    def anadir_reciente(self, rutas, tipo="extraccion", carpeta="", destino=""):
+    def anadir_reciente(self, rutas, tipo="extraccion", carpeta="", destino="", modo=DENTRO):
         """Una fila por CONJUNTO DE CARPETAS, aunque cambien las extensiones o
         los filtros. Repetir una extraccion sube su fila arriba con lo ultimo
         que se uso; no crea otra.
@@ -446,11 +456,13 @@ class Configuracion:
         se pierde la copia anterior de esas mismas carpetas.
 
         'carpeta' es el nombre escrito (con {EXT} si lo lleva) y 'destino', la
-        ruta real donde se extrajo.
+        ruta real donde se extrajo. 'modo', si fue con «Usar esta carpeta».
         """
         nuevo = {"rutas": [copiar_entrada(r) for r in rutas], "nombre_carpeta": carpeta}
         if destino:
             nuevo["destino"] = destino
+            if modo == AQUI:
+                nuevo.update(nombre_carpeta="", modo_destino=AQUI)
         if tipo != "extraccion":
             nuevo["tipo"] = tipo
         clave = clave_reciente(nuevo)

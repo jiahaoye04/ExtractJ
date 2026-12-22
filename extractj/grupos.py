@@ -8,6 +8,23 @@ from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
 from extractj.textos import plural, tx
 
 
+# Donde extrae un grupo: en una carpeta que se crea dentro del destino, o en el propio
+# destino. Un grupo sin 'modo_destino' es de los primeros.
+DENTRO, AQUI = "dentro", "aqui"
+
+
+def modo_destino(grupo):
+    return AQUI if grupo.get("modo_destino") == AQUI else DENTRO
+
+
+def donde_de(grupo):
+    """Lo que dice un favorito de la carpeta de extraccion: su nombre o, con «Usar esta
+    carpeta», su ruta. Es lo que se guarda, ademas de las rutas de origen."""
+    if modo_destino(grupo) == AQUI:
+        return {"nombre_carpeta": "", "modo_destino": AQUI, "destino": grupo.get("destino") or ""}
+    return {"nombre_carpeta": grupo.get("nombre_carpeta") or ""}
+
+
 def clave_reciente(grupo):
     """Identidad de una fila de Recientes: el tipo y el conjunto de carpetas.
 
@@ -33,11 +50,11 @@ def clave_rutas(rutas):
     return frozenset(normalizar_ruta(r["ruta"]) for r in rutas if r.get("ruta"))
 
 
-def clave_completa(rutas, carpeta=""):
-    """Identidad estricta: rutas, extensiones, filtros, subcarpetas Y nombre de
-    la carpeta de extraccion. Enciende la estrella. None sin rutas."""
+def clave_completa(grupo):
+    """Identidad estricta: rutas, extensiones, filtros, subcarpetas Y donde se
+    extrae. Enciende la estrella. None sin rutas."""
     piezas = []
-    for entrada in rutas:
+    for entrada in grupo["rutas"]:
         if not entrada.get("ruta"):
             continue
         piezas.append((normalizar_ruta(entrada["ruta"]),
@@ -46,7 +63,10 @@ def clave_completa(rutas, carpeta=""):
                        bool(entrada.get("subcarpetas", True))))
     if not piezas:
         return None
-    return frozenset(piezas), (carpeta or "").lstrip().lower()
+    donde = donde_de(grupo)
+    if modo_destino(grupo) == AQUI:
+        return frozenset(piezas), AQUI, normalizar_ruta(donde["destino"])
+    return frozenset(piezas), DENTRO, donde["nombre_carpeta"].lstrip().lower()
 
 
 def resumen_originales(originales):
@@ -93,9 +113,19 @@ def resumen_extensiones(rutas):
     return texto
 
 
-def detalle_grupo(rutas, carpeta=""):
+def carpeta_grupo(grupo):
+    """La carpeta de extraccion, para leerla: el nombre propio o la ruta entera. '' si es
+    la automatica."""
+    donde = donde_de(grupo)
+    if modo_destino(grupo) == AQUI:
+        return donde["destino"]
+    return donde["nombre_carpeta"] and nombre_carpeta_destino(
+        grupo["rutas"], donde["nombre_carpeta"])
+
+
+def detalle_grupo(grupo):
     """Texto largo con TODAS las rutas, para la ayuda emergente."""
-    lineas = []
+    rutas, lineas = grupo["rutas"], []
     for numero, entrada in enumerate(rutas, start=1):
         lineas.append("%d. %s" % (numero, entrada.get("ruta", "")))
         texto = "     " + (formatear_extensiones(entrada.get("extensiones", []))
@@ -106,8 +136,9 @@ def detalle_grupo(rutas, carpeta=""):
         if not entrada.get("subcarpetas", True):
             texto += "  ·  " + tx("grupo.solo_nivel")
         lineas.append(texto)
+    carpeta = carpeta_grupo(grupo)
     if carpeta:
-        lineas.append(tx("grupo.carpeta", carpeta=nombre_carpeta_destino(rutas, carpeta)))
+        lineas.append(tx("grupo.carpeta", carpeta=carpeta))
     return "\n".join(lineas)
 
 
@@ -117,14 +148,16 @@ def titulo_grupo(rutas):
     return texto + " (+%d)" % (len(rutas) - 1) if len(rutas) > 1 else texto
 
 
-def info_grupo(rutas, carpeta=""):
+def info_grupo(grupo):
     """'.java .jsp  ·  3 carpetas  ·  con filtros', bajo el nombre de un grupo."""
+    rutas = grupo["rutas"]
     piezas = [resumen_extensiones(rutas),
               rutas[0]["ruta"] if len(rutas) == 1 else plural("carpetas", len(rutas))]
     if any(filtros_activos(r.get("filtros")) for r in rutas):
         piezas.append(tx("grupo.con_filtros"))
     if any(not r.get("subcarpetas", True) for r in rutas):
         piezas.append(tx("grupo.sin_subcarpetas"))
+    carpeta = carpeta_grupo(grupo)
     if carpeta:
-        piezas.append(tx("grupo.en", carpeta=nombre_carpeta_destino(rutas, carpeta)))
+        piezas.append(tx("grupo.en", carpeta=nombre_carpeta(carpeta)))
     return "  ·  ".join(piezas)

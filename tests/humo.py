@@ -145,6 +145,59 @@ def preparar(carpeta):
     return ficheros[0], copia
 
 
+def manejar_dialogo(proceso, accion, nombre, captura):
+    """Corre en otro proceso: elige una carpeta en el diálogo de Windows que tiene abierto
+    `proceso`. `accion`: «nada» (se queda en la que está), «seleccionar» una de la lista o
+    «entrar» en ella; y pulsa el botón de aceptar."""
+    import clr
+    clr.AddReference("UIAutomationClient")
+    clr.AddReference("UIAutomationTypes")
+    from System.Windows.Automation import (
+        AndCondition, AutomationElement, ControlType, InvokePattern, PropertyCondition,
+        SelectionItemPattern, TreeScope,
+    )
+
+    def buscar(donde, ambito, **propiedades):
+        condiciones = [PropertyCondition(getattr(AutomationElement, k + "Property"), v)
+                       for k, v in propiedades.items()]
+        return donde.FindFirst(ambito, AndCondition(*condiciones) if len(condiciones) > 1
+                               else condiciones[0])
+
+    def el_dialogo():
+        return buscar(AutomationElement.RootElement, TreeScope.Descendants,
+                      ProcessId=int(proceso), ClassName="#32770")
+    dialogo = esperar(el_dialogo, "no sale el diálogo de carpeta", 30)
+    if accion != "nada":
+        fila = esperar(lambda: buscar(dialogo, TreeScope.Descendants, Name=nombre,
+                                      ControlType=ControlType.ListItem), "no sale la carpeta", 30)
+        fila.GetCurrentPattern(SelectionItemPattern.Pattern).Select()
+        time.sleep(0.7)
+        if accion == "entrar":
+            fila.GetCurrentPattern(InvokePattern.Pattern).Invoke()
+            time.sleep(1.5)
+    ImageGrab.grab().save(captura)
+    aceptar = buscar(dialogo, TreeScope.Children, AutomationId="1", ControlType=ControlType.Button)
+    aceptar.GetCurrentPattern(InvokePattern.Pattern).Invoke()
+
+
+def comprobar_dialogo(app, capturas, carpeta):
+    """Que el diálogo devuelve la carpeta en la que se está o la seleccionada, no la de encima."""
+    raiz = os.path.join(carpeta, "elegir")
+    hija = os.path.join(raiz, "hija")
+    os.makedirs(os.path.join(hija, "nieta"))
+    for accion, esperada in (("nada", raiz), ("seleccionar", hija), ("entrar", hija)):
+        otro = subprocess.Popen([
+            sys.executable, os.path.abspath(__file__), "--dialogo", str(os.getpid()), accion, "hija",
+            os.path.join(capturas, "dialogo_" + accion + ".png")])
+        reloj = threading.Timer(60, lambda: ctypes.WinDLL("user32").PostMessageW(
+            wintypes.HWND(ctypes.WinDLL("user32").GetForegroundWindow()), WM_CLOSE, 0, 0))
+        reloj.start()
+        elegida = app._puente.elegir_carpeta(raiz)
+        reloj.cancel()
+        comprobar(f"el diálogo de carpeta, {accion}", elegida == esperada and otro.wait(30) == 0,
+                  str(elegida))
+
+
 def guion(app, capturas, original, copia):
     """Lo que haría alguien delante de la ventana."""
     js = app._web.evaluate_js
@@ -160,6 +213,8 @@ def guion(app, capturas, original, copia):
     comprobar("el logo se ve en Ajustes", js('document.querySelector(".acerca img").naturalWidth') == 32)
     time.sleep(0.5)
     capturar(capturas, "codigo_version")
+
+    comprobar_dialogo(app, capturas, os.path.dirname(copia))
 
     js('irA("devolver", {carpetas: [%s]})' % json.dumps(copia))
     esperar(lambda: js('document.querySelectorAll(".devolver .renglon").length') == 3, "sin analizar")
@@ -254,6 +309,10 @@ def el_exe(capturas, exe):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--dialogo":
+        winapi.activar_dpi_por_monitor()
+        manejar_dialogo(*sys.argv[2:])
+        sys.exit()
     os.makedirs(sys.argv[1], exist_ok=True)
     winapi.activar_dpi_por_monitor()         # antes de medir o capturar nada
     if len(sys.argv) > 2:

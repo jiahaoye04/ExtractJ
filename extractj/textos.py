@@ -168,15 +168,24 @@ ES = {
     "extraer.marca.uno": "1 fichero cambiado sin devolver en {carpeta}",
     "extraer.marca.varios": "{n} ficheros cambiados sin devolver en {carpeta}",
     "extraer.destino": "Destino",
+    "extraer.modo": "Qué hacer con la carpeta de destino",
+    "extraer.modo_ayuda": (
+        "Crear carpeta dentro: los ficheros van a una carpeta nueva, dentro de Destino.\n"
+        "Usar esta carpeta: van a la propia carpeta de Destino, sin crear otra."
+    ),
+    "modo_destino.dentro": "Crear carpeta dentro",
+    "modo_destino.aqui": "Usar esta carpeta",
     "extraer.nombre": "Nombre de carpeta",
     "extraer.nombre_ayuda": (
         "Nombre de la carpeta que se crea dentro de Destino.\n"
         "Vacío = automático. {EXT} se cambia por JAVA, MIXTO, TODO…\n"
-        "Ejemplo: Constante{EXT} → ConstanteJAVA"
+        "Ejemplo: Constante{EXT} → ConstanteJAVA\n"
+        "Si Destino ya se llama así, se usa Destino y no se crea otra dentro."
     ),
     "extraer.automatico": "automático",
     "extraer.automatico_es": "{nombre} (automático)",
     "extraer.se_creara": "Se creará:",
+    "extraer.se_creara_todo": "No existe: se creará, si das permiso:",
     "extraer.encima": "Ya existe: se copiará encima, sin borrar nada:",
     "extraer.se_vaciara": "Ya existe y se vaciará antes de copiar:",
     "extraer.abrir": "Abrir la carpeta al terminar",
@@ -214,6 +223,13 @@ ES = {
     ),
     "extraer.error_sin_lineas": "Indica al menos una carpeta de origen.",
     "extraer.error_destino": "La carpeta de destino no existe:\n\n{ruta}",
+    "extraer.error_destino_programa": (
+        "Esa es la carpeta de ExtractJ, donde están su configuración y sus copias:\n\n{ruta}\n\n"
+        "Elige otra carpeta de destino."
+    ),
+    "extraer.crear_destino": "¿Crear la carpeta de destino?",
+    "extraer.crear_destino_texto": "La carpeta de destino no existe. Se creará esta:\n\n{destino}",
+    "extraer.crear_destino_boton": "Crear y extraer",
     "extraer.error_destino_fichero": "Ya hay un fichero con el nombre de la carpeta de destino:\n\n{ruta}",
     "extraer.error_destino_dentro": (
         "La carpeta de destino es una de las de origen, o está dentro de ella:\n\n{ruta}\n\n"
@@ -256,6 +272,10 @@ ES = {
     "extraer.pieza_cambiados.varios": "{n} ficheros modificados que todavía no se han devuelto al origen",
     "extraer.pieza_nuevos.uno": "1 fichero que no viene de la extracción (nuevo o renombrado)",
     "extraer.pieza_nuevos.varios": "{n} ficheros que no vienen de la extracción (nuevos o renombrados)",
+    "extraer.pieza_subcarpetas.uno": "1 subcarpeta con ficheros, que tampoco viene de la extracción",
+    "extraer.pieza_subcarpetas.varios": (
+        "{n} subcarpetas con ficheros, que tampoco vienen de la extracción"
+    ),
     "extraer.devolver_primero": "Devolver primero…",
     "extraer.extraer_igualmente": "Extraer igualmente",
 
@@ -881,6 +901,11 @@ def tx(clave: str, **datos) -> str:
 def plural(clave: str, n: int, **datos) -> str:
     """`clave.uno` o `clave.varios`, según n."""
     return tx(clave + (".uno" if n == 1 else ".varios"), n=n, **datos)
+
+
+def enumerar(piezas: list) -> str:
+    """'a', 'a y b' o 'a, b y c'."""
+    return tx("comun.y").join(filter(None, [", ".join(piezas[:-1]), *piezas[-1:]]))
 
 
 def lista_corta(nombres: list) -> str:

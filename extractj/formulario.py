@@ -5,7 +5,7 @@ trabajar, y al revés al cargar un favorito. Sin ventana.
 La página manda y recibe siempre lo mismo:
 
     {"extension": str, "filtro_modo": str, "incluir": str, "excluir": str,
-     "destino": str, "nombre_carpeta": str,
+     "destino": str, "modo_destino": "dentro" | "aqui", "nombre_carpeta": str,
      "lineas": [{"ruta": str, "extensiones": str, "filtros": {}, "subcarpetas": bool}]}
 
 Las extensiones de cada línea van como están escritas, también las que no valen.
@@ -14,9 +14,11 @@ Las extensiones de cada línea van como están escritas, también las que no val
 import os
 
 from extractj.filtros import MODOS_FILTRO, clave_filtros, normalizar_filtros, resumen_filtros
-from extractj.grupos import copiar_entrada
-from extractj.nombres import formatear_extensiones, parsear_extensiones
-from extractj.rutas import directorio_programa, normalizar_ruta
+from extractj.grupos import AQUI, DENTRO, copiar_entrada, donde_de, modo_destino
+from extractj.nombres import (
+    error_nombre_carpeta, formatear_extensiones, nombre_carpeta_destino, parsear_extensiones,
+)
+from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.textos import tx
 
 
@@ -50,6 +52,47 @@ def carpeta_escrita(formulario):
 
 def base_destino(formulario):
     return os.path.normpath(limpiar_ruta(formulario.get("destino")) or directorio_programa())
+
+
+def grupo_escrito(formulario):
+    """Lo escrito, como lo guardaría un favorito."""
+    return {"rutas": rutas_escritas(formulario), **donde_de({
+        "modo_destino": modo_destino(formulario), "nombre_carpeta": carpeta_escrita(formulario),
+        "destino": base_destino(formulario)})}
+
+
+def carpeta_final(formulario, rutas):
+    """(carpeta, error): dónde se extrae. La única función que lo decide.
+
+    Con «Crear carpeta dentro», si la elegida ya se llama como la que se iba a crear, se
+    usa la elegida: nunca sale abc\\abc. El error es del nombre de carpeta; entonces no
+    hay carpeta.
+    """
+    base = base_destino(formulario)
+    if modo_destino(formulario) == AQUI:
+        return base, ""
+    nombre = nombre_carpeta_destino(rutas, carpeta_escrita(formulario))
+    error = error_nombre_carpeta(nombre)
+    if error:
+        return "", error
+    if nombre_carpeta(base).lower() == nombre.lower():
+        return base, ""
+    return os.path.join(base, nombre), ""
+
+
+def falta_destino(formulario):
+    """(falta, error): si la carpeta escrita en Destino no existe pero se puede crear, y
+    por qué no se puede. Solo se crea una: si tampoco está la de encima, es que la ruta
+    está mal escrita."""
+    base = base_destino(formulario)
+    if os.path.isdir(base):
+        return False, ""
+    if os.path.lexists(base):
+        return False, tx("extraer.error_destino_fichero", ruta=base)
+    if not os.path.isdir(os.path.dirname(base)):
+        return False, tx("extraer.error_destino", ruta=base)
+    error = error_nombre_carpeta(nombre_carpeta(base))
+    return not error, error
 
 
 def filtro_global(formulario):
@@ -113,7 +156,7 @@ def recoger_lineas(formulario):
     return fusionadas, ""
 
 
-def cargar_grupo(formulario, grupo, sustituir):
+def cargar_grupo(formulario, grupo, sustituir, destino_dentro=""):
     """El formulario con un favorito o reciente volcado en sus líneas.
 
     Con 'sustituir' se borra lo que haya. Si no (de fábrica), se agregan las rutas
@@ -124,14 +167,21 @@ def cargar_grupo(formulario, grupo, sustituir):
     eso la gemela solo se busca entre las líneas que ya estaban, y cada una se usa
     una sola vez: si se buscara también entre las recién creadas, la segunda
     entrada de esa carpeta pisaría a la primera.
+
+    'destino_dentro' es el último Destino con «Crear carpeta dentro»: vuelve si lo que hay
+    puesto es la carpeta final de otro favorito, para no crear nada dentro de ella.
     """
-    carpeta = grupo.get("nombre_carpeta") or ""
+    donde = donde_de(grupo)
     lineas = [dict(l) for l in formulario["lineas"]]
-    nombre = formulario.get("nombre_carpeta") or ""
+    cambia = {}
     if sustituir or all(not limpiar_ruta(l["ruta"]) for l in lineas):
-        lineas, nombre = [], carpeta
-    elif carpeta:                        # sin nombre propio, no borra el que esté escrito
-        nombre = carpeta
+        lineas, cambia = [], donde
+    elif donde["nombre_carpeta"] or modo_destino(donde) == AQUI:
+        cambia = donde                   # sin carpeta propia, no quita la que esté escrita
+    if cambia:
+        cambia = {"modo_destino": DENTRO, **cambia}
+        if cambia["modo_destino"] == DENTRO and modo_destino(formulario) == AQUI:
+            cambia["destino"] = destino_dentro or formulario.get("destino")
 
     previas = list(lineas)
     for entrada in map(copiar_entrada, grupo.get("rutas", [])):
@@ -145,7 +195,7 @@ def cargar_grupo(formulario, grupo, sustituir):
             # Por identidad y no por igualdad: puede haber dos líneas iguales
             previas = [l for l in previas if l is not gemela]
             gemela.update(nueva, ruta=gemela["ruta"])
-    return {**formulario, "nombre_carpeta": nombre, "lineas": lineas or [linea_vacia()]}
+    return {**formulario, **cambia, "lineas": lineas or [linea_vacia()]}
 
 
 def resumen_linea(linea):

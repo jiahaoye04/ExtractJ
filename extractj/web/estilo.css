@@ -121,7 +121,7 @@ input[type=checkbox]:checked::before { opacity: 1; }
 .interruptor[aria-checked=true]::after { transform: translateX(20px); background: var(--acento_texto); }
 
 .etiquetado { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.etiquetado > span { font-size: 12.5px; color: var(--texto_tenue); }
+.etiquetado > span, .con_modo { font-size: 12.5px; color: var(--texto_tenue); }
 .etiquetado .control { min-width: 0; }
 .etiquetado > input { flex: none; }
 
@@ -191,10 +191,12 @@ dialog footer .boton { min-width: 96px; }
 .pie .campos { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 14px; }
 .ocupado .pie .campos, .ocupado .extraer > .cuerpo { opacity: .55; }
 .pie .destino { flex: 2; }
+.con_modo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.con_modo select { height: 24px; padding: 0 2px 0 7px; font-size: 12.5px; color: var(--texto); }
 .pie .etiquetado:not(.destino) { flex: 1; min-width: 130px; }
 .pie .abrir { display: flex; align-items: center; gap: 9px; min-height: 32px; font-size: 13px; max-width: 175px; line-height: 1.25; }
 .pie .abajo { margin-top: 9px; align-items: center; min-height: 19px; }
-.aviso_destino { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aviso_destino { flex: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aviso_destino .ruta { color: var(--texto); }
 .estado { font-size: 12.5px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .contador { font-size: 12.5px; color: var(--texto_tenue); font-variant-numeric: tabular-nums; }
