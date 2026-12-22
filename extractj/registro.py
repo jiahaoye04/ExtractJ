@@ -12,7 +12,7 @@ import zipfile
 import zlib
 from datetime import datetime
 
-from extractj.git import raiz_de_original
+from extractj.git import hay_workspace, raiz_de_original
 from extractj.nombres import es_nombre_automatico
 from extractj.rutas import esta_dentro, nombre_carpeta
 
@@ -129,14 +129,27 @@ def registro_vacio():
     return {"origenes": {}, "huellas": {}, "ramas": {}, "raices": {}, "preexistente": None}
 
 
-def raices_de_registro(registro):
+def raices_de_registro(registro, borradas=()):
     """{nombre: raiz} de los que vienen de un repositorio. Lo que no este apuntado se
-    deduce subiendo desde el original."""
-    cache, raices = {}, {}
+    deduce subiendo desde el original.
+
+    'borradas' son las raices conocidas que ya no estan en el disco. Subiendo no se dan
+    con ellas: si el worktree estaba dentro de otro repositorio saldria ese, y se
+    ofreceria recrear sus carpetas alli."""
+    cache, raices, hallada = {}, {}, {}
+    borradas = sorted(borradas, key=len)         # de fuera hacia dentro: gana la mas cercana
     for nombre, original in registro["origenes"].items():
         raiz = registro["raices"].get(nombre)
         if not raiz or not esta_dentro(original, raiz):
             raiz = raiz_de_original(original, registro["ramas"].get(nombre, ""), cache)
+            clave = os.path.dirname(original), raiz
+            if clave not in hallada:
+                for borrada in borradas:
+                    if esta_dentro(original, borrada) and (
+                            not hay_workspace(raiz) or esta_dentro(borrada, raiz)):
+                        raiz = borrada
+                hallada[clave] = raiz
+            raiz = hallada[clave]
         if raiz:
             raices[nombre] = raiz
     return raices
@@ -275,6 +288,32 @@ def _lineas_raras(datos):
     return {linea for linea in re.split(rb"[\r\n]+", datos) if not linea.isascii()}
 
 
+def _codificacion_declarada(datos):
+    """La que el propio fichero dice que usa (XML, JSP, HTML o CSS), o ''. Solo se mira
+    donde es una declaracion: el mismo texto dentro de un .java no significa nada."""
+    cabeza = datos.removeprefix(codecs.BOM_UTF8)[:8192].lstrip()
+    if cabeza.startswith(b"<?xml"):
+        patrones = [rb"<\?xml[^>]*?\sencoding\s*=\s*[\"']([\w.:-]+)"]
+    elif cabeza.startswith(b"@charset"):
+        patrones = [rb"@charset\s+[\"']([\w.:-]+)"]
+    elif not cabeza.startswith(b"<"):
+        return ""
+    elif b"<%" in cabeza:                # en un JSP, <meta> habla de la respuesta
+        patrones = [rb"<%@[^%]*?\bpageEncoding\s*=\s*[\"']([\w.:-]+)",
+                    rb"<%@[^%]*?\bcontentType\s*=\s*[\"'][^\"']*?charset\s*=\s*([\w.:-]+)"]
+    else:
+        patrones = [rb"<meta\b[^>]*?\bcharset\s*=\s*[\"']?([\w.:-]+)"]
+    for patron in patrones:
+        dicha = re.search(patron, cabeza, re.I)
+        if dicha:
+            nombre = dicha.group(1).decode("ascii", "replace").lower()
+            try:
+                return codecs.lookup(nombre).name
+            except LookupError:
+                return nombre
+    return ""
+
+
 def con_formato_de(original, copia):
     """(bytes, no_caben): el texto de 'copia' con la codificacion, el BOM y los saltos
     de linea de 'original'. Los dos son bytes. Lo que no es texto vuelve tal cual.
@@ -286,6 +325,10 @@ def con_formato_de(original, copia):
     Lo que no se puede saber del original se deja como venga en la copia: la
     codificacion si es todo ASCII, y los saltos si se mezclan o no hay. El salto final
     es contenido: manda la copia.
+
+    Si la copia declara otra codificacion que el original (encoding="..." en un XML,
+    pageEncoding en un JSP...), el cambio es a proposito: va con la de la copia. Con la
+    del original, el fichero diria una y llevaria otra, y no se podria abrir.
     """
     texto = decodificar_texto(copia)
     if not original or texto is None or decodificar_texto(original) is None:
@@ -296,7 +339,9 @@ def con_formato_de(original, copia):
         # con tildes byte a byte, la copia no ha cambiado de codificacion.
         with contextlib.suppress(UnicodeDecodeError):
             texto = copia.decode("cp1252")
-    if not codificacion:
+    if _codificacion_declarada(original) != _codificacion_declarada(copia):
+        datos = copia
+    elif not codificacion:
         datos = copia.removeprefix(codecs.BOM_UTF8)
     else:
         try:

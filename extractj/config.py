@@ -425,33 +425,45 @@ class Configuracion:
     # sobrescribe el viejo por completo: extensiones y filtros pasan a ser los
     # nuevos, no se acumulan. Una ruta de mas o de menos ya es otro favorito
     # distinto. Un config anterior al 8 puede traer el mismo de dos workspaces:
-    # entonces, el que tenga las mismas rutas completas.
+    # entonces, el que se haya cargado ('cargado') o, si no, el que tenga las mismas rutas
+    # completas.
 
     @staticmethod
-    def _el_mas_parecido(iguales, rutas):
+    def _el_mas_parecido(iguales, rutas, cargado=None):
+        if any(g is cargado for g in iguales):
+            return cargado
         clave = clave_absoluta(rutas)
         return next((g for g in iguales if clave_absoluta(g["rutas"]) == clave),
                     iguales[0] if iguales else None)
 
-    def buscar_favorito(self, rutas):
+    def favoritos_iguales(self, rutas):
         clave = clave_rutas(rutas)
-        return self._el_mas_parecido(
-            [g for g in self.favoritos if clave_rutas(g["rutas"]) == clave], rutas)
+        return [g for g in self.favoritos if clave_rutas(g["rutas"]) == clave]
 
-    def favorito_exacto(self, grupo):
+    def buscar_favorito(self, rutas, cargado=None):
+        return self._el_mas_parecido(self.favoritos_iguales(rutas), rutas, cargado)
+
+    def favorito_exacto(self, grupo, cargado=None):
         """El favorito en el que coinciden rutas, extensiones, filtros y donde se
         extrae, o None."""
         clave = clave_completa(grupo)
         if not clave:
             return None
         return self._el_mas_parecido(
-            [g for g in self.favoritos if clave_completa(g) == clave], grupo["rutas"])
+            [g for g in self.favoritos if clave_completa(g) == clave], grupo["rutas"], cargado)
 
-    def guardar_favorito(self, grupo, nombre):
+    def guardar_favorito(self, grupo, nombre, cargado=None):
         """Alta o sobrescritura. Devuelve el grupo guardado."""
-        viejo = self.buscar_favorito(grupo["rutas"])
+        viejo = self.buscar_favorito(grupo["rutas"], cargado)
         nuevo = {"nombre": nombre, **donde_de(grupo),
                  "rutas": [copiar_entrada(r) for r in grupo["rutas"]]}
+        if viejo and any(g is not viejo and clave_absoluta(g["rutas"]) == clave_absoluta(
+                nuevo["rutas"]) for g in self.favoritos):
+            # Hay otro igual en el workspace activo: con sus mismas rutas completas, al
+            # volver a abrir se fusionarian y se perderia uno. Se queda con las que tenia.
+            suyas = {clave_rutas([r]): r["ruta"] for r in viejo["rutas"]}
+            for entrada in nuevo["rutas"]:
+                entrada["ruta"] = suyas[clave_rutas([entrada])]
         if viejo is None:
             self.favoritos.append(nuevo)
         else:                                # el viejo desaparece entero

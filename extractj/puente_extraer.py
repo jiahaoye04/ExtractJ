@@ -82,8 +82,8 @@ class PuenteExtraer:
             rutas = grupo["rutas"]
             origenes = [r["ruta"] for r in rutas]
             return {
-                "lineas": [{**resumen_linea(l), "nota": self._nota_de_linea(l)}
-                           for l in formulario["lineas"]],
+                "lineas": [{**resumen_linea(l), "nota": nota} for l, nota in zip(
+                    formulario["lineas"], self._notas_de_lineas(formulario))],
                 "favorito": bool(self._cfg.favorito_exacto(grupo)),
                 "automatico": tx("extraer.automatico_es", nombre=nombre_carpeta_destino(
                     rutas, "", self._ws.sufijo(origenes))) if rutas else tx("extraer.automatico"),
@@ -210,13 +210,21 @@ class PuenteExtraer:
         with self._cerrojo:
             grupo = buscar_grupo(getattr(self._cfg, "recientes" if cual == "recientes" else "favoritos"),
                             quien)
-            return grupo and cargar_grupo(formulario, self._resuelto(grupo),
-                                          self._cfg.sustituir_al_cargar, self._cfg.destino)
+            return grupo and {
+                **cargar_grupo(formulario, self._resuelto(grupo), self._cfg.sustituir_al_cargar,
+                               self._cfg.destino),
+                "favorito": quien if cual == "favoritos" else ""}
+
+    def _favorito_cargado(self, formulario):
+        """El último que se ha cargado, si sigue ahí, o None. Decide entre dos favoritos con
+        las mismas carpetas, uno por workspace: al cargarlos, sus rutas ya no los distinguen."""
+        return buscar_grupo(self._cfg.favoritos, formulario.get("favorito"))
 
     def alternar_favorito(self, tarea, formulario):
         def trabajo(t):
             self._detectar(self._rutas_del_formulario(formulario))
-            return self._alternar_favorito(t, self._grupo_escrito(formulario))
+            return self._alternar_favorito(t, self._grupo_escrito(formulario),
+                                           self._favorito_cargado(formulario))
         self._lanzar(tarea, trabajo)
 
     def alternar_favorito_reciente(self, tarea, quien):
@@ -228,8 +236,8 @@ class PuenteExtraer:
             return self._alternar_favorito(t, grupo)
         self._lanzar(tarea, trabajo)
 
-    def _alternar_favorito(self, tarea, grupo):
-        rutas, exacto = grupo["rutas"], self._cfg.favorito_exacto(grupo)
+    def _alternar_favorito(self, tarea, grupo, cargado=None):
+        rutas, exacto = grupo["rutas"], self._cfg.favorito_exacto(grupo, cargado)
         if exacto:
             with self._cerrojo:
                 self._cfg.quitar_favorito(exacto)
@@ -249,14 +257,14 @@ class PuenteExtraer:
 
         # Si esas mismas carpetas ya son un favorito, el viejo se cambia entero por el
         # actual. Su nombre se ofrece de entrada, pero se puede cambiar.
-        existente = self._cfg.buscar_favorito(rutas)
+        existente = self._cfg.buscar_favorito(rutas, cargado)
         inicial = (existente or {}).get("nombre") or titulo_grupo(rutas)
         nombre = tarea.preguntar(
             "texto", titulo=tx("favorito.titulo"), etiqueta=tx("favorito.nombre"), valor=inicial,
-            texto=tx("favorito.sustituir") if existente else "", boton=tx("favorito.guardar"))
+            texto=tx("favorito.sustituir", nombre=inicial) if existente else "", boton=tx("favorito.guardar"))
         if nombre is not None:
             with self._cerrojo:
-                self._cfg.guardar_favorito(grupo, nombre.strip() or inicial)
+                self._cfg.guardar_favorito(grupo, nombre.strip() or inicial, cargado)
             self._guardar()
         return self._grupos()
 
@@ -399,7 +407,8 @@ class PuenteExtraer:
                         tarea.cancelada, avisar, decir, del_usuario=aqui and not existe)
                 else:
                     resultado = extraer_sin_vaciar(
-                        plan, destino, rutas, almacen, guardar, tarea.cancelada, avisar, decir)
+                        plan, destino, rutas, almacen, guardar, tarea.cancelada, avisar, decir,
+                        self._ws.borradas())
                 if not resultado["cancelado"]:
                     self._apuntar_extraccion(resultado, rutas, formulario)
             except OSError as error:

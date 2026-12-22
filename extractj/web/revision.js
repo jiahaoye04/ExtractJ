@@ -73,7 +73,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
       const f = T.elegida();
       bElegir.disabled = !f;
       bElegir.textContent = t(f?.elige === "carpeta" ? "revision.elegir_carpeta" : "revision.elegir");
-      if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama].filter(Boolean).join(" ") : "";
+      if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama, f.choca].filter(Boolean).join(" ") : "";
       repasarIgnorar();
       panel.mostrar(f);
     },

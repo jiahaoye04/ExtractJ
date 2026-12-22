@@ -64,9 +64,20 @@ def guardar_versiones(carpeta, filas, almacen):
             "total": len(contenido)}, None
 
 
-def actualizar_ficheros(carpeta, filas, marcadas, avisar=None):
+def copias_editadas(filas):
+    """Las que ya no son como la ultima vez que coincidieron con su original: llevan
+    cambios sin devolver, y al actualizarlas se perderian. Se mira ahora, no al analizar."""
+    registros = {}
+    for fila in filas:
+        if fila["carpeta"] not in registros:
+            registros[fila["carpeta"]] = (leer_registro(fila["carpeta"]) or ({}, {}))[1]
+    return [f for f in filas if registros[f["carpeta"]].get(f["nombre"])
+            and huella_fichero(f["local"]) != registros[f["carpeta"]][f["nombre"]]]
+
+
+def actualizar_ficheros(carpeta, filas, marcadas, avisar=None, borradas=()):
     """Sustituye las copias marcadas por su original y pone al dia el registro.
-    Devuelve (cuantas, fallidos, error del registro)."""
+    'borradas', como en raices_de_registro. Devuelve (cuantas, fallidos, error del registro)."""
     actualizadas, fallidos = 0, []
     for n, fila in enumerate(marcadas):
         if avisar:
@@ -81,15 +92,16 @@ def actualizar_ficheros(carpeta, filas, marcadas, avisar=None):
     # Lo que haya en el registro mas lo resuelto ahora. Se conserva lo de ficheros
     # que ya no se pudieron localizar, por si es algo temporal (otra rama, una raiz
     # desconectada...). Donde copia y original quedan iguales se apunta la huella:
-    # es la referencia con la que Devolver al origen detecta conflictos.
+    # es la referencia con la que Devolver al origen detecta conflictos. Se compara ahora:
+    # si se ha editado una copia despues de analizar, darla por igual perderia esa edicion.
     hechas = []
     for fila in filas:
         if fila["origen"] and fila["estado"] in ("igual", "actualizado"):
             huella = huella_fichero(fila["local"])
-            if huella:
+            if huella and huella == huella_fichero(fila["origen"]):
                 hechas.append((fila, huella))
     return actualizadas, fallidos, _poner_al_dia(
-        carpeta, _que_se_apuntan(filas, {id(f) for f, _ in hechas}), hechas)
+        carpeta, _que_se_apuntan(filas, {id(f) for f, _ in hechas}), hechas, borradas)
 
 
 def _que_se_apuntan(filas, hechas):
@@ -99,14 +111,14 @@ def _que_se_apuntan(filas, hechas):
         id(f) in hechas or f["via"] == "elegido" or not cambia_de_workspace(f))]
 
 
-def _poner_al_dia(carpeta, filas, hechas):
+def _poner_al_dia(carpeta, filas, hechas, borradas=()):
     """Registro y texto base de una carpeta. 'filas', las que tienen original;
     'hechas', [(fila, huella)] de las que ahora son iguales que el suyo. El texto
     base sale del original, que es donde seguro que estan esos bytes.
     Devuelve '' o el error."""
     registro = leer_registro_completo(carpeta) or registro_vacio()
     origenes, huellas, ramas = registro["origenes"], registro["huellas"], registro["ramas"]
-    raices = raices_de_registro(registro)
+    raices = raices_de_registro(registro, borradas)
     bases, cache, cache_raices = {}, {}, {}
     for fila in filas:
         origenes[fila["nombre"]] = fila["origen"]
@@ -166,7 +178,7 @@ def preparar_escritura(filas, respetar):
     return validas, movidas
 
 
-def copia_seguridad(filas, almacen):
+def copia_seguridad(filas, almacen, borradas=()):
     """Copia los originales que se van a sobrescribir, y las copias que van a cambiar de
     formato. Las filas vienen de preparar_escritura. Devuelve (copia, None) o (None, error).
     El marcador se escribe ya aqui, con todo pendiente: si algo se corta a medias, la
@@ -183,7 +195,7 @@ def copia_seguridad(filas, almacen):
             fila["creadas"], fila["copia_previa"] = [], ""
             if fila["carpeta"] not in previos:
                 registro = leer_registro_completo(fila["carpeta"]) or registro_vacio()
-                registro["raices"] = raices_de_registro(registro)
+                registro["raices"] = raices_de_registro(registro, borradas)
                 previos[fila["carpeta"]] = registro, abrir_bases(fila["carpeta"])
             fila["previo"] = _guardar_previo(carpeta, fila, *previos[fila["carpeta"]], usados_bases)
             if fila["creado"]:
@@ -354,7 +366,7 @@ def devolver_ficheros(copia, avisar=None):
     return devueltas, fallidos
 
 
-def registrar_devolucion(filas, devueltas):
+def registrar_devolucion(filas, devueltas, borradas=()):
     """El registro de cada carpeta: el original de cada fichero y, donde copia y
     original son ahora iguales, la nueva referencia. Devuelve los errores."""
     hechas = {id(f) for f in devueltas}
@@ -368,7 +380,7 @@ def registrar_devolucion(filas, devueltas):
         con_origen = [f for f in _que_se_apuntan(suyas, hechas) if f["estado"] != "no_registrado"]
         error = _poner_al_dia(carpeta, con_origen, [
             (f, f["h_nueva"] if id(f) in hechas else f["h_local"]) for f in con_origen
-            if f["h_local"] and (id(f) in hechas or f["estado"] == "igual")])
+            if f["h_local"] and (id(f) in hechas or f["estado"] == "igual")], borradas)
         if error:
             errores.append("%s (%s)" % (carpeta, error))
     return errores

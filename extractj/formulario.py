@@ -6,7 +6,8 @@ La página manda y recibe siempre lo mismo:
 
     {"extension": str, "filtro_modo": str, "incluir": str, "excluir": str,
      "destino": str, "modo_destino": "dentro" | "aqui", "nombre_carpeta": str,
-     "lineas": [{"ruta": str, "extensiones": str, "filtros": {}, "subcarpetas": bool}]}
+     "lineas": [{"ruta": str, "extensiones": str, "filtros": {}, "subcarpetas": bool}],
+     "favorito": str (el último cargado; puede no estar)}
 
 Las extensiones de cada línea van como están escritas, también las que no valen.
 """

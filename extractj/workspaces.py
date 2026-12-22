@@ -24,6 +24,7 @@ from extractj.git import (
     clave_carpeta, hay_workspace, misma_carpeta, raices_del_repositorio, rama_git, repositorio,
 )
 from extractj.nombres import limpiar_nombre
+from extractj.registro import raices_de_registro
 from extractj.rutas import esta_dentro, nombre_carpeta, normalizar_ruta
 
 MAX_BORRADOS = 30                    # de los que ya no están, sin contar los que se han tocado
@@ -185,6 +186,26 @@ class Workspaces:
         suyos = self.de_proyecto(proyecto)
         elegido = self._cfg.workspaces_activos.get(proyecto)
         return next((w for w in suyos if w["id"] == elegido), suyos[0] if suyos else None)
+
+    def estrenar_activos(self, recientes):
+        """El primer activo de cada proyecto con varios: el del reciente más nuevo, que es
+        donde se estaba trabajando, o el principal. Se apunta: si no, cambiaría solo al
+        extraer de otro. True si se ha elegido alguno."""
+        nuevos = {}
+        for proyecto, suyos in self.proyectos().items():
+            if len(suyos) > 1 and proyecto not in self._cfg.workspaces_activos:
+                de_recientes = (w["id"] for g in recientes if g.get("tipo") != "actualizacion"
+                                for w in self._de_rutas([r["ruta"] for r in g["rutas"]]))
+                vivos = {w["id"] for w in suyos}
+                nuevos[proyecto] = next((i for i in de_recientes if i in vivos), suyos[0]["id"])
+        if nuevos:
+            self._cfg.workspaces_activos = {**self._cfg.workspaces_activos, **nuevos}
+        return bool(nuevos)
+
+    def borradas(self):
+        """Las raíces de los que ya no están en el disco."""
+        return [w["raiz"] for w in self._cfg.workspaces if w["id"] not in self._vivos] \
+            if self.listo else []
 
     def por_id(self, quien):
         return next((w for w in self._cfg.workspaces if w["id"] == quien), None)
@@ -385,6 +406,10 @@ class Traslado:
 
     def __init__(self, workspaces=None, al_activo=False):
         self._ws, self._al_activo, self._raices = workspaces, al_activo, {}
+
+    def raices(self, registro):
+        """La raíz de la que salió cada copia de una carpeta."""
+        return raices_de_registro(registro, self._ws.borradas() if self._ws else ())
 
     def llevar(self, original, raiz):
         """(original, raíz) con los que se trabaja."""

@@ -190,14 +190,14 @@ def guardar_sustituidos(items, destino, almacen, cancelar=None):
     return carpeta
 
 
-def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
+def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None, borradas=()):
     """Ejecuta un plan ya decidido, sin vaciar la carpeta.
 
     Primero se guarda todo lo que se va a sustituir; si no se puede, no se toca
     nada. Cada fichero se copia a un temporal y se renombra, asi nunca hay uno a
     medio escribir. Si se cancela, o salta algo inesperado, se borra lo creado y
     se restaura lo sustituido. El registro y la base se escriben al final, asi
-    que hasta entonces siguen como estaban.
+    que hasta entonces siguen como estaban. 'borradas', como en raices_de_registro.
 
     Devuelve un dict con las listas de items 'nuevos', 'sustituidos',
     'identicos', 'mantenidos' y 'fallidos', la 'copia' de lo sustituido ('' si no
@@ -245,7 +245,7 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
 
     # Registro y base: se suman a lo que hubiera.
     registro = leer_registro_completo(destino) or registro_vacio()
-    raices = raices_de_registro(registro)
+    raices = raices_de_registro(registro, borradas)
     origenes, huellas, ramas = (registro["origenes"], registro["huellas"],
                                 registro["ramas"])
     bases = {}
@@ -383,10 +383,11 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
             "encima": None, "ramas": sorted({r for r in ramas.values() if r})}
 
 
-def extraer_sin_vaciar(plan, destino, rutas, almacen, guardar, cancelar, avisar, decir):
+def extraer_sin_vaciar(plan, destino, rutas, almacen, guardar, cancelar, avisar, decir,
+                       borradas=()):
     """Extraccion encima de una carpeta que ya existia, con el plan ya decidido.
     Lo sustituido va siempre a 'almacen'; la copia de la extraccion, si 'guardar'."""
-    hecho = extraer_encima(plan, destino, almacen, cancelar, avisar)
+    hecho = extraer_encima(plan, destino, almacen, cancelar, avisar, borradas)
     copiados = len(hecho["nuevos"]) + len(hecho["sustituidos"])
     resultado = {"copiados": copiados, "total": len(plan), "destino": destino, "cancelado": ""}
     if hecho["cancelado"]:

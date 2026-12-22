@@ -12,7 +12,9 @@ from extractj.historial import (
 )
 from extractj.puente_extraer import buscar_grupo
 from extractj.registro import leer_contenido_guardado
-from extractj.revision import SUBCARPETA_ANTES_DESHACER, evaluar_devolucion, poner_solo_formato
+from extractj.revision import (
+    SUBCARPETA_ANTES_DESHACER, evaluar_devolucion, poner_choques, poner_solo_formato,
+)
 from extractj.rutas import formatear_tamano, normalizar_ruta
 from extractj.textos import lista_corta, plural, tx
 from extractj.workspaces import Traslado
@@ -187,6 +189,8 @@ class PuenteHistorial:
             poner_solo_formato([evaluar_devolucion(nueva)], self._cfg.respetar_formato)
             with self._cerrojo:
                 fila.update(nueva)
+        with self._cerrojo:
+            poner_choques(self._revisiones["devolver"].filas, self._cfg.respetar_formato)
 
     # ------------------------------------------------------------- ver ficheros
     def ver_ficheros(self, de, quien):

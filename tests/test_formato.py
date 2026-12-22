@@ -60,6 +60,36 @@ class Reglas(CasoTemporal):
         self.formato(b"a\r\nb\r\n", b"a\nb", b"a\r\nb")
         self.formato(b"a\r\nb", b"a\nb\n", b"a\r\nb\r\n")
 
+    def test_si_la_copia_declara_otra_codificacion_es_a_proposito(self):
+        """Con la del original, el fichero diría una y llevaría otra."""
+        xml = '<?xml version="1.0" encoding="%s"?>\r\n<a>año →</a>\r\n'
+        jsp = '<%%-- x --%%>\n<%%@ page contentType="text/html; charset=x" pageEncoding="%s" %%>\n<p>año</p>\n'
+        html = '<!DOCTYPE html>\n<html><head><meta charset="%s"><title>año</title>\n'
+        css = '@charset "%s";\na::after { content: "ñ"; }\n'
+        for texto in (xml.replace(" →", ""), jsp, html, css):
+            vieja, nueva = (texto % c for c in ("windows-1252", "UTF-8"))
+            self.formato(vieja.encode("cp1252"), nueva.encode(), nueva.encode())
+            self.formato(nueva.encode(), vieja.encode("cp1252"), vieja.encode("cp1252"))
+            # Si declaran la misma, aunque se escriba de otra manera, se respeta la del original
+            otra = (texto % "Windows-1252") + "más"
+            self.formato(vieja.encode("cp1252"), otra.encode(), otra.encode("cp1252"))
+        # Los saltos, los del original; y no hay nada que preguntar por la flecha
+        nueva = xml % "UTF-8"
+        self.formato((xml.replace(" →", "") % "windows-1252").encode("cp1252"),
+                     nueva.replace("\r\n", "\n").encode(), nueva.encode())
+        # Quitarla también es cambiarla: un XML sin declaración es UTF-8
+        self.formato("<?xml version='1.0' encoding='cp1252'?><a>ñ</a>".encode("cp1252"),
+                     "<a>ñ</a>".encode(), "<a>ñ</a>".encode())
+
+    def test_lo_que_parece_una_declaracion_pero_no_lo_es(self):
+        java = 'class A { String s = "%s <meta charset=%s>"; } // año\n'
+        self.formato((java % ("x", "windows-1252")).encode("cp1252"), (java % ("x", "utf-8")).encode(),
+                     (java % ("x", "utf-8")).encode("cp1252"))
+        # En un JSP, <meta> es de la página que genera, no del fichero
+        jsp = '<%%@ page pageEncoding="windows-1252" %%>\n<meta charset="%s"> año\n'
+        self.formato((jsp % "windows-1252").encode("cp1252"), (jsp % "utf-8").encode(),
+                     (jsp % "utf-8").encode("cp1252"))
+
     def test_binarios_y_grandes_tal_cual(self):
         self.formato(b"PK\0\1\r\n", b"a\n", b"a\n")
         self.formato(b"a\r\n", b"PK\0\1\n", b"PK\0\1\n")

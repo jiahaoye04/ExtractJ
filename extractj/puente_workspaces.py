@@ -9,7 +9,7 @@ from extractj.nombres import limpiar_nombre
 from extractj.registro import (
     REGISTRO_ORIGENES, firma_fichero, leer_registro_completo, raices_de_registro,
 )
-from extractj.rutas import nombre_carpeta
+from extractj.rutas import nombre_carpeta, normalizar_ruta
 from extractj.textos import tx
 from extractj.workspaces import Workspaces
 
@@ -43,6 +43,7 @@ class PuenteWorkspaces:
             hallado = self._ws.buscar([r for r in [*rutas, *mas] if os.path.isabs(r)])
             with self._cerrojo:
                 cambia = self._ws.poner(hallado)
+                cambia = self._ws.estrenar_activos(self._cfg.recientes) or cambia
                 if self._cfg.anotar_grupos(self._ws.anotar) or cambia:
                     self._sin_ensenar = True
                     self._guardar()
@@ -72,11 +73,13 @@ class PuenteWorkspaces:
     def _raices_de_copias(self, carpeta):
         """Las raíces de las que salieron las copias de una carpeta, la más repetida
         primero. Con memoria: se piden a menudo y un registro grande pesa."""
+        borradas = self._ws.borradas()
         firma = firma_fichero(os.path.join(carpeta, REGISTRO_ORIGENES))
+        firma = firma and (firma, borradas)
         vista = self._raices_vistas.get(carpeta)
         if vista is None or vista[0] != firma:
             registro = leer_registro_completo(carpeta) if firma else None
-            raices = list(raices_de_registro(registro).values()) if registro else []
+            raices = list(raices_de_registro(registro, borradas).values()) if registro else []
             vista = firma, sorted(set(raices), key=lambda r: (-raices.count(r), r))
             self._raices_vistas[carpeta] = vista
         return list(vista[1])
@@ -96,10 +99,29 @@ class PuenteWorkspaces:
         """Un favorito o un reciente con sus carpetas en el workspace activo."""
         return {**grupo, "rutas": [{**r, "ruta": self._ws.resolver(r)} for r in grupo["rutas"]]}
 
-    def _nota_de_linea(self, linea):
-        ruta = limpiar_ruta(linea["ruta"])
-        nota = ruta and self._ws.nota(os.path.normpath(ruta))
-        return tx("workspace_linea." + nota[0], workspace=nota[1]) if nota else ""
+    def _notas_de_lineas(self, formulario):
+        """Lo que hay que saber del workspace de cada línea, o ''."""
+        notas, de_otro = [], self._guardadas_en_otro(formulario)
+        for linea in formulario["lineas"]:
+            ruta = limpiar_ruta(linea["ruta"])
+            nota = ruta and (self._ws.nota(os.path.normpath(ruta))
+                             or de_otro.get(normalizar_ruta(ruta)))
+            notas.append(tx("workspace_linea." + nota[0], workspace=nota[1]) if nota else "")
+        return notas
+
+    def _guardadas_en_otro(self, formulario):
+        """{carpeta: nota} de las del favorito cargado que se guardaron en otro workspace.
+        Solo si hay otro favorito con las mismas: venían de antes de la 4.2, uno por rama, y
+        en el activo los dos cargan lo mismo."""
+        favorito = self._favorito_cargado(formulario)
+        if not favorito or len(self._cfg.favoritos_iguales(favorito["rutas"])) < 2:
+            return {}
+        notas = {}
+        for entrada in favorito["rutas"]:
+            ahora, guardado = self._ws.resolver(entrada), self._ws.nombres_de([entrada["ruta"]])
+            if guardado and normalizar_ruta(ahora) != normalizar_ruta(entrada["ruta"]):
+                notas[normalizar_ruta(ahora)] = "guardado", guardado[0]
+        return notas
 
     # --------------------------------------------------------------- selector
     def _ver_workspaces(self):

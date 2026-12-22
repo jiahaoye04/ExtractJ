@@ -71,6 +71,7 @@ ES = {
     "workspace.ya_no_existe": "Este workspace ya no está en el disco:\n\n{raiz}",
     "workspace_linea.no_existe": "No existe en {workspace}",
     "workspace_linea.otro": "Es de {workspace}, no del activo",
+    "workspace_linea.guardado": "El favorito se guardó en {workspace}; se usa el activo",
     "workspace.mezcla": "La carpeta tiene copias de otro workspace",
     "workspace.mezcla_texto": (
         "En esta carpeta hay copias de {workspaces}:\n{destino}\n\n"
@@ -401,7 +402,7 @@ ES = {
 
     "favorito.titulo": "Guardar favorito",
     "favorito.nombre": "Nombre para este favorito",
-    "favorito.sustituir": "Ya hay un favorito con esas mismas carpetas. Se va a sustituir por el actual.",
+    "favorito.sustituir": "«{nombre}» tiene esas mismas carpetas. Se va a sustituir por el actual.",
     "favorito.renombrar": "Renombrar favorito",
     "favorito.renombrar_texto": "Nuevo nombre para este favorito",
     "favorito.guardar": "Guardar",
@@ -562,14 +563,17 @@ ES = {
         "los del original. No hay nada que devolver."
     ),
     "explicacion.sin_workspace": (
-        "Su worktree se ha borrado, así que no se puede devolver allí. Puedes devolverlo al "
-        "workspace activo, o elegir el original con doble clic."
+        "Su worktree se ha borrado, así que no se puede devolver allí. Elige el original con doble "
+        "clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
     ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
+    "explicacion.choca": (
+        "Hay otra copia distinta que va al mismo original: solo se puede devolver una de las dos."
+    ),
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
     "origen.varios": "{n} posibles: doble clic para elegir",
     "origen.crear_sin_carpetas": "Se creará: {ruta}",
@@ -737,6 +741,24 @@ ES = {
     "devolver.crear_boton_carpetas": "Crear carpetas y devolver",
     "devolver.solo_resto.uno": "Devolver solo el otro",
     "devolver.solo_resto.varios": "Devolver solo los otros {n}",
+    "devolver.chocan": "Varias copias van al mismo original",
+    "devolver.chocan_texto.uno": (
+        "Estas copias son distintas y van al mismo original. Solo cabe una: marca la buena y "
+        "desmarca las demás.\n\n{ficheros}"
+    ),
+    "devolver.chocan_texto.varios": (
+        "De {n} ficheros hay varias copias distintas que van al mismo original. Solo cabe una de "
+        "cada: marca la buena y desmarca las demás.\n\n{ficheros}"
+    ),
+    "devolver.chocan_linea": "· {nombre}\n{carpetas}",
+    "devolver.chocan_aviso.uno": (
+        "Hay varias copias distintas de {fichero} que van al mismo original: marca solo la que "
+        "quieras devolver."
+    ),
+    "devolver.chocan_aviso.varios": (
+        "De {n} ficheros hay varias copias distintas que van al mismo original: marca solo una de "
+        "cada."
+    ),
     "devolver.nada": "No se ha devuelto nada",
     "devolver.movidos_todos": "Los ficheros han cambiado desde el análisis. Vuelve a analizar.",
     "devolver.sin_copia": (
@@ -815,6 +837,22 @@ ES = {
     "actualizar.sin_copia": "No se han podido guardar las versiones anteriores",
     "actualizar.sin_copia_texto": "{error}\n\n¿Actualizar igualmente, sin copia?",
     "actualizar.sin_copia_boton": "Actualizar sin copia",
+    "actualizar.editadas": "Hay copias con cambios sin devolver",
+    "actualizar.editadas_texto.uno": (
+        "Has editado esta copia y no la has devuelto. Si la actualizas, se sustituye por el "
+        "original:\n\n{ficheros}"
+    ),
+    "actualizar.editadas_texto.varios": (
+        "Has editado estas {n} copias y no las has devuelto. Si las actualizas, se sustituyen por "
+        "el original:\n\n{ficheros}"
+    ),
+    "actualizar.editadas_se_guardan": "Antes se guarda una copia, que se puede ver desde Recientes.",
+    "actualizar.editadas_se_pierden": (
+        "No se guarda copia: en Ajustes, «Guardar los ficheros de las últimas» está a 0."
+    ),
+    "actualizar.editadas_boton": "Actualizar igualmente",
+    "actualizar.solo_resto.uno": "Actualizar solo la otra",
+    "actualizar.solo_resto.varios": "Actualizar solo las otras {n}",
     "actualizar.hecho.uno": "1 fichero actualizado",
     "actualizar.hecho.varios": "{n} ficheros actualizados",
     "actualizar.hecho_en": "Carpeta:\n{carpeta}",
@@ -854,7 +892,7 @@ ES = {
     "dif.ignorado": "Ignorado: no se compara ni se devuelve.",
     "dif.sin_workspace": (
         "El workspace del que salió ya no existe: no hay original con el que comparar.\n"
-        "Devuélvelo al activo o elige el original con doble clic."
+        "Elige el original con doble clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
     ),
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",

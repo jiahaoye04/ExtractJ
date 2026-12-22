@@ -15,6 +15,7 @@ from extractj.registro import (
     REGISTRO_ORIGENES, leer_base, leer_contenido_guardado, leer_registro_completo,
     raices_de_registro,
 )
+from extractj.revision import cambios_sin_devolver
 from extractj.rutas import normalizar_ruta
 from extractj.workspaces import Workspaces
 from tests.comun import CasoPuente, CasoTemporal, escribir, leer
@@ -232,8 +233,16 @@ class CasoWorkspaces(ConRepos, CasoPuente):
         datos.pop("actualizado")
         return datos
 
-    def analizar(self, copia, al_activo=False):
-        self.puente.entrar_carpetas("devolver", [copia])
+    def hacer_antiguo(self, copia, ramas=True):
+        """El registro, como lo dejaba la 4.1 o, sin ramas, una mucho más vieja."""
+        datos = self.registro(copia)
+        del datos["raices"]
+        if not ramas:
+            del datos["ramas"]
+        escribir(os.path.join(copia, REGISTRO_ORIGENES), json.dumps({**datos, "version": 3}))
+
+    def analizar(self, *copias, al_activo=False):
+        self.puente.entrar_carpetas("devolver", list(copias))
         self.hacer("analizar_devolver", al_activo)
         return self.ver()
 
@@ -335,6 +344,68 @@ class Favoritos(CasoWorkspaces):
         quedan = self.puente.quitar_favorito(grupos[1]["id"])["favoritos"]
         self.assertEqual([g["nombre"] for g in quedan], ["En main", "Fuera"])
 
+    def gemelos(self, **config):
+        """Los que se guardaban en la 4.1, uno por rama."""
+        def grupo(nombre, raiz, carpeta):
+            return {"nombre": nombre, "nombre_carpeta": carpeta, "rutas": [
+                {"ruta": os.path.join(raiz, "src"), "extensiones": [".java"], "filtros": {}}]}
+        self.poner_config({"version": 7, "destino": self.ruta("salida"), "favoritos": [
+            grupo("Principal", self.main, ""), grupo("Mi rama", self.feature, "MiRama")], **config})
+        self.abrir_puente()
+        self.hacer("detectar_workspaces")
+        return {f["nombre"]: f["id"] for f in self.puente._grupos()["favoritos"]}
+
+    def cargar(self, quien):
+        return self.puente.cargar_grupo("favoritos", quien, self.formulario(("", "")))
+
+    def activo(self):
+        return self.puente._ws.activo_de_raiz(self.main)["raiz"]
+
+    def test_la_primera_vez_el_activo_es_el_del_ultimo_reciente(self):
+        def reciente(raiz):
+            return {"rutas": [{"ruta": os.path.join(raiz, "src"), "extensiones": [".java"]}]}
+        for recientes, esperado in (([self.feature, self.main], self.feature),
+                                    ([self.main, self.feature], self.main), ([], self.main)):
+            quien = self.gemelos(recientes=[reciente(r) for r in recientes])["Mi rama"]
+            self.assertEqual(self.activo(), esperado)
+            self.assertEqual(self.cargar(quien)["lineas"][0]["ruta"], os.path.join(esperado, "src"))
+        # Elegido queda: extraer a mano de otro no lo cambia
+        self.extraer(self.feature)
+        self.abrir_puente()
+        self.hacer("detectar_workspaces")
+        self.assertEqual(self.activo(), self.main)
+
+    def test_un_gemelo_de_otro_workspace_lo_dice_en_su_linea(self):
+        gemelos = self.gemelos()
+        notas = {n: self.puente.revisar_formulario(self.cargar(q))["lineas"][0]["nota"]
+                 for n, q in gemelos.items()}
+        self.assertEqual(notas, {
+            "Principal": "", "Mi rama": "El favorito se guardó en proyecto-feature; se usa el activo"})
+        self.cambiar(self.feature)
+        nota = self.puente.revisar_formulario(self.cargar(gemelos["Mi rama"]))["lineas"][0]["nota"]
+        self.assertEqual(nota, "")
+
+    def test_al_guardar_se_sustituye_el_gemelo_cargado(self):
+        nuevo = self.cargar(self.gemelos()["Mi rama"])
+        nuevo["lineas"][0]["extensiones"] = ".java .xml"
+        self.respuestas[:] = [lambda d: d["valor"]]
+        self.hacer("alternar_favorito", nuevo)
+        self.assertIn("«Mi rama»", self.dialogos[-1]["texto"])
+        for _ in range(2):                   # y al volver a abrir siguen los dos
+            self.assertEqual([(f["nombre"], f["nombre_carpeta"], f["rutas"][0]["extensiones"])
+                              for f in self.puente._cfg.favoritos],
+                             [("Principal", "", [".java"]), ("Mi rama", "MiRama", [".java", ".xml"])])
+            self.assertEqual(len({f["id"] for f in self.puente._grupos()["favoritos"]}), 2)
+            self.abrir_puente()
+            self.hacer("detectar_workspaces")
+
+    def test_la_estrella_quita_el_gemelo_cargado(self):
+        gemelos = self.gemelos()
+        for favorito in self.puente._cfg.favoritos:
+            favorito["nombre_carpeta"] = ""  # ahora son iguales en todo
+        self.hacer("alternar_favorito", self.cargar(gemelos["Mi rama"]))
+        self.assertEqual([f["nombre"] for f in self.puente._cfg.favoritos], ["Principal"])
+
     def test_los_recientes_dicen_de_donde_salieron(self):
         self.extraer(self.main)
         self.extraer(self.feature)
@@ -416,6 +487,20 @@ class Extraer(CasoWorkspaces):
             raices = raices_de_registro(leer_registro_completo(copia))
             self.assertEqual(raices, dict.fromkeys(("A.java", "B.java"), self.feature))
             shutil.rmtree(self.feature, ignore_errors=True)
+
+
+    def test_encima_de_un_registro_antiguo_se_apunta_el_workspace_borrado(self):
+        dentro = self.crear_worktree(self.main, os.path.join("proyecto", ".trabajo", "f"), "f")
+        self.poner(dentro, "Z", "de f")
+        self.puente._detectar()
+        mia = self.ruta("mia")
+        os.makedirs(mia)
+        self.extraer(dentro, modo_destino="aqui", destino=mia)
+        self.hacer_antiguo(mia)
+        self.borrar_worktree(dentro)
+        self.extraer(self.main, "esta", modo_destino="aqui", destino=mia)
+        self.assertEqual(self.registro(mia)["raices"], {
+            "A.java": self.main, "B.java": self.main, "Z.java": dentro})
 
 
 class Actualizar(CasoWorkspaces):
@@ -591,6 +676,131 @@ class Devolver(CasoWorkspaces):
         self.respuestas[:] = ["si", "aceptar"]
         self.hacer("aplicar", "devolver")
         self.assertEqual(self.lee(self.main, "A"), "mio")
+
+    def test_workspace_borrado_con_un_registro_antiguo(self):
+        """El registro no dice la raíz: subiendo se daría con el repositorio principal, o con
+        nada, y se ofrecería crear las carpetas en la ruta muerta."""
+        for nombre, ramas in (("dentro", True), ("dentro2", False), ("fuera", False)):
+            with self.subTest(nombre):
+                donde = os.path.join("proyecto", ".trabajo", nombre) if nombre != "fuera" else nombre
+                raiz = self.crear_worktree(self.main, donde, nombre)
+                for fichero in ("A", "B"):
+                    self.poner(raiz, fichero, "de los dos")
+                self.puente._detectar()
+                copia = self.extraer(raiz)
+                self.cambiar_copia(copia, texto=nombre)
+                self.hacer_antiguo(copia, ramas)
+                self.borrar_worktree(raiz)
+                r = self.analizar(copia)
+                self.assertEqual(r["estados"], {"A": "sin_workspace", "B": "sin_workspace"})
+                self.assertEqual(r["interruptor"]["suyo"], nombre)
+                # Al activo; lo que no se devuelve sigue siendo del borrado
+                self.assertEqual(self.analizar(copia, al_activo=True)["estados"]["A"], "cambiado")
+                self.respuestas[:] = ["si", "aceptar"]
+                self.hacer("aplicar", "devolver")
+                self.assertEqual(self.lee(self.main, "A"), nombre)
+                self.assertEqual(self.registro(copia)["raices"], {"A.java": self.main, "B.java": raiz})
+                self.assertFalse(os.path.exists(raiz))
+                self.respuestas[:] = ["si", "aceptar"]
+                self.hacer("deshacer", self.puente.ver_historial({})["filas"][0]["id"])
+                self.assertEqual(set(self.registro(copia)["raices"].values()), {raiz})
+
+    def dos_copias(self, una="de la primera", otra="de la segunda"):
+        """La misma A.java, editada en las copias de main y en las de feature."""
+        copias = self.extraer(self.main), self.extraer(self.feature)
+        for copia, texto in zip(copias, (una, otra)):
+            self.cambiar_copia(copia, texto=texto)
+        return copias
+
+    def marcadas(self):
+        return [(f["carpeta"], f["marcado"]) for f in self.ver()["filas"] if f["fichero"] == "A.java"]
+
+    def marcar_en(self, *carpetas):
+        for fila in self.ver()["filas"]:
+            self.puente.marcar("devolver", fila["id"],
+                               fila["fichero"] == "A.java" and fila["carpeta"] in carpetas)
+
+    def test_dos_copias_distintas_no_caben_en_el_mismo_original(self):
+        copias = self.dos_copias()
+        nombres = [os.path.basename(c) for c in copias]
+        self.assertEqual(self.analizar(*copias)["marcados"], 2)      # cada una al suyo: caben
+        self.cambiar(self.feature)
+        r = self.analizar(*copias, al_activo=True)
+        self.assertEqual(self.marcadas(), [(n, False) for n in nombres])
+        self.assertIn("copias distintas de A.java", r["franja"])
+        self.assertTrue(r["filas"][0]["choca"])
+        self.puente.marcar_visibles("devolver", "todos", True)       # «Marcar cambiados» tampoco
+        self.assertEqual(self.ver()["marcados"], 0)
+
+        self.marcar_en(*nombres)             # marcadas a mano las dos: no se devuelve ninguna
+        self.respuestas[:] = ["aceptar"]
+        self.assertIsNone(self.hacer("aplicar", "devolver"))
+        for copia in copias:
+            self.assertIn(copia, self.dialogos[-1]["texto"])
+        self.assertEqual(self.lee(self.feature, "A"), "de los dos")
+
+        self.marcar_en(nombres[0])
+        self.respuestas[:] = ["si", "aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual(self.lee(self.feature, "A"), "de la primera")
+        # La otra sigue pendiente, y ya se sabe que su original ha cambiado
+        self.assertEqual({f["carpeta"]: f["estado"] for f in self.ver()["filas"]
+                          if f["fichero"] == "A.java"}, dict(zip(nombres, ("devuelto", "conflicto"))))
+        self.assertEqual(self.ver()["franja"], "")
+        self.analizar(*copias)
+        self.assertEqual({f["estado"] for f in self.ver()["filas"] if f["fichero"] == "A.java"},
+                         {"igual", "conflicto"})
+        for copia, cambiados in zip(copias, (0, 1)):
+            self.assertEqual(cambios_sin_devolver(copia), (cambiados, 0))
+        # Y al deshacer vuelven a chocar... pero solo contra el activo
+        self.respuestas[:] = ["si", "aceptar"]
+        self.hacer("deshacer", self.puente.ver_historial({})["filas"][0]["id"])
+        self.analizar(*copias, al_activo=True)
+        self.assertEqual(self.marcadas(), [(n, False) for n in nombres])
+
+    def test_dos_copias_distintas_que_se_iban_a_crear(self):
+        copias = self.dos_copias()
+        nombres = [os.path.basename(c) for c in copias]
+        os.remove(os.path.join(self.feature, SRC, "A.java"))
+        self.cambiar(self.feature)
+        self.assertIn("A.java", self.analizar(*copias, al_activo=True)["franja"])
+        self.marcar_en(*nombres)
+        self.respuestas[:] = ["aceptar"]
+        self.assertIsNone(self.hacer("aplicar", "devolver"))
+        self.assertFalse(os.path.exists(os.path.join(self.feature, SRC, "A.java")))
+        self.marcar_en(nombres[1])
+        self.respuestas[:] = ["crear", "aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual(self.lee(self.feature, "A"), "de la segunda")
+        self.assertEqual(self.marcadas(), [(nombres[0], False), (nombres[1], None)])
+        self.assertEqual({f["estado"] for f in self.ver()["filas"] if f["fichero"] == "A.java"},
+                         {"conflicto", "devuelto"})
+
+    def test_las_demas_se_pueden_devolver_aunque_choquen_dos(self):
+        copias = self.dos_copias()
+        self.cambiar_copia(copias[0], "B", "nuevo")
+        self.cambiar(self.feature)
+        self.assertEqual(self.analizar(*copias, al_activo=True)["marcados"], 1)
+        for fila in self.ver()["filas"]:
+            if fila["fichero"] == "A.java":
+                self.puente.marcar("devolver", fila["id"], True)
+        self.respuestas[:] = ["resto", "si", "aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual([self.lee(self.feature, n) for n in "AB"], ["de los dos", "nuevo"])
+
+    def test_dos_copias_iguales_si_caben(self):
+        copias = self.dos_copias("lo mismo", "lo mismo")
+        escribir(os.path.join(copias[1], "A.java"),          # aunque cambien los saltos de línea
+                 leer(os.path.join(copias[1], "A.java")).replace(b"\n", b"\r\n"))
+        self.cambiar(self.feature)
+        r = self.analizar(*copias, al_activo=True)
+        self.assertEqual((r["marcados"], r["franja"]), (2, ""))
+        self.respuestas[:] = ["si", "aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual(self.lee(self.feature, "A"), "lo mismo")
+        self.respuestas[:] = ["si", "aceptar"]
+        self.hacer("deshacer", self.puente.ver_historial({})["filas"][0]["id"])
+        self.assertEqual(self.lee(self.feature, "A"), "de los dos")
 
     def test_borrado_entre_el_analisis_y_devolver(self):
         copia = self.extraer(self.feature)

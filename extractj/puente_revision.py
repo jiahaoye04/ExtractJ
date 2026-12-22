@@ -9,7 +9,7 @@ import itertools
 import os
 
 from extractj.aplicar import (
-    actualizar_ficheros, copia_seguridad, devolver_ficheros, entrada_actualizacion,
+    actualizar_ficheros, copia_seguridad, copias_editadas, devolver_ficheros, entrada_actualizacion,
     guardar_versiones, preparar_escritura, registrar_devolucion, separar_movidas,
 )
 from extractj.diferencias import bloques_de_filas, comparar_fuentes, contar_cambios
@@ -20,10 +20,11 @@ from extractj.registro import (
 )
 from extractj.revision import (
     ESTADOS, ESTADOS_DEVOLVER, GRUPOS_ACTUALIZAR, GRUPOS_DEVOLVER, MARCABLES_DEVOLVER,
-    PROBLEMAS_DEVOLVER, analizar_carpeta, analizar_devolucion, aviso_borrados, aviso_ramas,
-    aviso_workspaces, cambia_de_workspace, carpetas_que_faltan, coincide_ignorado, contar_grupos, en_otra_rama, evaluar_devolucion,
-    fila_en_grupo, limpiar_devoluciones, ordenar_filas, poner_ignorados, poner_solo_formato,
-    resolver_fila, ruta_ignorado,
+    PROBLEMAS_DEVOLVER, analizar_carpeta, analizar_devolucion, aviso_borrados, aviso_choques,
+    aviso_ramas, aviso_workspaces, cambia_de_workspace, carpetas_que_faltan, coincide_ignorado,
+    contar_grupos, copias_que_chocan, en_otra_rama, evaluar_devolucion, fila_en_grupo,
+    limpiar_devoluciones, ordenar_filas, poner_choques, poner_ignorados, poner_solo_formato,
+    resolver_fila, ruta_ignorado, sitio_de_devolucion,
 )
 from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
@@ -90,6 +91,7 @@ class Revision:
             "elige": _que_se_elige(self.clave, fila),
             "rama": tx("explicacion.rama", antes=fila["rama"], ahora=fila["rama_actual"])
             if en_otra_rama(fila) else "",
+            "choca": tx("explicacion.choca") if fila.get("choca") else "",
         }
 
 
@@ -175,7 +177,7 @@ class PuenteRevision:
         if r.clave == "actualizar":
             avisos.append(aviso_workspaces(r.filas, nombre))
         else:
-            avisos.append(aviso_borrados(r.filas, nombre))
+            avisos += [aviso_borrados(r.filas, nombre), aviso_choques(r.filas)]
             resumen.update(self._interruptor(r))
         return {**resumen, "franja": "\n".join(filter(None, avisos))}
 
@@ -225,16 +227,17 @@ class PuenteRevision:
             r = self._revisiones[seccion]
             fila = r.por_id.get(quien)
             if fila and fila["estado"] in r.marcables:
-                fila["marcado"] = bool(valor)
+                fila["marcado"], fila["desmarcada"] = bool(valor), False
             return self._resumir(r)
 
     def marcar_visibles(self, seccion, pestana, valor):
         """Solo toca lo que se ve en la pestaña. «Marcar cambiados» solo marca los
-        cambiados: los conflictos y lo que no tiene referencia, uno a uno, a propósito."""
+        cambiados: los conflictos, lo que no tiene referencia y las copias que van al mismo
+        original, uno a uno, a propósito."""
         with self._cerrojo:
             for fila in self._revisiones[seccion].visibles(pestana):
-                if not valor or fila["estado"] == "cambiado":
-                    fila["marcado"] = bool(valor)
+                if not valor or fila["estado"] == "cambiado" and not fila.get("choca"):
+                    fila["marcado"], fila["desmarcada"] = bool(valor), False
             return self.ver_revision(seccion, pestana)
 
     # --------------------------------------------------------------- ignorar
@@ -263,7 +266,9 @@ class PuenteRevision:
     def _repasar_formato(self):
         """Tras cambiar el ajuste de respetar el formato del original."""
         with self._cerrojo:
-            poner_solo_formato(self._revisiones["devolver"].filas, self._cfg.respetar_formato)
+            filas = self._revisiones["devolver"].filas
+            poner_choques(poner_solo_formato(filas, self._cfg.respetar_formato),
+                          self._cfg.respetar_formato)
 
     # ------------------------------------------------------------ diferencias
     def diferencias(self, tarea, seccion, quien, modo, forzar, vista):
@@ -365,6 +370,8 @@ class PuenteRevision:
             fila.pop("perdido", None)
             fila.pop("antes", None)
             fila.update(nueva)
+            if revision.clave == "devolver":
+                poner_choques(revision.filas, self._cfg.respetar_formato)
         return True
 
     def _raices(self, propias=()):
@@ -447,6 +454,8 @@ class PuenteRevision:
         r = self._revisiones[seccion]
         fuera = {normalizar_ruta(x) for x in rutas}
         r.poner([f for f in r.filas if normalizar_ruta(f.get("carpeta", "")) not in fuera])
+        if seccion == "devolver":
+            poner_choques(r.filas, self._cfg.respetar_formato)
 
     def entrar_carpetas(self, seccion, carpetas):
         """Al entrar. Con carpetas (desde un reciente o al extraer), esas quedan como
@@ -546,7 +555,8 @@ class PuenteRevision:
                 propias = () if al_activo else self._raices_de_copias(carpeta)
                 filas += analizar_devolucion(carpeta, self._raices(propias), excluir, avisar,
                                              cancelar, traslado)
-            return poner_solo_formato(filas, self._cfg.respetar_formato, cancelar)
+            return poner_choques(poner_solo_formato(filas, self._cfg.respetar_formato, cancelar),
+                                 self._cfg.respetar_formato)
         n = self._analizar(tarea, self._revisiones["devolver"], trabajo, carpetas, al_activo)
         if not n:
             tarea.avisar(tx("analisis.vacio"), tx("devolver.vacias"))
@@ -605,8 +615,10 @@ class PuenteRevision:
         if perdidas:
             return tarea.avisar(tx("comun.no_se_puede"), tx(
                 "actualizar.ya_no_existe", carpetas="\n".join(perdidas)), "error")
+        todas = self._confirmar_editadas(tarea, r.marcadas())
+        if todas is None:
+            return None
         self._parar_revision()
-        todas = r.marcadas()
         trabajo = []                         # (carpeta, sus filas, sus marcadas)
         for carpeta in carpetas:
             suyas = [f for f in r.filas if normalizar_ruta(f["carpeta"]) == normalizar_ruta(carpeta)]
@@ -636,7 +648,8 @@ class PuenteRevision:
             for carpeta, suyas, marcadas in trabajo:
                 n, fallidos, error_registro = actualizar_ficheros(
                     carpeta, suyas, marcadas, lambda i, nombre: tarea.avanzar(
-                        i, len(marcadas), tx("extraer.copiando", nombre=nombre)))
+                        i, len(marcadas), tx("extraer.copiando", nombre=nombre)),
+                    self._ws.borradas())
                 guardado = guardados.get(carpeta)
                 entrada = entrada_actualizacion(carpeta)
                 with self._cerrojo:
@@ -664,6 +677,27 @@ class PuenteRevision:
                      "\n\n".join(partes), "aviso" if problemas else "hecho")
         return {"grupos": self._grupos()}
 
+    def _confirmar_editadas(self, tarea, marcadas):
+        """Actualizar sustituye la copia entera: si lleva cambios sin devolver, se dice
+        antes. Las filas que se actualizan al final, o None si se cancela."""
+        editadas = copias_editadas(marcadas)
+        if not editadas:
+            return marcadas
+        fuera = {f["id"] for f in editadas}
+        resto = [f for f in marcadas if f["id"] not in fuera]
+        botones = [("todas", tx("actualizar.editadas_boton"))]
+        if resto:
+            botones.append(("resto", plural("actualizar.solo_resto", len(resto))))
+        botones.append(("cancelar", tx("comun.cancelar")))
+        eleccion = tarea.elegir(
+            tx("actualizar.editadas"), plural(
+                "actualizar.editadas_texto", len(editadas),
+                ficheros=lista_corta(["· " + f["nombre"] for f in editadas]))
+            + "\n\n" + tx("actualizar.editadas_se_guardan" if self._cfg.max_guardados
+                          else "actualizar.editadas_se_pierden"),
+            botones, "resto" if resto else "cancelar")
+        return {"todas": marcadas, "resto": resto}.get(eleccion)
+
     # -------------------------------------------------------- aplicar: devolver
     def _aplicar_devolver(self, tarea):
         r, cfg = self._revisiones["devolver"], self._cfg
@@ -677,11 +711,13 @@ class PuenteRevision:
             validas, movidas = separar_movidas(marcadas)
             validas, tampoco = preparar_escritura(validas, cfg.respetar_formato)
             movidas += tampoco
-            copia, error = copia_seguridad(validas, cfg.almacen()) if validas else (None, "")
+            borradas = self._ws.borradas()
+            copia, error = copia_seguridad(validas, cfg.almacen(), borradas) \
+                if validas else (None, "")
             if copia:
                 devueltas, fallidos = devolver_ficheros(copia, lambda i, nombre: tarea.avanzar(
                     i, len(validas), tx("extraer.copiando", nombre=nombre)))
-                errores_registro = registrar_devolucion(r.filas, devueltas)
+                errores_registro = registrar_devolucion(r.filas, devueltas, borradas)
                 tocadas = [f for f in validas if f["aplicado"]]
                 with self._cerrojo:
                     if tocadas:
@@ -692,6 +728,7 @@ class PuenteRevision:
                         fila.update(estado="devuelto", marcado=False, h_origen=fila["h_nueva"],
                                     base=fila["h_nueva"], candidatos=[fila["origen"]],
                                     destino=None, destinos=[], faltan=[], suelto=False)
+                    self._repasar_vecinas(r.filas, devueltas)
                     self._guardar()
                 convertidas = [f for f in devueltas if f["escribir"] is not None]
                 for fila in validas:
@@ -736,8 +773,45 @@ class PuenteRevision:
                      "aviso" if movidas or fallidos or errores_registro else "hecho")
         return {"grupos": self._grupos()}
 
+    def _repasar_vecinas(self, filas, devueltas):
+        """Las demás copias de lo que se acaba de devolver: su original ya es otro."""
+        hechas, sitios = {id(f) for f in devueltas}, {sitio_de_devolucion(f) for f in devueltas}
+        for fila in filas:
+            if id(fila) in hechas or not (fila["origen"] or fila.get("destino")) \
+                    or sitio_de_devolucion(fila) not in sitios:
+                continue
+            if fila["estado"] == "igual":
+                fila["base"] = fila["h_local"]       # es lo que acaba de quedar apuntado
+            elif fila["estado"] == "ignorado":
+                continue
+            fila["origen"] = fila["origen"] or fila["destino"]
+            fila["candidatos"] = [fila["origen"]]
+            poner_solo_formato([evaluar_devolucion(fila)], self._cfg.respetar_formato)
+        poner_choques(filas, self._cfg.respetar_formato)
+
+    def _confirmar_choques(self, tarea, marcadas):
+        """Dos copias distintas no caben en el mismo original: la segunda machacaría a la
+        primera, y ese trabajo se perdería sin que nadie lo dijera. No va ninguna."""
+        chocan = copias_que_chocan(marcadas, self._cfg.respetar_formato)
+        if not chocan:
+            return marcadas
+        fuera = {f["id"] for suyas in chocan for f in suyas}
+        resto = [f for f in marcadas if f["id"] not in fuera]
+        texto = plural("devolver.chocan_texto", len(chocan), ficheros=lista_corta([
+            tx("devolver.chocan_linea", nombre=suyas[0]["nombre"],
+               carpetas="\n".join("    " + f["carpeta"] for f in suyas)) for suyas in chocan]))
+        if not resto:
+            return tarea.avisar(tx("devolver.chocan"), texto, "aviso")
+        eleccion = tarea.elegir(tx("devolver.chocan"), texto, [
+            ("resto", plural("devolver.solo_resto", len(resto))),
+            ("cancelar", tx("comun.cancelar"))], "cancelar")
+        return resto if eleccion == "resto" else None
+
     def _confirmar_devolver(self, tarea, marcadas):
         """Las filas que se devuelven al final, o None si se cancela."""
+        marcadas = self._confirmar_choques(tarea, marcadas)
+        if not marcadas:
+            return None
         ajenas = [f for f in marcadas if f["via"] != "elegido" and cambia_de_workspace(f)]
         if ajenas:
             antes, ahora = [enumerar(list(dict.fromkeys(self._ws.nombre_de_raiz(f[clave]) for f in ajenas)))

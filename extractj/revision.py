@@ -1,6 +1,7 @@
 """Actualizar carpeta y Devolver al origen: localizar originales, estados, orden, pestañas y copias de seguridad."""
 
 import filecmp
+import hashlib
 import os
 import re
 import time
@@ -10,12 +11,12 @@ from extractj.extraccion import CARPETA_SUSTITUIDOS
 from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
     borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, huella_fichero,
-    leer_contenido_guardado, leer_registro, leer_registro_completo, raices_de_registro,
-    registro_vacio, solo_cambia_el_formato,
+    leer_con_formato, leer_contenido_guardado, leer_registro, leer_registro_completo, registro_vacio,
+    solo_cambia_el_formato,
 )
 from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
-from extractj.textos import tx
+from extractj.textos import plural, tx
 from extractj.workspaces import Traslado
 
 PREFIJO_CONSTANTE = "Constante"
@@ -236,7 +237,8 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
     workspace: si uno no esta alli, se busca, pero no se vuelve al de antes.
     """
     registro = leer_registro_completo(carpeta) or registro_vacio()
-    de_raices, traslado = raices_de_registro(registro), traslado or Traslado()
+    traslado = traslado or Traslado()
+    de_raices = traslado.raices(registro)
     nombres = ficheros_de_carpeta(carpeta) if nombres is None else nombres
     propia = normalizar_ruta(carpeta)
 
@@ -434,6 +436,56 @@ def evaluar_devolucion(fila):
     return fila
 
 
+def sitio_de_devolucion(fila):
+    """Con que se compara si dos copias van al mismo sitio del origen. Por la ruta real:
+    se puede llegar por un enlace o por una unidad de subst."""
+    return normalizar_ruta(os.path.realpath(fila["origen"] or fila["destino"]))
+
+
+def copias_que_chocan(filas, respetar):
+    """[[fila, fila...]]: las copias distintas que van al mismo sitio. Al devolverlas,
+    cada una machacaria a la anterior y ese trabajo se perderia. Si dejarian el original
+    igual, no chocan. Las filas son de las que se pueden devolver."""
+    sitios = {}
+    for fila in filas:
+        sitios.setdefault(sitio_de_devolucion(fila), []).append(fila)
+
+    def quedaria(fila):
+        if respetar and fila["origen"]:
+            datos = leer_con_formato(fila["local"], fila["origen"])[0]
+            if datos is not None:
+                return hashlib.sha1(datos).hexdigest()
+        return fila["h_local"]
+    return [suyas for suyas in sitios.values() if len({f["h_local"] for f in suyas}) > 1
+            and len(set(map(quedaria, suyas))) > 1]
+
+
+def poner_choques(filas, respetar):
+    """Apunta en 'choca' las copias distintas que van al mismo original, y las desmarca:
+    solo vale una, y cual lo dice el usuario. Lo que ya estaba apuntado conserva su marca,
+    y lo que deja de chocar sin que el usuario la haya tocado, la recupera."""
+    chocan = {id(f) for suyas in copias_que_chocan(
+        [f for f in filas if f["estado"] in MARCABLES_DEVOLVER], respetar) for f in suyas}
+    for fila in filas:
+        choca = id(fila) in chocan
+        if choca and not fila.get("choca"):
+            fila["desmarcada"], fila["marcado"] = fila["marcado"], False
+        elif not choca and fila.pop("desmarcada", False):
+            fila["marcado"] = fila["estado"] == "cambiado"
+        fila["choca"] = choca
+    return filas
+
+
+def aviso_choques(filas):
+    """Texto de la franja de Devolver con las copias que van al mismo original, o ''."""
+    sitios = {}
+    for fila in filas:
+        if fila.get("choca"):
+            sitios.setdefault(sitio_de_devolucion(fila), []).append(fila)
+    fichero = next((f["nombre"] for suyas in sitios.values() for f in suyas), "")
+    return plural("devolver.chocan_aviso", len(sitios), fichero=fichero) if sitios else ""
+
+
 def poner_solo_formato(filas, respetar, cancelar=None):
     """Lo que solo cambia de formato no tiene nada que devolver si se respeta el del
     original. Con el ajuste apagado, vuelve a su estado."""
@@ -519,7 +571,8 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None,
     registro = leer_registro_completo(carpeta)
     if registro and registro["origenes"]:
         origenes, huellas = registro["origenes"], registro["huellas"]
-        de_raices, traslado = raices_de_registro(registro), traslado or Traslado()
+        traslado = traslado or Traslado()
+        de_raices = traslado.raices(registro)
         filas = []
         for nombre in ficheros_de_carpeta(carpeta):
             comprobar_cancelado(cancelar)
