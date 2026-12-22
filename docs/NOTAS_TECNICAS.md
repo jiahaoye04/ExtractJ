@@ -1065,16 +1065,6 @@ La compatibilidad con Python 3.8 se ha comprobado analizando la sintaxis
 
 ### Pendiente / posibles mejoras
 
-Acordado para la 3.1:
-
-- **Aviso de Constante desactualizada:** al abrir, comparar en segundo plano las
-  huellas de la Constante con sus originales. Si hay cambios, una franja «5 ficheros
-  de ConstanteJAVA han cambiado en el original → Actualizar».
-- **Exportar cambios como `.patch`:** `difflib.unified_diff` de los marcados en
-  *Devolver*, aplicable con `git apply`.
-
-Sin fecha:
-
 - Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
 - La búsqueda previa a la copia sigue en el hilo de la interfaz y no se puede
   cancelar.
@@ -1218,16 +1208,6 @@ entre monitores de distinta escala; «Abrir» y «Mostrar en la carpeta» desde 
 
 ### Pendiente / posibles mejoras
 
-Ya acordado:
-
-- **Aviso de Constante desactualizada:** al abrir, comparar en segundo plano las
-  huellas de la Constante con sus originales y, si hay cambios, una franja que lleve a
-  *Actualizar carpeta*.
-- **Exportar cambios como `.patch`** (`difflib.unified_diff`) desde *Devolver*,
-  aplicable con `git apply`.
-
-Sin fecha:
-
 - Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
 - Al deshacer solo una parte, la devolución queda como deshecha y el resto no se puede
   restaurar desde el historial. Ya pasaba en la 3.0.
@@ -1356,9 +1336,8 @@ casillas con su fuente).
 
 ### Pendiente / posibles mejoras
 
-- Ignorar en *Actualizar carpeta* (de momento, solo en *Devolver*).
-- La selección múltiple podría servir también para *Elegir carpeta…* de varios
-  ficheros a la vez.
+Las dos de esta versión (ignorar en *Actualizar carpeta* y *Elegir carpeta…* para varios
+ficheros) están hechas en la 4.3.
 
 ---
 
@@ -1529,3 +1508,110 @@ unidades `subst`; repositorios enormes.
   copias salen como *No está en el origen*.
 - Las capturas de Extraer y Devolver del README son de la 4.0: faltan el logo y el selector.
   Hay que hacerlas en Windows 11, por los iconos.
+
+---
+
+## 4.3.0 · 2026-12-22 — Lo que has cambiado
+
+Después de devolver, el panel decía «Son iguales», que es cierto y no sirve de nada. Esta
+versión enseña qué ha cambiado en cada original y cierra tres cosas pendientes: el aviso de
+la Constante, ignorar en *Actualizar* y ubicar varios ficheros a la vez.
+
+### Devueltos
+
+- `fila["respaldo"]` es la ruta del original de antes en la copia de seguridad, o `''` si se
+  creó. `_comparar()` lo usa con `estado == "devuelto"` en cualquier pestaña; los títulos
+  salen de `dif_lados.devuelto_*` y `dif_lados.creado_*`.
+- El progreso `hecho` lleva `devueltas`, los ids de esta vez: la página salta al primero de
+  esos, no al primero de los devueltos antes en la misma sesión.
+- **Pliegues.** `diferencias.pliegues_de_filas()` es pura: `[(desde, hasta)]` de las líneas
+  iguales a más de `LINEAS_CONTEXTO` (3) de un cambio. Una sola línea no se pliega: la marca
+  ocuparía lo mismo. La página compone la lista que se ve; la lista virtual no cambia. Al
+  copiar por encima de un pliegue se copia su marca, no lo escondido.
+- Si *Devueltos* se queda vacía (otro análisis, deshacer), se vuelve a la pestaña de antes.
+
+### Ignorados por pantalla
+
+Cada entrada gana `en`. En *Devolver* se siguen reconociendo por el nombre y por dónde irían.
+En *Actualizar*, por la ruta de la **copia**: su carpeta es siempre la misma, y en otra puede
+haber un fichero distinto con el mismo nombre.
+
+Elegir un original o una carpeta quita la entrada. Sin eso, el fichero volvía a ignorarse solo
+en cuanto se repasaba la lista (al ignorar otro), y perdía la marca sin decir nada.
+
+### Carpeta para varios
+
+`_elegir_carpeta_para()` prepara copias de las filas con `_con_original()` y las pone todas de
+una vez con `_poner_elegidos()`. El orden importa: `poner_solo_formato()` y luego
+`poner_choques()`.
+
+**Lo confirmado no cambia.** Comparar los elegidos puede tardar, y mientras tanto se podía
+pulsar *Devolver*: el diálogo decía «se va a crear A» y se acababa sobrescribiendo B, porque
+las filas son las mismas. La página se bloquea mientras se elige, y `Revision.aplicando` hace
+que `_poner_elegidos()` no toque nada si ya se está devolviendo o actualizando.
+
+### Aviso de la Constante
+
+- `revision.originales_cambiados()`: al copiar se conserva la fecha, así que si el original
+  tiene la fecha y el tamaño de su copia no se abre. Las huellas de los demás se recuerdan en
+  memoria. 5.000 ficheros sin cambios: 0,03 s en Linux con disco local.
+- El identificador de cada cambio sale de la ruta y de las huellas de antes y de ahora. Los que
+  se cierran van a `constante_vistos` (5.000 como mucho). La franja vuelve si hay alguno que no
+  esté ahí, y entonces los cuenta todos.
+- `_de_fondo` guarda la revisión en marcha (esta y la de *Recientes*). Antes de escribir,
+  `_parar_revision()` la cancela y espera a que suelte los ficheros: en Windows, uno abierto no
+  se puede sustituir.
+- *Actualizar* ya no exige carpetas de búsqueda si todas las marcadas tienen registro, ni que
+  existan todas. Una que solo está en `main` no existe con otra rama activa, y el botón de la
+  franja acababa en un error sin forma de atenderla.
+
+### La codificación que declara el fichero
+
+La 4.2 escribía los bytes de la copia tal cual si las declaraciones no coincidían. Pero un
+editor que guarda siempre en UTF-8 no hace caso de la cabecera: el original quedaba en UTF-8
+diciendo `windows-1252`. Ahora se decide **en qué codificación se escribe**, no qué bytes
+(`_codificacion_de_destino()`):
+
+- Si declaran lo mismo, la del original.
+- Si la copia declara otra, esa. ISO-8859-1 se trata como Windows-1252, que la contiene.
+- Si la copia deja de declararla, la del original; salvo en un XML, que sin declaración es
+  UTF-8.
+- Si el original es solo ASCII, la que declare la copia; si no dice ninguna, la que traiga.
+- Lo que no se sabe leer o escribir (UTF-16, una desconocida, o una copia que ni es UTF-8 ni
+  sale de Windows-1252) se deja como en la copia.
+
+En un JSP, `<meta>` habla de la respuesta y no se mira. Pero si solo uno de los dos lados tiene
+`<%`, se mira en ambos: añadir un `taglib` parecía quitar la declaración.
+
+### Configuración (formato 9)
+
+`en` en cada ignorado (los de antes, `"devolver"`) y `constante_vistos`. La 4.2 no conoce `en` y
+lo quita al guardar: a la vuelta, los de *Actualizar* pasan por ser de *Devolver*, con la ruta de
+la copia. Ahí no esconden nada, porque esa ruta no es la de ningún original.
+
+### Supuestos
+
+- «Ahora» es el original en el disco en ese momento, no como quedó al devolver.
+- Si las diferencias están plegadas, no se abren solas al devolver.
+- La franja no cuenta lo que la copia ya tiene igual, ni las copias borradas.
+- El BOM es el del original también cuando cambia la codificación declarada. Al pasar a
+  Windows-1252 se quita.
+- Una copia borrada después de analizar en *Actualizar* se vuelve a traer si está marcada.
+
+### Probado
+
+- **Windows Server (GitHub Actions)**: todas las pruebas; la ventana abierta de verdad con la
+  franja, devolver, el salto a *Devueltos* y *Actualizar* desde la franja; y el `.exe`.
+- **Linux**: todas las pruebas; fallan las mismas 3 que en la 4.2, y por lo mismo. La página
+  real en Chromium sin ventana, con el Puente de verdad y datos inventados.
+
+Sin probar: Windows 11, el escalado, varios monitores, carpetas de red, unidades `subst` y el
+repaso al volver a la ventana.
+
+### Pendiente / posibles mejoras
+
+- Siguen abiertas la escritura no atómica del original, el worktree borrado que deja restos sin
+  `.git` y las capturas del README (ver la 4.2).
+
+**Descartado: exportar los cambios como `.patch`.** Estaba apuntado desde la 3.0. Después de
+devolver, `git diff` ya da ese diff.
