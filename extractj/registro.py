@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import stat
+import string
 import zipfile
 import zlib
 from datetime import datetime
@@ -288,21 +289,22 @@ def _lineas_raras(datos):
     return {linea for linea in re.split(rb"[\r\n]+", datos) if not linea.isascii()}
 
 
-def _codificacion_declarada(datos):
+def _codificacion_declarada(datos, con_meta):
     """La que el propio fichero dice que usa (XML, JSP, HTML o CSS), o ''. Solo se mira
-    donde es una declaracion: el mismo texto dentro de un .java no significa nada."""
-    cabeza = datos.removeprefix(codecs.BOM_UTF8)[:8192].lstrip()
+    donde es una declaracion: el mismo texto dentro de un .java no significa nada. Con
+    'con_meta', el <meta> cuenta aunque haya etiquetas de JSP."""
+    cabeza = _cabeza(datos)
     if cabeza.startswith(b"<?xml"):
         patrones = [rb"<\?xml[^>]*?\sencoding\s*=\s*[\"']([\w.:-]+)"]
     elif cabeza.startswith(b"@charset"):
         patrones = [rb"@charset\s+[\"']([\w.:-]+)"]
-    elif not cabeza.startswith(b"<"):
-        return ""
-    elif b"<%" in cabeza:                # en un JSP, <meta> habla de la respuesta
+    elif cabeza.startswith(b"<"):
         patrones = [rb"<%@[^%]*?\bpageEncoding\s*=\s*[\"']([\w.:-]+)",
                     rb"<%@[^%]*?\bcontentType\s*=\s*[\"'][^\"']*?charset\s*=\s*([\w.:-]+)"]
+        if con_meta:
+            patrones.append(rb"<meta\b[^>]*?\bcharset\s*=\s*[\"']?([\w.:-]+)")
     else:
-        patrones = [rb"<meta\b[^>]*?\bcharset\s*=\s*[\"']?([\w.:-]+)"]
+        return ""
     for patron in patrones:
         dicha = re.search(patron, cabeza, re.I)
         if dicha:
@@ -314,34 +316,71 @@ def _codificacion_declarada(datos):
     return ""
 
 
+def _cabeza(datos):
+    return datos.removeprefix(codecs.BOM_UTF8)[:8192].lstrip()
+
+
+def _codificacion_de_destino(original, copia):
+    """Con cual se escribe el original: 'utf-8', 'cp1252', otra que declare la copia, o ''
+    si no se puede saber y se deja la de la copia.
+
+    Es la del original, salvo que la copia declare otra: ese cambio es a proposito, y con
+    la del original el fichero diria una y llevaria otra."""
+    suya = _codificacion(original)
+    # En un JSP, <meta> habla de la respuesta. Pero si solo uno de los dos tiene <%, hay que
+    # mirar lo mismo en ambos: si no, anadir una etiqueta pareceria cambiar la declaracion.
+    con_meta = not all(b"<%" in _cabeza(datos) for datos in (original, copia))
+    antes, ahora = (_codificacion_declarada(datos, con_meta) for datos in (original, copia))
+    if suya and antes == ahora:
+        return suya
+    if not ahora:
+        # Un XML que deja de decirla esta en UTF-8; en lo demas, quitarla no cambia nada
+        return "utf-8" if antes and _cabeza(original).startswith(b"<?xml") else suya
+    if ahora in ("cp1252", "iso8859-1"):     # Windows-1252 es ISO-8859-1 y algo mas
+        return "cp1252"
+    en_utf8 = _codificacion(copia) != "cp1252"
+    if ahora == "utf-8":
+        # Si la copia no esta en UTF-8, solo se sabe leer si el original era cp1252
+        return ahora if en_utf8 or antes in ("", "cp1252", "iso8859-1", "utf-8") else ""
+    return ahora if en_utf8 and _admite_ascii(ahora) else ""
+
+
+def _admite_ascii(codificacion):
+    """Si es una codificacion conocida, de las que escriben el ASCII tal cual y tienen
+    algo mas."""
+    try:
+        return codificacion != "ascii" and \
+            string.printable.encode(codificacion) == string.printable.encode("ascii")
+    except (LookupError, ValueError):
+        return False
+
+
 def con_formato_de(original, copia):
     """(bytes, no_caben): el texto de 'copia' con la codificacion, el BOM y los saltos
     de linea de 'original'. Los dos son bytes. Lo que no es texto vuelve tal cual.
 
-    'no_caben' son los caracteres que no existen en la codificacion del original,
-    [(caracter, linea)] con la primera linea de cada uno. Si hay alguno, los bytes van
-    en UTF-8: nunca se convierte a medias. Quien llama decide si los usa.
+    'no_caben' son los caracteres que no existen en la codificacion en que hay que
+    escribir, [(caracter, linea)] con la primera linea de cada uno. Si hay alguno, los
+    bytes van en UTF-8: nunca se convierte a medias. Quien llama decide si los usa.
 
     Lo que no se puede saber del original se deja como venga en la copia: la
-    codificacion si es todo ASCII, y los saltos si se mezclan o no hay. El salto final
-    es contenido: manda la copia.
+    codificacion si es todo ASCII y no la declara, y los saltos si se mezclan o no hay.
+    El salto final es contenido: manda la copia.
 
     Si la copia declara otra codificacion que el original (encoding="..." en un XML,
-    pageEncoding en un JSP...), el cambio es a proposito: va con la de la copia. Con la
-    del original, el fichero diria una y llevaria otra, y no se podria abrir.
+    pageEncoding en un JSP...), el texto se escribe en esa, la haya usado o no el editor.
     """
     texto = decodificar_texto(copia)
     if not original or texto is None or decodificar_texto(original) is None:
         return copia, []
-    codificacion, no_caben = _codificacion(original), {}
-    if codificacion == "cp1252" and _lineas_raras(copia) & _lineas_raras(original):
+    codificacion, no_caben = _codificacion_de_destino(original, copia), {}
+    if codificacion != "utf-8" and _codificacion(original) == "cp1252" \
+            and _lineas_raras(copia) & _lineas_raras(original):
         # Un cp1252 puede parecer UTF-8 por casualidad ("Ã±"). Si comparten una linea
         # con tildes byte a byte, la copia no ha cambiado de codificacion.
         with contextlib.suppress(UnicodeDecodeError):
             texto = copia.decode("cp1252")
-    if _codificacion_declarada(original) != _codificacion_declarada(copia):
-        datos = copia
-    elif not codificacion:
+    if not codificacion:
         datos = copia.removeprefix(codecs.BOM_UTF8)
     else:
         try:
@@ -355,7 +394,7 @@ def con_formato_de(original, copia):
                             caracter.encode(codificacion)
                         except UnicodeEncodeError:
                             no_caben[caracter] = numero
-        if original.startswith(codecs.BOM_UTF8):
+        if original.startswith(codecs.BOM_UTF8) and (codificacion == "utf-8" or no_caben):
             datos = codecs.BOM_UTF8 + datos
     salto = _salto(original)
     if salto:

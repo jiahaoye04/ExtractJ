@@ -798,23 +798,25 @@ ES = {
     "devolver.copia_en": "Los originales anteriores están guardados en:\n{carpeta}",
     "devolver.no_caben": "Hay caracteres que no caben en el original",
     "devolver.no_caben_texto.uno": (
-        "El original está en Windows-1252, y la copia tiene caracteres que ahí no existen:\n\n"
-        "{ficheros}\n\nSi lo devuelves en UTF-8, el original cambia de codificación."
+        "La copia tiene caracteres que no existen en la codificación que le corresponde al "
+        "original (casi siempre, Windows-1252):\n\n{ficheros}\n\nSi lo devuelves en UTF-8, el "
+        "original se queda en UTF-8."
     ),
     "devolver.no_caben_texto.varios": (
-        "{n} originales están en Windows-1252, y sus copias tienen caracteres que ahí no "
-        "existen:\n\n{ficheros}\n\nSi los devuelves en UTF-8, esos originales cambian de codificación."
+        "{n} copias tienen caracteres que no existen en la codificación que les corresponde a "
+        "sus originales (casi siempre, Windows-1252):\n\n{ficheros}\n\nSi los devuelves en "
+        "UTF-8, esos originales se quedan en UTF-8."
     ),
     "devolver.no_caben_linea": "· {nombre}: {donde}",
     "devolver.no_caben_caracter": "«{caracter}» (línea {linea})",
     "devolver.en_utf8": "Devolver en UTF-8",
     "devolver.con_formato.uno": (
-        "1 se ha escrito con la codificación y los saltos de línea de su original, y su copia "
-        "ha quedado igual."
+        "1 se ha escrito con la codificación y los saltos de línea que le corresponden a su "
+        "original, y su copia ha quedado igual."
     ),
     "devolver.con_formato.varios": (
-        "{n} se han escrito con la codificación y los saltos de línea de su original, y sus "
-        "copias han quedado iguales."
+        "{n} se han escrito con la codificación y los saltos de línea que les corresponden a "
+        "sus originales, y sus copias han quedado iguales."
     ),
     "devolver.hecho_utf8": "Ahora el original está en UTF-8:\n{ficheros}",
     "devolver.sin_igualar": (
