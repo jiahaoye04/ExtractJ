@@ -14,7 +14,18 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   const bAnalizar = boton(t("revision.analizar"), () => lanzarAnalisis()), bAplicar = h("button", { className: "boton principal grande", ayuda: t("revision_boton_ayuda." + seccion), disabled: true, onclick: aplicar }, t("revision_boton." + seccion));
   const estado = h("span", { className: "estado", role: "status" }), barra = barraProgreso(t("revision.progreso"));
   const explicacion = seccion === "devolver" && h("div", { className: "pista explicacion", role: "status" });
-  const bElegir = boton(t("revision.elegir"), () => elegirOriginal(), "", t("revision.elegir_ayuda"));
+  const bElegir = boton(t("revision.elegir"), () => elegirOriginal());
+  /* Con varios seleccionados, los que se pueden mandar juntos a una carpeta. */
+  const paraCarpeta = () => {
+    const sel = T.seleccionadas();
+    return sel.length > 1 ? sel.filter((f) => f.admite_carpeta) : [];
+  };
+  function repasarElegir() {
+    const f = T.elegida(), n = paraCarpeta().length;
+    bElegir.disabled = !f;
+    bElegir.textContent = n ? plural("revision.elegir_carpeta_para", n) : t(f?.elige === "carpeta" ? "revision.elegir_carpeta" : "revision.elegir");
+    ponerAyuda(bElegir, t(n ? "revision.elegir_carpeta_para_ayuda" : "revision.elegir_ayuda"));
+  }
   /* Ignorar (o dejar de ignorar) lo seleccionado. */
   const bIgnorar = h("button", { className: "boton", hidden: true, onclick: () => ignorarSeleccion() });
   const queIgnorar = () => {
@@ -72,8 +83,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     },
     alElegir() {
       const f = T.elegida();
-      bElegir.disabled = !f;
-      bElegir.textContent = t(f?.elige === "carpeta" ? "revision.elegir_carpeta" : "revision.elegir");
+      repasarElegir();
       if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama, f.choca].filter(Boolean).join(" ") : "";
       repasarIgnorar();
       panel.mostrar(f);
@@ -179,7 +189,11 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 
   async function elegirOriginal() {
     const f = T.elegida();
-    if (f && !ocupado && await lanzar("elegir_original", [seccion, f.id]).fin) refrescarTabla();
+    if (!f || ocupado) return;
+    const tarea = paraCarpeta().length
+      ? lanzar("elegir_carpeta_para", [T.seleccionadas().map((x) => x.id)], (p) => { if (p.hecho) refrescarTabla(); })
+      : lanzar("elegir_original", [seccion, f.id]);
+    if (await tarea.fin) refrescarTabla();
   }
 
   async function aplicar() {

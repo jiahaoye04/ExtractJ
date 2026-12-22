@@ -91,6 +91,7 @@ class Revision:
             "ignorable": fila["estado"] in PROBLEMAS[self.clave],
             "ignorado": fila["estado"] == "ignorado",
             "elige": _que_se_elige(self.clave, fila),
+            "admite_carpeta": self.clave == "devolver" and _admite_carpeta(fila),
             "rama": tx("explicacion.rama", antes=fila["rama"], ahora=fila["rama_actual"])
             if en_otra_rama(fila) else "",
             "choca": tx("explicacion.choca") if fila.get("choca") else "",
@@ -112,6 +113,12 @@ def _que_se_elige(clave, fila):
     if clave == "devolver" and estado in ("no_registrado", "crear") and not fila.get("perdido"):
         return "carpeta"
     return "fichero"
+
+
+def _admite_carpeta(fila):
+    """Si se le puede decir en qué carpeta va, junto con otros: no tiene original ni
+    varios entre los que elegir."""
+    return not fila["origen"] and len(_posibles(fila)) < 2
 
 
 def _texto_origen(fila):
@@ -370,6 +377,45 @@ class PuenteRevision:
         if normalizar_ruta(elegido) == normalizar_ruta(fila["local"]):
             tarea.avisar(tx("comun.no_se_puede"), tx("original.es_la_copia"), "error")
             return False
+        self._poner_elegidos(revision, [(fila, self._con_original(revision, fila, elegido))])
+        return True
+
+    def elegir_carpeta_para(self, tarea, quienes):
+        """La carpeta del origen a la que van varios ficheros de Devolver, elegida una sola
+        vez. True si se ha puesto alguno."""
+        self._lanzar(tarea, lambda t: self._elegir_carpeta_para(t, quienes))
+
+    def _elegir_carpeta_para(self, tarea, quienes):
+        """El que ya esté allí se compara; el que no, se creará al devolver. Los que ya
+        tienen original, o varios entre los que elegir, se saltan y se dice."""
+        revision = self._revisiones["devolver"]
+        filas = [revision.por_id[q] for q in quienes if q in revision.por_id]
+        suyas = [f for f in filas if _admite_carpeta(f)]
+        saltadas = [f["nombre"] for f in filas if not _admite_carpeta(f)]
+        if not suyas:
+            return False
+        carpeta = self._ventana.elegir_carpeta(self._inicial(
+            next((f["destino"] for f in suyas if f.get("destino")), "")))
+        if not carpeta:
+            return False
+        if any(normalizar_ruta(os.path.dirname(f["local"])) == normalizar_ruta(carpeta) for f in suyas):
+            tarea.avisar(tx("comun.no_se_puede"), tx("original.es_la_carpeta"), "error")
+            return False
+        nuevas = []
+        for fila in suyas:
+            comprobar_cancelado(tarea.cancelada)
+            nuevas.append((fila, self._con_original(
+                revision, fila, os.path.join(carpeta, fila["nombre"]))))
+        self._poner_elegidos(revision, nuevas)
+        if saltadas:
+            tarea.progreso(hecho=True)
+            tarea.avisar(plural("original.carpeta_puesta", len(suyas)), plural(
+                "original.saltados", len(saltadas), ficheros=lista_corta(
+                    ["· " + nombre for nombre in saltadas])))
+        return True
+
+    def _con_original(self, revision, fila, elegido):
+        """La fila con ese original, ya comparada. No toca la de la tabla."""
         nueva = {**fila, "origen": os.path.normpath(elegido), "destinos": [],
                  "raiz": raiz_git(os.path.dirname(elegido))}
         nueva.pop("perdido", None)
@@ -382,13 +428,17 @@ class PuenteRevision:
             if nueva["via"] != "package" or nueva["origen"] not in nueva["candidatos"]:
                 nueva["via"] = "elegido"
         nueva["rama_actual"] = rama_git(os.path.dirname(nueva["origen"] or nueva["destino"]))
-        with self._cerrojo:                  # de una vez: la página puede estar mirando
-            fila.pop("perdido", None)
-            fila.pop("antes", None)
-            fila.update(nueva)
+        return nueva
+
+    def _poner_elegidos(self, revision, pares):
+        """[(fila, como queda)], todas de una vez: la página puede estar mirando."""
+        with self._cerrojo:
+            for fila, nueva in pares:
+                fila.pop("perdido", None)
+                fila.pop("antes", None)
+                fila.update(nueva)
             if revision.clave == "devolver":
                 poner_choques(revision.filas, self._cfg.respetar_formato)
-        return True
 
     def _raices(self, propias=()):
         """Dónde buscar los originales: en el workspace activo o, con `propias`, en el de

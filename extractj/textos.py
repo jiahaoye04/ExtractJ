@@ -611,6 +611,12 @@ ES = {
     "revision.ninguno_ayuda": "Quitar la marca a los de esta pestaña",
     "revision.elegir": "Elegir original…",
     "revision.elegir_carpeta": "Elegir carpeta…",
+    "revision.elegir_carpeta_para.uno": "Elegir carpeta para 1…",
+    "revision.elegir_carpeta_para.varios": "Elegir carpeta para {n}…",
+    "revision.elegir_carpeta_para_ayuda": (
+        "Indicar de una vez la carpeta del origen de los ficheros seleccionados. No se crea nada "
+        "hasta que los devuelvas"
+    ),
     "revision.ignorar.uno": "Ignorar",
     "revision.ignorar.varios": "Ignorar ({n})",
     "revision.ignorar_ayuda": (
@@ -659,6 +665,15 @@ ES = {
     "original.destinos_texto": (
         "Este fichero no está en el origen y podría ir en cualquiera de estos sitios. Elige "
         "dónde se creará."
+    ),
+    "original.es_la_carpeta": "Esa es la carpeta de las copias, no la de sus originales.",
+    "original.carpeta_puesta.uno": "Carpeta elegida para 1 fichero",
+    "original.carpeta_puesta.varios": "Carpeta elegida para {n} ficheros",
+    "original.saltados.uno": (
+        "Se ha saltado 1, porque ya tiene original o hay varios entre los que elegir:\n\n{ficheros}"
+    ),
+    "original.saltados.varios": (
+        "Se han saltado {n}, porque ya tienen original o hay varios entre los que elegir:\n\n{ficheros}"
     ),
     "original.es_la_copia": "Ese es el propio fichero de la copia, no su original.",
     "menu.abrir_copia": "Abrir la copia",

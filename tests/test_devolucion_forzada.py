@@ -209,6 +209,57 @@ class Forzada(CasoPuente):
         self.assertEqual(self.fila("Nuevo.java")["texto_origen"],
                          "Se creará (falta 1 carpeta): " + elegido)
 
+    # -- la misma carpeta para varios ---------------------------------------------------
+    def test_elegir_carpeta_para_varios(self):
+        for nombre in ("notas.xml", "datos.xml", "otra.xml"):
+            escribir(os.path.join(self.copia, nombre), "<%s/>" % nombre)
+        destino = self.ruta("src", "recursos")
+        escribir(os.path.join(destino, "datos.xml"), "<viejo/>")
+        self.analizar()
+        quienes = [self.fila(n)["id"] for n in ("notas.xml", "datos.xml", "A.java")]
+        self.assertEqual([self.fila(n)["admite_carpeta"] for n in ("notas.xml", "A.java")],
+                         [True, False])
+        # Sin elegir, o eligiendo la de las copias, no cambia nada
+        self.ventana.elegida = None
+        self.assertFalse(self.hacer("elegir_carpeta_para", quienes))
+        self.ventana.elegida, self.respuestas = self.copia, ["aceptar"]
+        self.assertFalse(self.hacer("elegir_carpeta_para", quienes))
+        self.assertEqual(self.estados()["notas.xml"], "no_registrado")
+
+        self.ventana.elegida, self.respuestas = destino, ["aceptar"]
+        self.assertTrue(self.hacer("elegir_carpeta_para", quienes))
+        self.assertIn("A.java", self.dialogos[-1]["texto"])      # el saltado
+        self.assertIn("2 ficheros", self.dialogos[-1]["titulo"])
+        self.assertEqual({n: self.estados()[n] for n in ("notas.xml", "datos.xml", "otra.xml")}, {
+            "notas.xml": "crear", "datos.xml": "sin_referencia", "otra.xml": "no_registrado"})
+        self.assertIn(os.path.join(destino, "notas.xml"), self.fila("notas.xml")["texto_origen"])
+        self.assertEqual(self.vista()["marcados"], 0)
+        self.assertEqual(os.listdir(destino), ["datos.xml"])     # nada hasta devolver
+
+        # Sin nadie que saltar, no se dice nada; y se puede cambiar de carpeta
+        otra = self.ruta("src", "otros")
+        self.ventana.elegida = otra
+        self.assertTrue(self.hacer("elegir_carpeta_para", [
+            self.fila(n)["id"] for n in ("notas.xml", "otra.xml")]))
+        for nombre in ("notas.xml", "otra.xml"):
+            self.puente.marcar("devolver", self.fila(nombre)["id"], True)
+        self.respuestas = ["crear", "aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual(sorted(os.listdir(otra)), ["notas.xml", "otra.xml"])
+        self.assertEqual(leer(os.path.join(destino, "datos.xml")), b"<viejo/>")
+
+    def test_a_la_misma_carpeta_con_el_mismo_nombre_chocan(self):
+        otra = self.ruta("CopiaOtra")
+        for carpeta in (self.copia, otra):
+            escribir(os.path.join(carpeta, "notas.xml"), "<x>%s</x>" % carpeta)
+        self.puente.entrar_carpetas("devolver", [self.copia, otra])
+        self.hacer("analizar_devolver")
+        quienes = [f["id"] for f in self.vista()["filas"] if f["fichero"] == "notas.xml"]
+        self.ventana.elegida = self.ruta("src")
+        self.assertTrue(self.hacer("elegir_carpeta_para", quienes))
+        self.assertEqual([bool(f["choca"]) for f in self.vista()["filas"] if f["id"] in quienes],
+                         [True, True])
+
     # -- ignorar ----------------------------------------------------------------------
     def test_ignorar_varios_y_se_recuerda_en_la_siguiente_extraccion(self):
         for n in range(3):
