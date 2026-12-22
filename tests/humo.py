@@ -150,8 +150,9 @@ def manejar_dialogo(proceso, accion, nombre, captura):
     `proceso`. `accion`: «nada» (se queda en la que está), «seleccionar» una de la lista o
     «entrar» en ella; y pulsa el botón de aceptar."""
     import clr
-    clr.AddReference("UIAutomationClient")
-    clr.AddReference("UIAutomationTypes")
+    for nombre_corto in ("UIAutomationClient", "UIAutomationTypes"):     # solo están en la GAC
+        clr.AddReference(nombre_corto + ", Version=4.0.0.0, Culture=neutral, "
+                         "PublicKeyToken=31bf3856ad364e35")
     from System.Windows.Automation import (
         AndCondition, AutomationElement, ControlType, InvokePattern, PropertyCondition,
         SelectionItemPattern, TreeScope,
