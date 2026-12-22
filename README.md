@@ -4,7 +4,7 @@
 
 # ExtractJ
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-4.2.0-2f7fd1)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-4.3.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2011-555555)
 ![Dependencias](https://img.shields.io/badge/dependencias-pywebview-2e8b57)
@@ -28,16 +28,16 @@ devuelve a su sitio original sin pisar el trabajo de nadie.
 
 ![La sección Extraer, con dos carpetas de origen, los favoritos y las extracciones recientes](docs/capturas/extraer.png)
 
-> ### 🆕 Novedades de la 4.2 · «Cada rama, su sitio»
+> ### 🆕 Novedades de la 4.3 · «Lo que has cambiado»
 >
-> Si trabajas en varias ramas a la vez, cada una en su carpeta, ExtractJ las encuentra
-> y cambias de una a otra desde el menú: son los [**workspaces**](#workspaces). Cada
-> una tiene su carpeta de copias, y al devolver, cada fichero vuelve a la suya. Además,
-> devolver **respeta la codificación y los saltos de línea** del original, y puedes
-> extraer **en la propia carpeta que elijas**, sin crear otra dentro.
+> Al devolver, ExtractJ te enseña [**qué ha cambiado en cada
+> original**](#ver-lo-que-has-devuelto), solo con las líneas que importan. Si tu carpeta
+> Constante se queda vieja, [**te avisa al abrir**](#aviso-de-constante-desactualizada).
+> *Actualizar carpeta* también deja **ignorar** lo que no quieras volver a ver, y varios
+> ficheros sin original se ubican **eligiendo la carpeta una sola vez**.
 >
-> [Leer las notas de la versión →](docs/notas-de-version/4.2.0.md) ·
-> [Novedades de la 4.1 →](docs/notas-de-version/4.1.0.md)
+> [Leer las notas de la versión →](docs/notas-de-version/4.3.0.md) ·
+> [Novedades de la 4.2 →](docs/notas-de-version/4.2.0.md)
 
 ---
 
@@ -413,7 +413,8 @@ Con varias carpetas, la tabla dice de cuál es cada fichero.
 | **Cambiado**          | El original es distinto de tu copia   | Viene marcado; clic en la casilla para desmarcarlo |
 | **Igual**             | Ya está al día                        | Nada                                 |
 | **Varios candidatos** | Hay varios ficheros con ese nombre    | Doble clic y eliges el original      |
-| **No encontrado**     | No está en las carpetas de búsqueda   | Doble clic y lo indicas a mano       |
+| **No encontrado**     | No está en las carpetas de búsqueda   | Doble clic y lo indicas a mano, o lo ignoras |
+| **Ignorado**          | Un problema que has decidido ignorar  | Nada                                 |
 
 Se compara **el contenido**, no la fecha. Nada se modifica hasta que pulsas
 *Actualizar marcados*, y los ficheros no encontrados no se tocan nunca.
@@ -423,10 +424,32 @@ alguna, ExtractJ te lo dice antes de sustituirla.
 
 Al actualizar, la carpeta guarda en `_origenes_extractj.json` el original de
 cada fichero, también los que elegiste a mano: la siguiente vez se resuelve
-todo al instante.
+todo al instante. Si todas las carpetas marcadas tienen ese registro, no hace falta
+decir dónde buscar.
 
 Solo se revisan los ficheros que están directamente en la carpeta, no los de
 sus subcarpetas.
+
+### Ignorar al actualizar
+
+*Nuevo en la 4.3.* Lo que salga en *Problemas* y no quieras volver a ver se ignora con
+**clic derecho → Ignorar** o con el botón **Ignorar**, uno o varios a la vez. Se recuerda
+para la próxima vez.
+
+Cada pantalla tiene su lista: ignorar un fichero aquí no lo esconde en *Devolver al
+origen*, ni al revés.
+
+### Aviso de Constante desactualizada
+
+*Nuevo en la 4.3.* Al abrir, ExtractJ mira si han cambiado los originales de tu carpeta
+Constante. Si es así, en *Extraer* sale una franja: «5 ficheros de ConstanteJAVA han
+cambiado en el origen». **Actualizar** te lleva a la vista previa, ya analizada.
+
+- Con [workspaces](#workspaces), se miran los originales del activo.
+- Se repasa al cambiar de workspace, al extraer, devolver o actualizar, y al volver a la
+  ventana, como mucho cada 5 minutos.
+- Si cierras la franja, no vuelve hasta que cambie algo más.
+- Un original que ya no existe no cuenta. Tampoco lo que tu copia ya tiene igual.
 
 ---
 
@@ -485,14 +508,15 @@ línea. Al devolver, el original **conserva los suyos**, y la copia queda igual 
 | UTF-8, con BOM o sin él                  | UTF-8, igual que estaba                                 |
 | Windows-1252                             | Windows-1252                                            |
 | Windows-1252, y la copia tiene un carácter que no cabe (`→`) | Se te enseña y eliges: devolverlo en UTF-8 o saltarlo |
-| Solo caracteres sin tildes ni eñes (ASCII) | La codificación de la copia: no se puede saber la del original |
+| Solo caracteres sin tildes ni eñes (ASCII) | La que declara el fichero; si no dice ninguna, la de la copia |
 | Todos los saltos CRLF, o todos LF        | Los del original                                        |
 | Saltos mezclados, o ninguno              | Los de la copia                                         |
 | Binario o de más de 2 MB                 | La copia, tal cual                                      |
 
 Si en la copia cambias la codificación que **declara el propio fichero** (el `encoding`
 de un XML, el `pageEncoding` de un JSP, el `charset` de un HTML o el `@charset` de un
-CSS), se entiende que quieres cambiarla y se deja la de la copia.
+CSS), se entiende que quieres cambiarla: el original se escribe en la nueva, aunque tu
+editor haya guardado la copia en otra.
 
 Se apaga en **Ajustes → Devolver al origen**; entonces se copia tal cual.
 
@@ -504,6 +528,11 @@ la extracción y alguien lo ha borrado; su carpeta de búsqueda más su `package
 es un `.java` nuevo; o la carpeta que elijas con **Elegir carpeta…**. Si lo marcas,
 al devolver se crea allí.
 
+Con **varios seleccionados**, el botón pasa a ser **Elegir carpeta para 5…** y la eliges
+una sola vez. El que ya exista en ella se compara; los demás salen como *No está en el
+origen*. No se crea nada hasta que devuelvas. Los que ya tienen original, o varios entre
+los que elegir, se saltan, y ExtractJ te dice cuáles.
+
 Si para que la ruta coincida hay que crear carpetas, ExtractJ te las enseña antes y
 no crea nada sin tu permiso. Puedes devolver solo lo demás. Al deshacer, el fichero
 creado se borra, y sus carpetas también si han quedado vacías.
@@ -512,8 +541,8 @@ creado se borra, y sus carpetas también si han quedado vacías.
 
 Lo que salga en *Problemas* y no quieras devolver se ignora con **clic derecho →
 Ignorar** o con el botón **Ignorar**. Pasa a *Sin cambios* y **se recuerda en las
-próximas extracciones**. Se deja de ignorar con clic derecho o en **Ajustes →
-Ficheros ignorados**.
+próximas extracciones**. Se deja de ignorar con clic derecho, eligiéndole un original o
+una carpeta, o en **Ajustes → Ficheros ignorados**.
 
 Las carpetas de antes de la 2.2 no tienen registro: los originales se buscan
 como en *Actualizar carpeta* y todo lo distinto sale *Sin referencia*.
@@ -524,6 +553,17 @@ Al extraer se apunta la rama en la que está el repositorio. Si al devolver est�
 otra, una franja te lo dice («Extrajiste en «feature/x» y ahora el repo está en
 «master»») y se te pide confirmación antes de escribir. ExtractJ no ejecuta git:
 solo lee en qué rama estás.
+
+### Ver lo que has devuelto
+
+*Nuevo en la 4.3.* Al terminar de devolver, la tabla pasa sola a la pestaña *Devueltos*,
+con el primer fichero seleccionado. El panel compara **el original de antes** con **el de
+ahora**.
+
+- Solo se ven las líneas cambiadas y tres alrededor. Lo demás se pliega en una línea,
+  «··· 124 líneas iguales ···», que se despliega al pulsarla.
+- Un fichero creado al devolver se enseña entero, como nuevo.
+- «Antes» sale de la copia de seguridad. Si ya se ha borrado, ExtractJ te lo dice.
 
 ### Deshacer
 
@@ -571,10 +611,11 @@ derecha, con los cambios resaltados.
   *Actualizar marcados*, sobre todos los marcados, se vean o no.
 - **Clic derecho** en una fila: abrir la copia o el original, mostrarlos en su
   carpeta o copiar su ruta. También en *Ver ficheros* y en *Historial*. *Abrir*
-  nunca ejecuta un script ni un programa. En *Devolver*, además, **Ignorar** y
-  **Dejar de ignorar**.
-- **Selección múltiple** en *Devolver*: `Ctrl`+clic, `Mayús`+clic, `Mayús`+flechas
-  y `Ctrl+A`. Sirve para ignorar varios a la vez; no marca nada para devolver.
+  nunca ejecuta un script ni un programa. En *Devolver* y *Actualizar*, además,
+  **Ignorar** y **Dejar de ignorar**.
+- **Selección múltiple**: `Ctrl`+clic, `Mayús`+clic, `Mayús`+flechas y `Ctrl+A`. Sirve
+  para ignorar varios a la vez y, en *Devolver*, para elegirles la misma carpeta. No
+  marca nada para devolver ni para actualizar.
 
 ---
 
@@ -636,8 +677,8 @@ Todo lo que se configura una vez está aquí, y cada cambio se guarda al momento
   extraer encima.
 - **Devolver al origen:** respetar la codificación y los saltos de línea del original.
 - **Workspaces:** nombres y clones aparte.
-- **Ficheros ignorados:** los que no salen en *Problemas* al devolver. Se dejan de
-  ignorar de uno en uno o todos.
+- **Ficheros ignorados:** los que no salen en *Problemas* al devolver o al actualizar, y
+  de qué pantalla es cada uno. Se dejan de ignorar de uno en uno o todos.
 - **Búsqueda de originales:** las carpetas en las que busca *Actualizar carpeta*.
 - **Carpeta Constante:** la que propone *Actualizar carpeta*.
 
@@ -725,7 +766,8 @@ ficheros se sube al repositorio: están en el `.gitignore`.
 
 | Versión | Fecha       | Lo principal                                                      |
 |---------|-------------|-------------------------------------------------------------------|
-| **4.2.0** | 2026-12-22 | Workspaces, respetar el formato al devolver, usar la carpeta elegida y logo · [notas](docs/notas-de-version/4.2.0.md) |
+| **4.3.0** | 2026-12-22 | Qué ha cambiado al devolver, aviso de Constante vieja, ignorar al actualizar y carpeta para varios · [notas](docs/notas-de-version/4.3.0.md) |
+| 4.2.0   | 2026-12-22  | Workspaces, respetar el formato al devolver, usar la carpeta elegida y logo · [notas](docs/notas-de-version/4.2.0.md) |
 | 4.1.0   | 2026-12-15  | Crear en el origen, ignorar, selección múltiple y varias carpetas · [notas](docs/notas-de-version/4.1.0.md) |
 | 4.0.0   | 2026-12-07  | Interfaz nueva, temas, ajustes en un solo sitio y `ExtractJ.exe` · [notas](docs/notas-de-version/4.0.0.md) |
 | 3.0.0   | 2026-12-07  | Una sola ventana, diferencias línea a línea, nombre de carpeta, extraer sin vaciar · [notas](docs/notas-de-version/3.0.0.md) |

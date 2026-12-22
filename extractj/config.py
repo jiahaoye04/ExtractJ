@@ -17,8 +17,9 @@ from extractj.rutas import FICHERO_CONFIG, almacen_por_defecto, directorio_progr
 from extractj.temas import TEMAS_APP, normalizar_semillas
 from extractj.workspaces import normalizar_activos, normalizar_workspaces
 
-VERSION_CONFIG = 8
+VERSION_CONFIG = 9
 MAX_HISTORIAL = 200
+MAX_AVISOS_VISTOS = 5000     # cambios de la Constante de los que ya no se avisa
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
 RECIENTES_POR_DEFECTO = 3
 GUARDADOS_POR_DEFECTO = 3    # nunca mas que recientes
@@ -52,12 +53,15 @@ def normalizar_carpetas(bruto):
 
 
 def normalizar_ignorados(bruto):
-    """Ficheros ignorados al devolver: [{"nombre", "ruta", "fecha"}]."""
+    """Ficheros ignorados: [{"en", "nombre", "ruta", "fecha"}]. Hasta el formato 8 no
+    llevan "en": son todos de Devolver."""
     limpios = []
     for elemento in bruto if isinstance(bruto, list) else []:
         if isinstance(elemento, dict) and isinstance(elemento.get("nombre"), str) \
                 and elemento["nombre"].strip():
-            limpios.append({"nombre": elemento["nombre"].strip(),
+            en = elemento.get("en")
+            limpios.append({"en": en if en in COLUMNAS_ORDENABLES else "devolver",
+                            "nombre": elemento["nombre"].strip(),
                             "ruta": str(elemento.get("ruta") or ""),
                             "fecha": str(elemento.get("fecha") or "")})
     return limpios
@@ -140,6 +144,10 @@ class Configuracion:
     un grupo que este en uno, "proyecto" y "relativa". La "ruta" se conserva como ultima
     conocida: con ella abre el config una version anterior. El 7 no los trae: se ponen al
     detectar los workspaces, y dos favoritos que resulten ser el mismo se quedan los dos.
+
+    Formato 9: cada uno de los "ignorados" dice en que pantalla ("en": "devolver" o
+    "actualizar"). Los de antes son de Devolver. Y "constante_vistos" recuerda los cambios
+    de los originales de la Constante cuyo aviso se ha cerrado.
     """
 
     def __init__(self):
@@ -166,6 +174,7 @@ class Configuracion:
         self.carpetas_devolver = []
         self.carpetas_actualizar = None      # None = aun no se ha entrado: la Constante
         self.ignorados = []
+        self.constante_vistos = []
         self.workspaces = []
         self.workspaces_activos = {}
         self.favoritos = []
@@ -241,6 +250,9 @@ class Configuracion:
         self.carpetas_devolver = normalizar_carpetas(datos.get("carpetas_devolver")) or []
         self.carpetas_actualizar = normalizar_carpetas(datos.get("carpetas_actualizar"))
         self.ignorados = normalizar_ignorados(datos.get("ignorados"))
+        vistos = datos.get("constante_vistos")
+        self.constante_vistos = [v for v in vistos if isinstance(v, str)][:MAX_AVISOS_VISTOS] \
+            if isinstance(vistos, list) else []
         self.workspaces = normalizar_workspaces(datos.get("workspaces"))
         self.workspaces_activos = normalizar_activos(datos.get("workspaces_activos"))
 
@@ -291,6 +303,7 @@ class Configuracion:
             "carpetas_devolver": self.carpetas_devolver,
             "carpetas_actualizar": self.carpetas_actualizar,
             "ignorados": self.ignorados,
+            "constante_vistos": self.constante_vistos,
             "workspaces": self.workspaces,
             "workspaces_activos": self.workspaces_activos,
             "favoritos": self.favoritos,
@@ -578,19 +591,29 @@ class Configuracion:
         base = self.constante_base or self.destino or directorio_programa()
         return os.path.join(base, self.constante_nombre or NOMBRE_CONSTANTE_DEFECTO)
 
-    # -- ignorados al devolver ---------------------------------------------------
+    def ver_constante(self, cambios):
+        """Se ha cerrado el aviso de esos cambios. Los demas que hubiera se conservan: son
+        los de otro workspace."""
+        nuevos = set(cambios)
+        self.constante_vistos = [*cambios, *(
+            v for v in self.constante_vistos if v not in nuevos)][:MAX_AVISOS_VISTOS]
 
-    def ignorar(self, entradas):
-        """Anade {"nombre", "ruta"} a la lista, sin repetir. Devuelve cuantas."""
+    # -- ignorados al devolver y al actualizar ----------------------------------
+
+    def ignorar(self, en, entradas):
+        """Anade {"nombre", "ruta"} a los de la pantalla 'en', sin repetir. Devuelve
+        cuantas."""
+        def clave(e):
+            return e["nombre"].lower(), normalizar_ruta(e["ruta"]) if e["ruta"] else ""
         nuevas = 0
         fecha = datetime.now().strftime("%d/%m/%Y")
+        ya = {clave(e) for e in self.ignorados if e["en"] == en}
         for entrada in entradas:
-            clave = (entrada["nombre"].lower(), normalizar_ruta(entrada["ruta"]) if entrada["ruta"] else "")
-            if any((e["nombre"].lower(), normalizar_ruta(e["ruta"]) if e["ruta"] else "") == clave
-                   for e in self.ignorados):
+            if clave(entrada) in ya:
                 continue
-            self.ignorados.append({"nombre": entrada["nombre"], "ruta": entrada["ruta"],
-                                   "fecha": fecha})
+            ya.add(clave(entrada))
+            self.ignorados.append({"en": en, "nombre": entrada["nombre"],
+                                   "ruta": entrada["ruta"], "fecha": fecha})
             nuevas += 1
         return nuevas
 

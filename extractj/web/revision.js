@@ -7,21 +7,32 @@ const PESTANAS = ["todos", "marcados", "pendientes", "hechos", "sin_cambios", "p
 function revisionDe(seccion, columnas, arriba, analizar) {
   let pestana = "todos", turno = 0, analisis = null, cola = Promise.resolve(), hayFilas = false;
   let alActivo = false;                   // devolver al workspace activo y no al de cada copia
+  let deDonde = null;                     // la pestaña que se miraba antes de saltar sola a la de lo hecho
 
   /* ------------------------------------------------------------------- pintar */
   const resumen = h("span", { className: "pista resumen" }), franja = h("div", { className: "franja", role: "status", hidden: true });
   const bAnalizar = boton(t("revision.analizar"), () => lanzarAnalisis()), bAplicar = h("button", { className: "boton principal grande", ayuda: t("revision_boton_ayuda." + seccion), disabled: true, onclick: aplicar }, t("revision_boton." + seccion));
   const estado = h("span", { className: "estado", role: "status" }), barra = barraProgreso(t("revision.progreso"));
   const explicacion = seccion === "devolver" && h("div", { className: "pista explicacion", role: "status" });
-  const bElegir = boton(t("revision.elegir"), () => elegirOriginal(), "", t("revision.elegir_ayuda"));
-  /* Ignorar (o dejar de ignorar) lo seleccionado: solo en Devolver. */
-  const bIgnorar = seccion === "devolver" && h("button", { className: "boton", hidden: true, onclick: () => ignorarSeleccion() });
+  const bElegir = boton(t("revision.elegir"), () => elegirOriginal());
+  /* Con varios seleccionados, los que se pueden mandar juntos a una carpeta. */
+  const paraCarpeta = () => {
+    const sel = T.seleccionadas();
+    return sel.length > 1 ? sel.filter((f) => f.admite_carpeta) : [];
+  };
+  function repasarElegir() {
+    const f = T.elegida(), n = paraCarpeta().length;
+    bElegir.disabled = !f;
+    bElegir.textContent = n ? plural("revision.elegir_carpeta_para", n) : t(f?.elige === "carpeta" ? "revision.elegir_carpeta" : "revision.elegir");
+    ponerAyuda(bElegir, t(n ? "revision.elegir_carpeta_para_ayuda" : "revision.elegir_ayuda"));
+  }
+  /* Ignorar (o dejar de ignorar) lo seleccionado. */
+  const bIgnorar = h("button", { className: "boton", hidden: true, onclick: () => ignorarSeleccion() });
   const queIgnorar = () => {
     const sel = T.seleccionadas(), ign = sel.filter((f) => f.ignorable), des = sel.filter((f) => f.ignorado);
     return pestana === "problemas" || ign.length ? [ign, true] : [des, false];
   };
   function repasarIgnorar() {
-    if (!bIgnorar) return;
     const [filas, valor] = queIgnorar();
     bIgnorar.hidden = pestana !== "problemas" && !filas.length;
     bIgnorar.disabled = !filas.length;
@@ -31,14 +42,15 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   async function ignorar(filas, valor) {
     if (!filas.length) return;
     await cola;
-    pintarResumen(await pedir("ignorar", filas.map((f) => f.id), valor));
+    pintarResumen(await pedir("ignorar", seccion, filas.map((f) => f.id), valor));
     await refrescarTabla({ seguir: true });
   }
   const ignorarSeleccion = () => ignorar(...queIgnorar());
 
   const botonesPestana = PESTANAS.map((p) => [h("button", {}, t("pestana." + seccion + "_" + p), h("span", { className: "cuenta" })), p]);
   const pestanas = grupo(h("div", { className: "pestanas", "aria-label": t("revision.pestanas") }, botonesPestana.map(([b]) => b)), botonesPestana,
-    () => pestana, (p) => { pestana = p; pestanas.repasar(); refrescarTabla(); repasarIgnorar(); }, "tab");
+    () => pestana, (p) => { deDonde = null; ponerPestana(p); refrescarTabla(); }, "tab");
+  function ponerPestana(p) { pestana = p; pestanas.repasar(); repasarIgnorar(); }
 
   /* A qué workspace se devuelve: solo si hay copias que no son del activo. */
   const alSuyo = h("button"), alOtro = h("button"), segmentos = h("div", { className: "segmentos", "aria-label": t("workspace.devolver_a") }, alSuyo, alOtro);
@@ -55,7 +67,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   }
 
   const T = tabla({
-    nombre: t("revision.previa"), columnas, multiple: seccion === "devolver",
+    nombre: t("revision.previa"), columnas, multiple: true,
     celda: (f, c) => (c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
     clase: (f) => f.tono + (f.original ? "" : " sin_original"),
     orden: () => D.interfaz.orden[seccion],
@@ -71,18 +83,15 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     },
     alElegir() {
       const f = T.elegida();
-      bElegir.disabled = !f;
-      bElegir.textContent = t(f?.elige === "carpeta" ? "revision.elegir_carpeta" : "revision.elegir");
+      repasarElegir();
       if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama, f.choca].filter(Boolean).join(" ") : "";
       repasarIgnorar();
       panel.mostrar(f);
     },
     alAbrir: () => elegirOriginal(),
     async menu(f, sel) {
-      const opciones = await opcionesRutas(f.copia, f.original);
-      if (seccion !== "devolver") return opciones;
       const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado);
-      return [...opciones, null,
+      return [...await opcionesRutas(f.copia, f.original), null,
         [plural("menu.ignorar", Math.max(1, ign.length)), ign.length > 0 && (() => ignorar(ign, true))],
         [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))]];
     },
@@ -90,7 +99,8 @@ function revisionDe(seccion, columnas, arriba, analizar) {
       : analisis ? h("p", { className: "pista" }, t("revision.analizando"))
         : h("div", {}, h("p", {}, t("revision_sin_analizar." + seccion)), h("p", { className: "pista" }, t("revision_sin_analizar_pista." + seccion)))),
   });
-  const panel = panelDiferencias(seccion, async (abierto) => { await ponerInterfaz({ diferencias_abierto: abierto }); repasarPanel(); });
+  const panel = panelDiferencias(seccion, async (abierto) => { await ponerInterfaz({ diferencias_abierto: abierto }); repasarPanel(); },
+    () => seccion === "devolver" && pestana === "hechos");
 
   function pintarResumen(r) {
     resumen.textContent = r.texto;
@@ -109,8 +119,20 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   async function refrescarTabla(como = {}) {
     const mio = ++turno, r = await pedir("ver_revision", seccion, pestana);
     if (mio !== turno) return;            // ya se ha pedido otra cosa
+    if (deDonde && !r.cuentas.hechos) {   // se ha vuelto a analizar o se ha deshecho: aquí ya no hay nada
+      ponerPestana(deDonde);
+      deDonde = null;
+      return refrescarTabla(como);
+    }
     pintarResumen(r);
     T.poner(r.filas, como);
+  }
+
+  /* Tras devolver, a ver qué ha cambiado: el primero de los que se acaban de devolver. */
+  async function verDevueltas(ids) {
+    if (pestana !== "hechos") { deDonde = pestana; ponerPestana("hechos"); }
+    const esta = new Set(ids);
+    await refrescarTabla({ primera: (f) => esta.has(f.id) });
   }
 
   /* Las marcas se mandan por orden: cada llamada a Python va en su hilo. */
@@ -167,7 +189,17 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 
   async function elegirOriginal() {
     const f = T.elegida();
-    if (f && !ocupado && await lanzar("elegir_original", [seccion, f.id]).fin) refrescarTabla();
+    if (!f || ocupado) return;
+    const foco = document.activeElement;
+    let puesto = false;
+    bloquear(true, VISTAS[seccion].raiz);          // que no se devuelva a medio comparar
+    try {
+      puesto = await (paraCarpeta().length
+        ? lanzar("elegir_carpeta_para", [T.seleccionadas().map((x) => x.id)], (p) => { if (p.hecho) refrescarTabla(); })
+        : lanzar("elegir_original", [seccion, f.id])).fin;
+    } finally { bloquear(false, VISTAS[seccion].raiz); }
+    foco?.focus();
+    if (puesto) refrescarTabla();
   }
 
   async function aplicar() {
@@ -175,19 +207,25 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     await cola;
     const foco = document.activeElement;
     bloquear(true, VISTAS[seccion].raiz);
-    let r = null;
+    let r = null, devueltas = [];
     try {
       r = await lanzar("aplicar", [seccion], (p) => {
         if (p.texto) estado.textContent = p.texto;
         if (p.n != null) barra.poner(p.n, p.total);
-        if (p.hecho) { barra.poner(null); estado.textContent = ""; refrescarTabla(); }
+        if (p.hecho) {
+          barra.poner(null);
+          estado.textContent = "";
+          devueltas = p.devueltas ?? [];
+          if (devueltas.length) verDevueltas(devueltas); else refrescarTabla();
+        }
       }).fin;
     } finally { bloquear(false, VISTAS[seccion].raiz); }
-    foco?.focus();
+    if (devueltas.length) T.caja.focus(); else foco?.focus();       // para recorrerlas con las flechas
     barra.poner(null);
     estado.textContent = "";
     ponerGrupos(r?.grupos);
-    refrescarTabla();
+    if (devueltas.length) verDevueltas(devueltas); else refrescarTabla();
+    if (r) revisarConstante();            // está al día, o se ha quedado vieja con lo devuelto
   }
 
   const V = VISTAS[seccion] = {

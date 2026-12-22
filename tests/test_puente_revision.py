@@ -264,6 +264,63 @@ class Devolver(CasoRevision):
         sin = self.dif("A.java", "tuyo")
         self.assertEqual((sin["modos"], sin["modo"]), ({"base": False}, "actual"))
 
+    def devolver(self, *respuestas):
+        self.respuestas = [*respuestas, "aceptar"]
+        self.eventos.clear()
+        self.hacer("aplicar", "devolver")
+        return next(e["devueltas"] for e in self.eventos if e.get("hecho"))
+
+    def test_lo_devuelto_se_compara_con_como_era_el_original(self):
+        lineas = ["linea %d" % n for n in range(30)]
+        escribir(self.original("A.java"), "\r\n".join(lineas).encode())
+        shutil.rmtree(self.copia)
+        self.extraer()
+        lineas[15] = "otra cosa"
+        escribir(os.path.join(self.copia, "A.java"), "\n".join(lineas))     # y con otros saltos
+        self.analizar()
+        self.assertEqual(self.dif("A.java")["pliegues"], [])
+        quien = self.fila("A.java")["id"]
+        self.assertEqual(self.devolver(), [quien])
+        self.assertEqual([f["id"] for f in self.vista("hechos")["filas"]], [quien])
+
+        r = self.dif("A.java")
+        self.assertEqual((r["titulos"], r["resumen"]), (["Antes", "Ahora"], "+1 −1 · 1 bloque"))
+        self.assertEqual(r["renglones"][15][2:5], ["linea 15", "otra cosa", "cambiada"])
+        self.assertEqual(r["pliegues"], [])
+        compacto = self.hacer("diferencias", "devolver", quien, "actual", False, r["clave"], True)
+        self.assertEqual(compacto["pliegues"], [(0, 12), (19, 30)])
+        # Lo que se vea es lo que hay ahora en el original
+        escribir(self.original("A.java"), "\r\n".join(lineas + ["y esto"]).encode())
+        self.assertEqual(self.dif("A.java")["resumen"], "+2 −1 · 2 bloques")
+        # Sin la copia de seguridad se dice, y no se enseña un diff vacío
+        shutil.rmtree(self.puente._cfg.historial[0]["copia_seguridad"])
+        r = self.dif("A.java")
+        self.assertIn("copia de seguridad", r["mensaje"])
+        self.assertNotIn("renglones", r)
+
+    def test_lo_creado_al_devolver_se_ve_entero_como_nuevo(self):
+        for nombre, texto in (("A", "package p;\nclass A {}\n"), ("B", "")):
+            escribir(os.path.join(self.copia, nombre + ".java"), texto)
+            os.remove(self.original(nombre + ".java"))
+        self.analizar()
+        for nombre in ("A.java", "B.java"):
+            self.puente.marcar("devolver", self.fila(nombre)["id"], True)
+        self.assertEqual(len(self.devolver("crear")), 2)
+        r = self.dif("A.java")
+        self.assertEqual((r["titulos"][0], r["resumen"]), ("Antes (no existía)", "+2 −0 · 1 bloque"))
+        self.assertEqual({x[4] for x in r["renglones"]}, {"anadida"})
+        self.assertIn("sin contenido", self.dif("B.java")["resumen"])
+
+    def test_deshecho_vuelve_a_compararse_con_la_copia(self):
+        escribir(os.path.join(self.copia, "A.java"), "package p;\nmia\n")
+        self.analizar()
+        self.devolver()
+        quien = self.puente.ver_historial({})["filas"][0]["id"]
+        self.respuestas = ["si", "aceptar"]
+        self.assertTrue(self.hacer("deshacer", quien))
+        self.assertEqual(self.vista("hechos")["filas"], [])
+        self.assertEqual(self.dif("A.java")["titulos"], ["Original", "Copia"])
+
     def test_binarios_y_grandes(self):
         escribir(os.path.join(self.copia, "A.java"), b"\0\1")
         escribir(os.path.join(self.copia, "B.java"), "x\n" * (1024 * 1024 + 10))
@@ -395,6 +452,17 @@ class Actualizar(CasoRevision):
         self.assertEqual(self.dialogos[-2]["defecto"], "cancelar")
         self.assertEqual(leer(mia), b"package p;\nnuevo\n")
 
+    def test_una_copia_borrada_tras_analizar_no_esta_editada(self):
+        self.analizar()
+        self.actualizar()
+        escribir(self.original("A.java"), "package p;\nnuevo\n")
+        self.analizar()
+        os.remove(os.path.join(self.carpeta, "A.java"))
+        self.dialogos.clear()
+        self.actualizar()                    # ni la da por editada ni falla al guardar la vieja
+        self.assertEqual(len(self.dialogos), 1)
+        self.assertEqual(leer(os.path.join(self.carpeta, "A.java")), b"package p;\nnuevo\n")
+
     def test_actualizar_y_lo_que_queda_escrito(self):
         self.assertEqual(self.analizar(), 3)
         vista = self.vista()
@@ -432,6 +500,57 @@ class Actualizar(CasoRevision):
         self.hacer("aplicar", "actualizar")
         self.assertIn(b"vieja", leer(os.path.join(self.carpeta, "A.java")))
         self.assertEqual(leer_registro(self.carpeta)[0], {"A.java": elegido})
+
+    def test_ignorar_problemas_se_recuerda_y_no_toca_devolver(self):
+        escribir(os.path.join(self.carpeta, "notas.xml"), "<x/>")
+        otra = self.ruta("Otra")
+        escribir(os.path.join(otra, "notas.xml"), "<x/>")
+        self.analizar()
+        nota = self.fila("notas.xml")
+        self.assertEqual((nota["estado"], nota["ignorable"]), ("no_encontrado", True))
+        # Lo que no es un problema no se ignora
+        r = self.puente.ignorar("actualizar", [nota["id"], self.fila("A.java")["id"]], True)
+        self.assertEqual((r["cambiadas"], r["cuentas"]["problemas"], r["cuentas"]["sin_cambios"]),
+                         (1, 0, 2))
+        self.assertIn("ni se actualiza", self.dif("notas.xml")["mensaje"])
+        self.assertEqual([(e["en"], e["ruta"]) for e in self.leer_config()["ignorados"]],
+                         [("actualizar", os.path.join(self.carpeta, "notas.xml"))])
+
+        # Al volver a abrir sigue ignorado aquí, pero no en otra carpeta ni en Devolver
+        self.abrir_puente()
+        self.puente.entrar_carpetas("actualizar", [self.carpeta, otra])
+        self.hacer("analizar_actualizar")
+        self.assertEqual([f["carpeta"] for f in self.vista("problemas")["filas"]], ["Otra"])
+        self.puente.entrar_carpetas("devolver", [self.carpeta])
+        self.hacer("analizar_devolver")
+        suya = next(f for f in self.puente.ver_revision("devolver", "problemas")["filas"]
+                    if f["fichero"] == "notas.xml")
+        self.puente.ignorar("devolver", [suya["id"]], True)
+        self.assertEqual([e["en"] for e in self.puente._cfg.ignorados], ["actualizar", "devolver"])
+
+        # Dejar de ignorarlo en una pantalla no lo cambia en la otra
+        ignorada = next(f for f in self.vista("sin_cambios")["filas"] if f["ignorado"])
+        self.puente.ignorar("actualizar", [ignorada["id"]], False)
+        self.assertEqual([e["en"] for e in self.puente._cfg.ignorados], ["devolver"])
+        self.assertEqual(self.vista()["cuentas"]["problemas"], 2)
+        self.assertEqual(self.puente.ver_revision("devolver", "problemas")["cuentas"]["problemas"], 0)
+        self.hacer("cambiar_ajuste", "ignorados_vaciados", True)
+        self.assertEqual(self.puente.ver_revision("devolver", "todos")["cuentas"]["problemas"], 1)
+
+    def test_lo_ignorado_no_se_actualiza(self):
+        otra = self.ruta("otra")
+        shutil.copytree(self.src, otra)
+        self.analizar(self.src, otra)        # los tres, con dos candidatos
+        self.puente.ignorar("actualizar", [f["id"] for f in self.vista()["filas"]], True)
+        self.assertEqual(set(self.estados().values()), {"ignorado"})
+        self.assertFalse(self.vista()["se_puede"])
+        # Al elegir su original deja de estar ignorado
+        self.respuestas = [self.original("A.java")]
+        self.assertTrue(self.hacer("elegir_original", "actualizar", self.fila("A.java")["id"]))
+        self.assertEqual(self.estados()["A.java"], "cambiado")
+        self.actualizar()
+        self.assertEqual(set(leer_registro(self.carpeta)[0]), {"A.java"})
+        self.assertIn(b"vieja", leer(os.path.join(self.carpeta, "B.java")))
 
     def test_si_no_se_guardan_las_viejas_se_pregunta(self):
         self.analizar()

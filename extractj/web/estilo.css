@@ -278,6 +278,7 @@ dialog footer .boton { min-width: 96px; }
 .a_actualizar .aviso_destino { grid-column: 1 / -1; }
 .recortada { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .franja { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 8px; padding: 7px 14px; border: 1px solid var(--aviso_borde); border-radius: 6px; background: var(--aviso_fondo); color: var(--aviso_texto); white-space: pre-wrap; font-size: 13px; }
+.extraer > .franja { flex: none; margin: 0 20px 10px 16px; padding: 4px 6px 4px 14px; }
 .pestanas, .segmentos { display: flex; flex-wrap: wrap; gap: 4px; }
 .pestanas { margin-bottom: 8px; }
 .pestanas button, .segmentos button { min-height: 30px; padding: 2px 12px; border: 1px solid transparent; border-radius: 15px; background: none; transition: background-color .12s; }
@@ -335,6 +336,8 @@ input.fecha { width: 104px; }
 .borrada { background: var(--dif_borrada); } .borrada mark { background: var(--dif_borrada_trozo); }
 .anadida { background: var(--dif_anadida); } .anadida mark { background: var(--dif_anadida_trozo); }
 .cambiada { background: var(--dif_cambiada); } .cambiada mark { background: var(--dif_cambiada_trozo); }
+.pliegue { position: absolute; left: 0; right: 0; padding: 0; border: 0; background: var(--boton); color: var(--texto_tenue); font: inherit; text-align: center; outline-offset: -2px; }
+.pliegue:hover { background: var(--boton_activo); color: var(--texto); }
 .renglon_dif .hueco { background: var(--dif_hueco); }
 .renglon_dif .numero:is(.borrada, .anadida, .cambiada) { color: var(--texto); }
 .barra_x { flex: none; overflow-x: scroll; overflow-y: hidden; height: 12px; }

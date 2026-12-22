@@ -81,6 +81,58 @@ class Reglas(CasoTemporal):
         self.formato("<?xml version='1.0' encoding='cp1252'?><a>ñ</a>".encode("cp1252"),
                      "<a>ñ</a>".encode(), "<a>ñ</a>".encode())
 
+        # Pero solo en un XML: en lo demás, el original conserva la suya
+        html = '<html>%s\r\n<p>año%s</p>\r\n'
+        self.formato((html % ("<meta charset='windows-1252'>", "")).encode("cp1252"),
+                     (html % ("", " 2")).encode(), (html % ("", " 2")).encode("cp1252"))
+
+    def test_se_escribe_en_la_que_declara_la_copia_aunque_el_editor_use_otra(self):
+        jsp = '<%%@ page pageEncoding="%s" %%>\r\n<p>año€</p>\r\n'
+        meta = '<html>%s\r\n<p>año</p>\r\n'
+        vieja = (jsp % "ISO-8859-1").encode("cp1252")
+        for nombre, codificacion in (("windows-1252", "cp1252"), ("ISO-8859-15", "iso8859-15")):
+            nueva = jsp % nombre
+            self.formato(vieja, nueva.replace("\r\n", "\n").encode(), nueva.encode(codificacion))
+        # Declararla sin haberla dicho antes
+        nueva = meta % '<meta charset="windows-1252">'
+        self.formato((meta % "").encode("cp1252"), BOM + nueva.encode(), nueva.encode("cp1252"))
+        self.formato(BOM + (meta % "").encode(), BOM + nueva.encode(), nueva.encode("cp1252"))
+        # Un original en ASCII no dice cuál usa, salvo que la declare
+        self.formato((jsp % "ISO-8859-1").replace("año€", "").encode(), (jsp % "ISO-8859-1").encode(),
+                     vieja)
+        # Al revés: se declara UTF-8 y el editor sigue en Windows-1252
+        self.formato(vieja, (jsp % "UTF-8").encode("cp1252"), (jsp % "UTF-8").encode())
+        # Lo que no cabe en la nueva se pregunta, igual que siempre
+        self.formato((meta % "").encode(), (nueva + "→").encode(), (nueva + "→").encode(), [("→", 3)])
+        # Ya está en UTF-8 y lo dice: no se vuelve a convertir por una línea que coincida
+        mezcla = b"<html>\r\n<p>\xc3\xb1</p>\r\n<p>\xf1</p>\r\n"
+        buena = '<html><meta charset="utf-8">\r\n<p>ñ</p>\r\n<p>ñ</p>\r\n'.encode()
+        self.formato(mezcla, buena, buena)
+
+    def test_lo_que_no_se_sabe_leer_o_escribir_se_queda_como_en_la_copia(self):
+        xml = '<?xml version="1.0" encoding="%s"?>\r\n<a>año</a>\r\n'
+        vieja = (xml % "windows-1252").encode("cp1252")
+        for nombre in ("UTF-16", "US-ASCII", "rot13", "inventada"):
+            for codificacion in ("utf-8", "cp1252"):
+                copia = (xml % nombre).encode(codificacion)
+                self.formato(vieja, copia, copia)
+        # Si no es UTF-8, puede estar ya en la que dice, y leerla como Windows-1252 la rompería
+        polaco = '<?xml version="1.0" encoding="%s"?>\r\n<a>łódź</a>\r\n'
+        dos = (polaco % "ISO-8859-2").encode("iso8859-2")
+        self.formato(vieja, dos, dos)
+        copia = (polaco % "UTF-8").encode("iso8859-2")
+        self.formato(dos, copia, copia)
+
+    def test_una_etiqueta_de_jsp_no_cambia_la_declaracion(self):
+        """Con <% se dejaba de mirar el <meta>, y parecía que se había quitado."""
+        pagina = '<html>\r\n<head><meta charset="windows-1252"></head>\r\n<p>Añadir</p>\r\n</html>\r\n'
+        con_taglib = '<%@ taglib prefix="c" uri="c" %>\r\n' + pagina
+        for una, otra in ((pagina, con_taglib), (con_taglib, pagina)):
+            self.formato(una.encode("cp1252"), otra.replace("\r\n", "\n").encode(), otra.encode("cp1252"))
+        # Y si la etiqueta trae la suya, esa es la que vale
+        nueva = '<%@ page pageEncoding="UTF-8" %>\r\n' + pagina
+        self.formato(pagina.encode("cp1252"), nueva.encode(), nueva.encode())
+
     def test_lo_que_parece_una_declaracion_pero_no_lo_es(self):
         java = 'class A { String s = "%s <meta charset=%s>"; } // año\n'
         self.formato((java % ("x", "windows-1252")).encode("cp1252"), (java % ("x", "utf-8")).encode(),

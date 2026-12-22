@@ -165,6 +165,27 @@ function revisarRecientes() {
   }, 300);
 }
 
+/* -------------------------------------------------- la Constante, desactualizada */
+/* Se repasa al abrir, al cambiar algo que la afecte y, como mucho cada cinco minutos, al
+   volver a la ventana. */
+const PAUSA_CONSTANTE = 5 * 60 * 1000;
+let revisionConstante = null, constanteRevisada = Date.now();
+async function revisarConstante() {
+  revisionConstante?.soltar();
+  constanteRevisada = Date.now();
+  const mia = revisionConstante = lanzar("revisar_constante", []), r = await mia.fin;
+  if (r && revisionConstante === mia) ponerAvisoConstante(r.aviso);
+}
+function repasarConstante() {
+  if (Date.now() - constanteRevisada >= PAUSA_CONSTANTE) revisarConstante();
+}
+function ponerAvisoConstante(aviso) {
+  X.constante.hidden = !aviso;
+  X.constante.replaceChildren(...(aviso ? [h("span", {}, aviso.texto), h("div", { className: "control" },
+    boton(t("constante.actualizar"), () => irA("actualizar", { carpetas: [aviso.carpeta] }, true), "pequeno", t("constante.actualizar_ayuda")),
+    botonIcono("quitar", t("constante.cerrar"), () => { ponerAvisoConstante(null); pedir("cerrar_aviso_constante"); }, "fino"))] : []));
+}
+
 /* ------------------------------------------------------------------- extraer */
 function ponerProgreso(n, total) {
   X.barra.poner(n, total);
@@ -197,7 +218,7 @@ async function extraer() {
     r = await extraccion.fin;
   } finally { ponerOcupado(false); }
   X.estado.textContent = r ? r.estado : t(extraccion.final === "cancelada" ? "extraer.cancelado" : "extraer.error");
-  if (r?.grupos) ponerGrupos(r.grupos); else cambioFormulario(0);
+  if (r?.grupos) { ponerGrupos(r.grupos); revisarConstante(); } else cambioFormulario(0);
   if (r?.campo === "nombre") X.nombre.focus();
   if (r?.devolver) irA("devolver", { carpetas: r.devolver }, true);
 }
@@ -213,7 +234,7 @@ VISTAS.extraer = {
       destino: campoRuta({ className: "largo", value: F.destino, oninput: () => { F.destino = X.destino.value; cambioFormulario(); } }),
       nombre: campo({ value: F.nombre_carpeta, ayuda: t("extraer.nombre_ayuda"), oninput: () => { F.nombre_carpeta = X.nombre.value; cambioFormulario(); } }),
       modo: desplegable(pares(D.modos_destino, "modo_destino."), F.modo_destino, (v) => { F.modo_destino = v; repasarModo(); cambioFormulario(0); }, t("extraer.modo")),
-      aviso: h("div", { className: "aviso_destino pista" }),
+      aviso: h("div", { className: "aviso_destino pista" }), constante: h("div", { className: "franja", role: "status", hidden: true }),
       estado: h("span", { className: "estado", role: "status" }, t("extraer.listo")), contador: h("span", { className: "contador" }),
       barra: barraProgreso(t("extraer.progreso")),
       boton: h("button", { className: "boton principal grande", onclick: extraer, ayuda: t("extraer.boton_ayuda") }, t("extraer.boton")),
@@ -255,7 +276,7 @@ VISTAS.extraer = {
     pintarLineas();
     pintarFavoritos();
     pintarRecientes();
-    return [X.cuerpo, h("footer", { className: "pie" }, X.barra, h("div", { className: "linea" }, X.campos, X.boton),
+    return [X.constante, X.cuerpo, h("footer", { className: "pie" }, X.barra, h("div", { className: "linea" }, X.campos, X.boton),
       h("div", { className: "linea abajo" }, X.aviso, X.estado, X.contador))];
   },
   entrar() { revisarRecientes(); cambioFormulario(0); },

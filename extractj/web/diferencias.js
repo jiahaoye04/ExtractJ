@@ -1,4 +1,5 @@
-/* Panel de diferencias: dos ficheros lado a lado, con las líneas alineadas. */
+/* Panel de diferencias: dos ficheros lado a lado, con las líneas alineadas. Con
+   `compacto()`, lo que no ha cambiado se pliega en una línea que se despliega al pulsarla. */
 
 const MODOS_DIFERENCIAS = ["actual", "tuyo", "original"], ALTO_LINEA = 20, TABULADOR = 4;
 
@@ -17,7 +18,7 @@ function columnasDe(texto) {
   return n;
 }
 
-function panelDiferencias(seccion, alPlegar) {
+function panelDiferencias(seccion, alPlegar, compacto = () => false) {
   let fila = null, modo = "actual", clave = "", tarea = null, espera = 0, R = null, bloque = -1, largo = 1;
 
   /* ------------------------------------------------------------- lo que se ve */
@@ -39,7 +40,29 @@ function panelDiferencias(seccion, alPlegar) {
   const contenido = h("div", { className: "contenido_dif" }, modos, zona, mensaje);
   const raiz = h("section", { className: "diferencias", "aria-label": t("dif.titulo") }, h("div", { className: "cabecera" }, plegar, resumen, herramientas), contenido);
 
-  function pintarRenglon(i) {
+  /* Lo que se ve: la posición de cada renglón o, donde se ha plegado, [desde, hasta]. */
+  let ver = [];
+  function componer() {
+    ver = [];
+    let i = 0;
+    for (const p of R.pliegues) {
+      while (i < p[0]) ver.push(i++);
+      ver.push(p);
+      i = p[1];
+    }
+    while (i < R.renglones.length) ver.push(i++);
+  }
+  function desplegar(pliegue) {
+    R.pliegues = R.pliegues.filter((p) => p !== pliegue);
+    componer();
+    lista.poner(ver.length);              // lo de encima no se mueve: se abre donde estaba
+    ajustarBarra();
+    caja.focus({ preventScroll: true });
+  }
+
+  function pintarRenglon(v) {
+    const i = ver[v];
+    if (Array.isArray(i)) return h("button", { className: "pliegue", ayuda: t("dif.pliegue_ayuda"), onclick: () => desplegar(i) }, t("dif.pliegue", { n: i[1] - i[0] }));
     const [nIzq, nDer, izq, der = izq, tipo = "igual", trozosIzq = [], trozosDer = []] = R.renglones[i];
     const clase = R.entra_izquierda ? { borrada: "anadida", anadida: "borrada" }[tipo] ?? tipo : tipo;
     const lado = (n, texto, trozos, cual) => {
@@ -60,7 +83,8 @@ function panelDiferencias(seccion, alPlegar) {
     zona.hidden = false;
     mensaje.hidden = true;
     caja.scrollTop = 0;
-    lista.poner(R.renglones.length);
+    componer();
+    lista.poner(ver.length);
     ajustarBarra();
     barra.scrollLeft = 0;
     bloque = -1;
@@ -70,7 +94,7 @@ function panelDiferencias(seccion, alPlegar) {
   /* Las dos mitades se mueven a la vez, con una sola barra. */
   function ajustarBarra() {
     const linea = caja.querySelector(".linea");
-    if (!linea) return;
+    if (!linea) { barra.hidden = true; return; }
     const ancho = anchoLetra() * largo + 16, sobra = Math.max(0, ancho - linea.clientWidth);
     barra.firstChild.style.width = `calc(100% + ${sobra}px)`;
     barra.hidden = !sobra;
@@ -101,6 +125,7 @@ function panelDiferencias(seccion, alPlegar) {
     const r = s.getRangeAt(0), lineas = [];
     for (const renglon of lista.suelo.children) {
       const texto = renglon.querySelector(".linea." + caja.dataset.lado);
+      if (!texto) { if (r.intersectsNode(renglon)) lineas.push(renglon.textContent); continue; }   // que se note que falta algo
       if (!r.intersectsNode(texto) || texto.classList.contains("hueco")) continue;
       const parte = document.createRange();
       parte.selectNodeContents(texto);
@@ -128,7 +153,7 @@ function panelDiferencias(seccion, alPlegar) {
     repasarBotones();
     if (!R?.bloques.length || !D.interfaz.diferencias_abierto) return;
     bloque = Math.max(0, Math.min(bloque + paso, R.bloques.length - 1));
-    caja.scrollTop = Math.max(0, R.bloques[bloque] - 2) * ALTO_LINEA;
+    caja.scrollTop = Math.max(0, ver.indexOf(R.bloques[bloque]) - 2) * ALTO_LINEA;
   }
 
   /* ----------------------------------------------------------------- comparar */
@@ -149,7 +174,7 @@ function panelDiferencias(seccion, alPlegar) {
   async function comparar(forzar = false) {
     anular();
     const lento = setTimeout(() => { resumen.textContent = t("dif.comparando"); }, 150);
-    const mia = tarea = lanzar("diferencias", [seccion, fila.id, modo, forzar === true, clave]), r = await mia.fin;
+    const mia = tarea = lanzar("diferencias", [seccion, fila.id, modo, forzar === true, clave, compacto()]), r = await mia.fin;
     clearTimeout(lento);
     if (tarea !== mia) return;            // ya se ha elegido otra cosa
     tarea = null;

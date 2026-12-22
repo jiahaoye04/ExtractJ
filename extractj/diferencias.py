@@ -22,6 +22,7 @@ _NOMBRE_SALTO = {"\r\n": " [CRLF]", "\n": " [LF]", "\r": " [CR]", "": " [%s]" % 
 MAX_LINEAS_SIN_ATAJOS = 4000         # SequenceMatcher sin autojunk
 MAX_PAREJAS_AFINADAS = 600           # emparejar por parecido en un bloque
 MAX_LARGO_AFINADO = 4000             # detalle por palabras dentro de una linea
+LINEAS_CONTEXTO = 3                  # las que se ven a cada lado de un cambio, con lo demas plegado
 TEXTO_SOLO_ESPACIOS = tx("dif.solo_espacios")
 TEXTO_SOLO_CODIFICACION = tx("dif.solo_codificacion")
 TEXTO_IDENTICOS = tx("dif.identicos")
@@ -210,6 +211,23 @@ def bloques_de_filas(filas):
             bloques.append(indice)
             dentro = True
     return bloques
+
+
+def pliegues_de_filas(filas, contexto=LINEAS_CONTEXTO):
+    """[(desde, hasta)] de las filas iguales que se pueden recoger en una sola linea: las
+    que no estan a 'contexto' lineas de un cambio. Una suelta no se pliega: ocuparia lo
+    mismo."""
+    pliegues, desde = [], 0
+    for bloque in [*bloques_de_filas(filas), len(filas)]:
+        # Por delante de lo primero y por detras de lo ultimo no hay cambio que rodear
+        inicio = desde + contexto if desde else 0
+        fin = bloque - contexto if bloque < len(filas) else bloque
+        if fin - inicio > 1:
+            pliegues.append((inicio, fin))
+        desde = bloque
+        while desde < len(filas) and filas[desde][0] != "igual":
+            desde += 1
+    return pliegues
 
 
 def contar_cambios(filas):

@@ -10,7 +10,7 @@ import unicodedata
 from extractj.extraccion import CARPETA_SUSTITUIDOS
 from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
-    borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, huella_fichero,
+    borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, firma_fichero, huella_fichero,
     leer_con_formato, leer_contenido_guardado, leer_registro, leer_registro_completo, registro_vacio,
     solo_cambia_el_formato,
 )
@@ -40,7 +40,7 @@ DIRS_IGNORADOS = {".git", ".svn", ".hg", ".idea", ".settings", ".metadata",
 # textos ('estado.cambiado') y, al devolver, tambien lo que significa.
 ESTADOS = {
     "cambiado": "cambiado", "igual": "normal", "actualizado": "hecho",
-    "varios": "aviso", "no_encontrado": "error", "error": "error",
+    "varios": "aviso", "no_encontrado": "error", "error": "error", "ignorado": "normal",
 }
 
 # Estados al devolver al origen. Los MARCABLES son los que se pueden enviar;
@@ -69,6 +69,7 @@ ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "sin_workspace", "cr
 _PROBLEMAS = ("varios", "no_encontrado", "error")
 # Al devolver, tambien lo que no esta en el origen. Son los que se pueden ignorar.
 PROBLEMAS_DEVOLVER = ("crear", "no_registrado", "sin_workspace") + _PROBLEMAS
+PROBLEMAS = {"devolver": PROBLEMAS_DEVOLVER, "actualizar": _PROBLEMAS}
 GRUPOS_DEVOLVER = [
     ("todos", None),
     ("marcados", None),
@@ -82,7 +83,7 @@ GRUPOS_ACTUALIZAR = [
     ("marcados", None),
     ("pendientes", ("cambiado",)),
     ("hechos", ("actualizado",)),
-    ("sin_cambios", ("igual",)),
+    ("sin_cambios", ("igual", "ignorado")),
     ("problemas", _PROBLEMAS),
 ]
 _PATRON_PACKAGE = re.compile(
@@ -525,30 +526,35 @@ def ubicar_por_package(fila, raices):
 
 # -- ignorados ---------------------------------------------------------------------
 
-def ruta_ignorado(fila):
-    """La ruta con que se recuerda un fichero ignorado: donde iria, o '' si no se
-    sabe. Sin ruta, se reconoce solo por el nombre."""
+def ruta_ignorado(fila, en):
+    """La ruta con que se recuerda un fichero ignorado. En Devolver, donde iria, o '' si
+    no se sabe: sin ruta, se reconoce solo por el nombre. En Actualizar, la de la propia
+    copia: su carpeta es siempre la misma, y en otra puede haber uno que se llame igual."""
+    if en == "actualizar":
+        return fila["local"]
     return fila.get("destino") or fila.get("perdido") or ""
 
 
-def coincide_ignorado(entrada, fila):
-    if entrada.get("nombre", "").lower() != fila["nombre"].lower():
+def coincide_ignorado(entrada, fila, en):
+    """Si 'fila', de la pantalla 'en', es el fichero ignorado de 'entrada'."""
+    if entrada["en"] != en or entrada.get("nombre", "").lower() != fila["nombre"].lower():
         return False
     ruta = entrada.get("ruta") or ""
-    return not ruta or normalizar_ruta(ruta) == normalizar_ruta(ruta_ignorado(fila))
+    return not ruta or normalizar_ruta(ruta) == normalizar_ruta(ruta_ignorado(fila, en))
 
 
-def poner_ignorados(filas, ignorados):
+def poner_ignorados(filas, ignorados, en):
     """Los problemas que estan en la lista pasan a 'ignorado'; los ignorados que
-    ya no estan en ella vuelven a su estado. Devuelve las filas que cambian."""
+    ya no estan en ella vuelven a su estado. Solo cuentan los de la pantalla 'en'.
+    Devuelve las filas que cambian."""
     cambiadas = []
     for fila in filas:
-        if fila["estado"] in PROBLEMAS_DEVOLVER:
-            if any(coincide_ignorado(e, fila) for e in ignorados):
+        if fila["estado"] in PROBLEMAS[en]:
+            if any(coincide_ignorado(e, fila, en) for e in ignorados):
                 fila["antes"], fila["estado"], fila["marcado"] = fila["estado"], "ignorado", False
                 cambiadas.append(fila)
         elif fila["estado"] == "ignorado":
-            if not any(coincide_ignorado(e, fila) for e in ignorados):
+            if not any(coincide_ignorado(e, fila, en) for e in ignorados):
                 fila["estado"], fila["marcado"] = fila.pop("antes", "no_registrado"), False
                 cambiadas.append(fila)
     return cambiadas
@@ -690,6 +696,38 @@ def subcarpetas_con_algo(carpeta):
     except OSError:
         return []
     return [h for h in hijas if any(ficheros for _, _, ficheros in os.walk(h))]
+
+
+def originales_cambiados(carpeta, traslado=None, sabidas=None, cancelar=None):
+    """Los originales de una carpeta de copias que ya no son como dice su registro, y que
+    por eso habria que actualizar: [(original, huella del registro, huella de ahora)]. Con
+    'traslado', los de otro workspace.
+
+    Al copiar se conserva la fecha, asi que casi todos se descartan sin abrirlos: tienen la
+    fecha y el tamano de su copia. 'sabidas' es un dict {original: (firma, huella)} que
+    recuerda los demas de una vez para otra. Sin registro, sin original o sin copia no hay
+    nada que decir."""
+    registro = leer_registro_completo(carpeta)
+    if not registro or not registro["huellas"]:
+        return []
+    traslado, sabidas = traslado or Traslado(), {} if sabidas is None else sabidas
+    de_raices, cambiados = traslado.raices(registro), []
+    for nombre, base in registro["huellas"].items():
+        comprobar_cancelado(cancelar)
+        if nombre not in registro["origenes"]:
+            continue
+        original = traslado.llevar(registro["origenes"][nombre], de_raices.get(nombre, ""))[0]
+        local = os.path.join(carpeta, nombre)
+        firma, suya = firma_fichero(original), firma_fichero(local)
+        if firma is None or suya is None or firma == suya:
+            continue
+        if sabidas.get(original, (None,))[0] != firma:
+            sabidas[original] = firma, huella_fichero(original)
+        huella = sabidas[original][1]
+        # Si la copia ya es igual (se ha cambiado a mano), no hay nada que actualizar
+        if huella and huella != base and huella != huella_fichero(local):
+            cambiados.append((original, base, huella))
+    return cambiados
 
 
 def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):

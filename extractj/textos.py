@@ -220,6 +220,13 @@ ES = {
     "extraer.actualizacion_ayuda": "Volver a actualizar:\n{carpeta}",
     "extraer.marca.uno": "1 fichero cambiado sin devolver en {carpeta}",
     "extraer.marca.varios": "{n} ficheros cambiados sin devolver en {carpeta}",
+    "constante.cambiados.uno": "1 fichero de {carpeta} ha cambiado en el origen",
+    "constante.cambiados.varios": "{n} ficheros de {carpeta} han cambiado en el origen",
+    "constante.cambiados_en.uno": "1 fichero de {carpeta} ha cambiado en {workspace}",
+    "constante.cambiados_en.varios": "{n} ficheros de {carpeta} han cambiado en {workspace}",
+    "constante.actualizar": "Actualizar",
+    "constante.actualizar_ayuda": "Ver los cambios en Actualizar carpeta. No se toca nada todavía",
+    "constante.cerrar": "Cerrar este aviso. No vuelve a salir hasta que cambie algo más",
     "extraer.destino": "Destino",
     "extraer.modo": "Qué hacer con la carpeta de destino",
     "extraer.modo_ayuda": (
@@ -481,12 +488,15 @@ ES = {
     ),
     "ajustes.workspace_quitar": "Quitar de este proyecto",
     "ajustes.ignorados": "Ficheros ignorados",
-    "ajustes.ignorados_fila": "Ignorados al devolver al origen",
+    "ajustes.ignorados_fila": "Problemas que no quieres volver a ver",
     "ajustes.ignorados_pista": (
-        "No salen en Problemas, tampoco en las próximas extracciones. Se reconocen por el nombre "
-        "y por dónde irían en el origen."
+        "No salen en Problemas de su pantalla; en la otra, sí. Al devolver se reconocen por el "
+        "nombre y por dónde irían en el origen; al actualizar, por la ruta de la copia."
     ),
-    "ajustes.ignorados_vacio": "Ninguno: se ignoran desde Devolver, con clic derecho o el botón Ignorar.",
+    "ajustes.ignorados_vacio": (
+        "Ninguno: se ignoran desde Devolver al origen o Actualizar carpeta, con clic derecho o el "
+        "botón Ignorar."
+    ),
     "ajustes.ignorados_vaciar": "Dejar de ignorar todos",
     "ajustes.ignorado_sin_ruta": "en cualquier sitio",
     "ajustes.ignorado_quitar": "Dejar de ignorar",
@@ -567,7 +577,10 @@ ES = {
         "clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
     ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
-    "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
+    "explicacion.devuelto": (
+        "Devuelto en esta sesión: abajo, lo que ha cambiado en el original. Se puede deshacer desde "
+        "el historial."
+    ),
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
@@ -605,11 +618,17 @@ ES = {
     "revision.ninguno_ayuda": "Quitar la marca a los de esta pestaña",
     "revision.elegir": "Elegir original…",
     "revision.elegir_carpeta": "Elegir carpeta…",
+    "revision.elegir_carpeta_para.uno": "Elegir carpeta para 1…",
+    "revision.elegir_carpeta_para.varios": "Elegir carpeta para {n}…",
+    "revision.elegir_carpeta_para_ayuda": (
+        "Indicar de una vez la carpeta del origen de los ficheros seleccionados. No se crea nada "
+        "hasta que los devuelvas"
+    ),
     "revision.ignorar.uno": "Ignorar",
     "revision.ignorar.varios": "Ignorar ({n})",
     "revision.ignorar_ayuda": (
-        "No volver a ver en Problemas los ficheros seleccionados, tampoco en las próximas "
-        "extracciones. Selecciona varios con Ctrl o Mayús"
+        "No volver a ver en Problemas los ficheros seleccionados, tampoco la próxima vez que "
+        "analices. Selecciona varios con Ctrl o Mayús"
     ),
     "revision.dejar_de_ignorar.uno": "Dejar de ignorar",
     "revision.dejar_de_ignorar.varios": "Dejar de ignorar ({n})",
@@ -653,6 +672,15 @@ ES = {
     "original.destinos_texto": (
         "Este fichero no está en el origen y podría ir en cualquiera de estos sitios. Elige "
         "dónde se creará."
+    ),
+    "original.es_la_carpeta": "Esa es la carpeta de las copias, no la de sus originales.",
+    "original.carpeta_puesta.uno": "Carpeta elegida para 1 fichero",
+    "original.carpeta_puesta.varios": "Carpeta elegida para {n} ficheros",
+    "original.saltados.uno": (
+        "Se ha saltado 1, porque ya tiene original o hay varios entre los que elegir:\n\n{ficheros}"
+    ),
+    "original.saltados.varios": (
+        "Se han saltado {n}, porque ya tienen original o hay varios entre los que elegir:\n\n{ficheros}"
     ),
     "original.es_la_copia": "Ese es el propio fichero de la copia, no su original.",
     "menu.abrir_copia": "Abrir la copia",
@@ -770,23 +798,25 @@ ES = {
     "devolver.copia_en": "Los originales anteriores están guardados en:\n{carpeta}",
     "devolver.no_caben": "Hay caracteres que no caben en el original",
     "devolver.no_caben_texto.uno": (
-        "El original está en Windows-1252, y la copia tiene caracteres que ahí no existen:\n\n"
-        "{ficheros}\n\nSi lo devuelves en UTF-8, el original cambia de codificación."
+        "La copia tiene caracteres que no existen en la codificación que le corresponde al "
+        "original (casi siempre, Windows-1252):\n\n{ficheros}\n\nSi lo devuelves en UTF-8, el "
+        "original se queda en UTF-8."
     ),
     "devolver.no_caben_texto.varios": (
-        "{n} originales están en Windows-1252, y sus copias tienen caracteres que ahí no "
-        "existen:\n\n{ficheros}\n\nSi los devuelves en UTF-8, esos originales cambian de codificación."
+        "{n} copias tienen caracteres que no existen en la codificación que les corresponde a "
+        "sus originales (casi siempre, Windows-1252):\n\n{ficheros}\n\nSi los devuelves en "
+        "UTF-8, esos originales se quedan en UTF-8."
     ),
     "devolver.no_caben_linea": "· {nombre}: {donde}",
     "devolver.no_caben_caracter": "«{caracter}» (línea {linea})",
     "devolver.en_utf8": "Devolver en UTF-8",
     "devolver.con_formato.uno": (
-        "1 se ha escrito con la codificación y los saltos de línea de su original, y su copia "
-        "ha quedado igual."
+        "1 se ha escrito con la codificación y los saltos de línea que le corresponden a su "
+        "original, y su copia ha quedado igual."
     ),
     "devolver.con_formato.varios": (
-        "{n} se han escrito con la codificación y los saltos de línea de su original, y sus "
-        "copias han quedado iguales."
+        "{n} se han escrito con la codificación y los saltos de línea que les corresponden a "
+        "sus originales, y sus copias han quedado iguales."
     ),
     "devolver.hecho_utf8": "Ahora el original está en UTF-8:\n{ficheros}",
     "devolver.sin_igualar": (
@@ -889,11 +919,19 @@ ES = {
     "dif.crear": "No existe en el origen: no hay nada con qué comparar. Al devolverlo se creará en:\n{ruta}",
     "dif.crear_carpetas.uno": "Antes hay que crear esta carpeta:\n{carpetas}",
     "dif.crear_carpetas.varios": "Antes hay que crear estas {n} carpetas:\n{carpetas}",
-    "dif.ignorado": "Ignorado: no se compara ni se devuelve.",
+    "dif_ignorado.devolver": "Ignorado: no se compara ni se devuelve.",
+    "dif_ignorado.actualizar": "Ignorado: no se compara ni se actualiza.",
     "dif.sin_workspace": (
         "El workspace del que salió ya no existe: no hay original con el que comparar.\n"
         "Elige el original con doble clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
     ),
+    "dif.sin_respaldo": (
+        "La copia de seguridad de esta devolución ya no está: se borró por antigüedad o porque "
+        "había demasiadas.\nSin ella no se sabe cómo era el original antes."
+    ),
+    "dif.creado_vacio": "Fichero nuevo, sin contenido",
+    "dif.pliegue": "··· {n} líneas iguales ···",
+    "dif.pliegue_ayuda": "Ver estas líneas",
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
     "dif.ignorar": "Ignorar espacios y finales de línea",
@@ -914,6 +952,10 @@ ES = {
     ),
     "dif_lados.devolver_izq": "Original",
     "dif_lados.devolver_der": "Copia",
+    "dif_lados.devuelto_izq": "Antes",
+    "dif_lados.devuelto_der": "Ahora",
+    "dif_lados.creado_izq": "Antes (no existía)",
+    "dif_lados.creado_der": "Ahora",
     "dif_lados.actualizar_izq": "Original (lo que va a entrar)",
     "dif_lados.actualizar_der": "Copia (lo que se va a sobrescribir)",
     "dif_lados.tuyo_izq": "Como se extrajo",

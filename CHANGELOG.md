@@ -16,6 +16,49 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [4.3.0] — 2026-12-22 · «Lo que has cambiado»
+
+[Notas de la versión completas →](docs/notas-de-version/4.3.0.md)
+
+### Añadido
+
+- **Qué ha cambiado en cada original**: en *Devueltos*, el panel compara el original de
+  antes con el de ahora. Solo se ven las líneas cambiadas y tres alrededor; el resto se
+  pliega y se despliega al pulsarlo.
+- **Aviso de Constante desactualizada**: si han cambiado los originales de tu carpeta
+  Constante, una franja en *Extraer* lo dice y lleva a *Actualizar carpeta* con ella ya
+  analizada. Con workspaces, se miran los del activo. Cerrada, no vuelve hasta que cambie
+  algo más.
+- **Ignorar en *Actualizar carpeta***, con selección múltiple y recuerdo entre sesiones.
+  Cada pantalla tiene su lista, y en *Ajustes* se ve de cuál es cada fichero.
+- **Elegir carpeta para varios ficheros a la vez** en *Devolver al origen*. El que ya
+  exista allí se compara; los demás se crean al devolver.
+
+### Cambiado
+
+- ⚠️ **Al terminar de devolver, la tabla pasa sola a *Devueltos***, con el primer fichero
+  seleccionado. Antes se quedaba en la misma pestaña, y ahí se comparaban la copia y el
+  original, que ya eran iguales.
+- ⚠️ ***Actualizar carpeta* ya no exige carpetas de búsqueda** si todas las marcadas tienen
+  registro de una extracción o una actualización. Tampoco se para si alguna de las
+  configuradas no existe: busca en las demás.
+- ⚠️ El formato de `config.json` pasa al 9. El 8 se convierte solo, y lo que tenías
+  ignorado sigue siéndolo en *Devolver*. Si vuelves a la 4.2 y guarda, lo ignorado en
+  *Actualizar carpeta* se pierde.
+- Al elegir un original o una carpeta para un fichero ignorado, deja de estarlo.
+
+### Corregido
+
+- Si en la copia cambiaba la codificación que declara el fichero, el original quedaba en la
+  que hubiera usado el editor, y podía decir una y llevar otra. Ahora se escribe en la que
+  declara.
+- Añadir una etiqueta de JSP a una página con `<meta charset>` se tomaba por un cambio de
+  codificación, y el original pasaba entero a UTF-8.
+- Dos copias distintas del mismo original podían quedar marcadas las dos tras elegirles
+  carpeta. No se perdía nada: se paraban al devolver.
+- *Actualizar* daba por editada una copia borrada después de analizar, y avisaba de que no
+  se podía guardar.
+
 ## [4.2.0] — 2026-12-22 · «Cada rama, su sitio»
 
 [Notas de la versión completas →](docs/notas-de-version/4.2.0.md)
@@ -421,6 +464,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[4.3.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.3.0
 [4.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.2.0
 [4.1.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.1.0
 [4.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.0.0

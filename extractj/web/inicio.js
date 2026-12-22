@@ -82,14 +82,14 @@ setInterval(async () => {
 }, 3000);
 window.addEventListener("focus", () => {
   if (actual === "extraer") { revisarRecientes(); cambioFormulario(); }
-  if (!ocupado) detectarWorkspaces();
+  if (!ocupado) { detectarWorkspaces(); repasarConstante(); }
 });
 
 window.addEventListener("pywebviewready", () => {
   aplicarAspecto(aspecto);
   montarMenu();
   irA("extraer");
-  detectarWorkspaces();
+  detectarWorkspaces().finally(revisarConstante);
   setTimeout(() => pedir("lista"), 0);    // requestAnimationFrame no corre con la ventana oculta
   setTimeout(() => pedir("limpiar"), 1500);
 });

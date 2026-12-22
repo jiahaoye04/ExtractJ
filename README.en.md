@@ -4,7 +4,7 @@
 
 # ExtractJ
 
-![Version](https://img.shields.io/badge/version-4.2.0-2f7fd1)
+![Version](https://img.shields.io/badge/version-4.3.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-555555)
 ![Dependencies](https://img.shields.io/badge/dependencies-pywebview-2e8b57)
@@ -34,17 +34,16 @@ overwriting anyone's work.
 > each button and option in Spanish, as you'll see it on screen, followed by
 > its meaning in English.
 
-> ### 🆕 What's new in 4.2 · “A Place for Every Branch”
+> ### 🆕 What's new in 4.3 · “What You Changed”
 >
-> If you work on several branches at once, each in its own folder, ExtractJ finds them
-> and lets you switch from the menu: they're your [**workspaces**](#workspaces). Each
-> one has its own copies folder, and when you send files back, each goes to the branch
-> it came from. Sending back also **keeps the original's encoding and line endings**,
-> and you can extract **right into the folder you choose**, without creating another
-> one inside.
+> When you send files back, ExtractJ shows you [**what changed in each
+> original**](#see-what-you-sent-back), with only the lines that matter. If your Constant
+> folder goes stale, [**it tells you on startup**](#outdated-constant-folder-notice).
+> *Update folder* also lets you **ignore** what you don't want to see again, and several
+> files without an original are placed **by picking the folder just once**.
 >
-> [Read the release notes →](docs/notas-de-version/4.2.0.en.md) ·
-> [What's new in 4.1 →](docs/notas-de-version/4.1.0.en.md)
+> [Read the release notes →](docs/notas-de-version/4.3.0.en.md) ·
+> [What's new in 4.2 →](docs/notas-de-version/4.2.0.en.md)
 
 ---
 
@@ -432,7 +431,8 @@ several folders, the table shows which one each file belongs to.
 | **Cambiado** (Changed)                | The original differs from your copy    | Checked by default; click the box to uncheck |
 | **Igual** (Same)                      | Already up to date                     | Nothing                              |
 | **Varios candidatos** (Several candidates) | Several files have that name      | Double-click and pick the original   |
-| **No encontrado** (Not found)         | Not in the search folders              | Double-click and point to it by hand |
+| **No encontrado** (Not found)         | Not in the search folders              | Double-click and point to it by hand, or ignore it |
+| **Ignorado** (Ignored)                | A problem you chose to ignore          | Nothing                              |
 
 **Content** is compared, not dates. Nothing is modified until you press
 *Update checked*, and files that aren't found are never touched.
@@ -442,10 +442,34 @@ tells you before replacing it.
 
 When updating, the folder stores each file's original in
 `_origenes_extractj.json`, including those you picked by hand: next time
-everything resolves instantly.
+everything resolves instantly. If every checked folder has that record, you don't need to
+say where to search.
 
 Only files directly inside the folder are checked, not those in its
 subfolders.
+
+### Ignoring when updating
+
+*New in 4.3.* Anything under *Problemas* (*Problems*) that you don't want to see again can
+be ignored with **right click → Ignorar** (*Ignore*) or the **Ignorar** button, one or
+several at once. It's remembered for next time.
+
+Each screen has its own list: ignoring a file here doesn't hide it in *Send back to
+source*, or the other way round.
+
+### Outdated Constant folder notice
+
+*New in 4.3.* On startup, ExtractJ checks whether the originals of your Constant folder
+have changed. If they have, a strip appears in *Extract*: “5 ficheros de ConstanteJAVA han
+cambiado en el origen” (*5 files in ConstanteJAVA have changed in the source*).
+**Actualizar** (*Update*) takes you to the preview, already analyzed.
+
+- With [workspaces](#workspaces), it checks the active one's originals.
+- It checks again when you switch workspaces, when you extract, send back or update, and
+  when you return to the window, every 5 minutes at most.
+- If you close the strip, it doesn't come back until something else changes.
+- An original that no longer exists doesn't count. Neither does anything your copy already
+  matches.
 
 ---
 
@@ -505,14 +529,15 @@ send it back, the original **keeps its own**, and the copy ends up identical to 
 | UTF-8, with or without BOM               | UTF-8, same as it was                                   |
 | Windows-1252                             | Windows-1252                                            |
 | Windows-1252, and the copy has a character that doesn't fit (`→`) | You're shown it and choose: send it back as UTF-8 or skip it |
-| Only unaccented characters (ASCII)       | The copy's encoding: the original's can't be known      |
+| Only unaccented characters (ASCII)       | The one the file declares; if it declares none, the copy's |
 | All line endings CRLF, or all LF         | The original's                                          |
 | Mixed line endings, or none              | The copy's                                              |
 | Binary or over 2 MB                      | The copy, as is                                         |
 
 If in the copy you change the encoding **declared by the file itself** (`encoding` in an
 XML, `pageEncoding` in a JSP, `charset` in an HTML or `@charset` in a CSS), ExtractJ takes
-it that you want to change it and keeps the copy's.
+it that you want to change it: the original is written in the new one, even if your editor
+saved the copy in another.
 
 You can turn this off in **Ajustes → Devolver al origen** (*Settings → Send back to
 source*); files are then copied as is.
@@ -525,6 +550,11 @@ it came from the extraction and someone deleted it; its search folder plus its
 `package`, for a new `.java`; or the folder you pick with **Elegir carpeta…**
 (*Choose folder*). Check it and sending back creates it there.
 
+With **several selected**, the button becomes **Elegir carpeta para 5…** (*Choose folder
+for 5*) and you pick it just once. Any file that already exists there is compared; the rest
+show up as *Not in the source*. Nothing is created until you send back. Files that already
+have an original, or several to choose from, are skipped, and ExtractJ tells you which.
+
 If folders have to be created for the path to match, ExtractJ shows them first and
 creates nothing without your permission. You can send back just the rest. Undoing
 deletes the created file, and its folders too if they're left empty.
@@ -534,8 +564,8 @@ deletes the created file, and its folders too if they're left empty.
 Anything under *Problemas* (*Problems*) that you don't want to send back can be
 ignored with **right click → Ignorar** (*Ignore*) or the **Ignorar** button. It
 moves to *Sin cambios* (*No changes*) and **is remembered in future extractions**.
-Stop ignoring it with a right click or in **Ajustes → Ficheros ignorados**
-(*Settings → Ignored files*).
+Stop ignoring it with a right click, by choosing an original or a folder for it, or in
+**Ajustes → Ficheros ignorados** (*Settings → Ignored files*).
 
 Folders from before 2.2 have no record: originals are searched for as in
 *Update folder*, and everything that differs shows up as *No reference*.
@@ -547,6 +577,18 @@ you send back, a strip tells you (“Extrajiste en «feature/x» y ahora el repo
 en «master»”, *You extracted on 'feature/x' and the repo is now on 'master'*) and
 you're asked to confirm before anything is written. ExtractJ doesn't run git: it
 only reads which branch you're on.
+
+### See what you sent back
+
+*New in 4.3.* Once files are sent back, the table moves by itself to the *Devueltos*
+(*Sent back*) tab, with the first file selected. The panel compares **the original as it
+was** (*Antes*) with **the original as it is now** (*Ahora*).
+
+- You only see the changed lines and three around them. Everything else is folded into one
+  line, “··· 124 líneas iguales ···” (*124 identical lines*), which unfolds when you click
+  it.
+- A file created when sending back is shown in full, as new.
+- *Antes* comes from the backup. If it has already been deleted, ExtractJ tells you.
 
 ### Undo
 
@@ -599,11 +641,11 @@ with the changes highlighted.
   not.
 - **Right-click** a row to open the copy or the original, show them in their
   folder or copy their path. Also in *View files* and *History*. *Open* never runs
-  a script or a program. In *Send back*, also **Ignorar** (*Ignore*) and **Dejar de
-  ignorar** (*Stop ignoring*).
-- **Multiple selection** in *Send back*: `Ctrl`+click, `Shift`+click,
-  `Shift`+arrows and `Ctrl+A`. It's for ignoring several at once; it doesn't check
-  anything for sending back.
+  a script or a program. In *Send back* and *Update*, also **Ignorar** (*Ignore*) and
+  **Dejar de ignorar** (*Stop ignoring*).
+- **Multiple selection**: `Ctrl`+click, `Shift`+click, `Shift`+arrows and `Ctrl+A`. It's
+  for ignoring several at once and, in *Send back*, for choosing the same folder for them.
+  It doesn't check anything for sending back or updating.
 
 ---
 
@@ -671,7 +713,8 @@ right away:
   endings.
 - **Workspaces**: names and separate clones.
 - **Ficheros ignorados** (*Ignored files*): the ones that don't show up under
-  *Problems* when sending back. Stop ignoring them one by one or all at once.
+  *Problems* when sending back or updating, and which screen each belongs to. Stop ignoring
+  them one by one or all at once.
 - **Búsqueda de originales** (*Search for originals*): the folders *Update folder*
   searches.
 - **Carpeta Constante** (*Constant folder*): the one *Update folder* suggests.
@@ -760,7 +803,8 @@ uploaded to the repository: they're in `.gitignore`.
 
 | Version | Date        | Highlights                                                       |
 |---------|-------------|------------------------------------------------------------------|
-| **4.2.0** | 2026-12-22 | Workspaces, keeping the format when sending back, using the chosen folder and a logo · [notes](docs/notas-de-version/4.2.0.en.md) |
+| **4.3.0** | 2026-12-22 | What changed when sending back, stale Constant folder notice, ignoring when updating, one folder for several files · [notes](docs/notas-de-version/4.3.0.en.md) |
+| 4.2.0   | 2026-12-22  | Workspaces, keeping the format when sending back, using the chosen folder and a logo · [notes](docs/notas-de-version/4.2.0.en.md) |
 | 4.1.0   | 2026-12-15  | Create in the source, ignore, multiple selection and several folders · [notes](docs/notas-de-version/4.1.0.en.md) |
 | 4.0.0   | 2026-12-07  | New interface, themes, settings in one place and `ExtractJ.exe` · [notes](docs/notas-de-version/4.0.0.en.md) |
 | 3.0.0   | 2026-12-07  | A single window, line-by-line differences, folder name, extract without emptying · [notes](docs/notas-de-version/3.0.0.en.md) |
