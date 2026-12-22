@@ -1,9 +1,11 @@
 """Lo que ExtractJ deja en cada carpeta: registro de orígenes, huellas, texto base y marcador de las copias guardadas."""
 
+import codecs
 import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import zipfile
@@ -221,6 +223,92 @@ def decodificar_texto(datos):
         except UnicodeDecodeError:
             pass
     return None
+
+
+def _codificacion(datos):
+    """'utf-8', 'cp1252' o '' si es todo ASCII sin BOM y no se puede saber. Solo para
+    lo que decodificar_texto da por texto."""
+    if datos.startswith(codecs.BOM_UTF8):
+        return "utf-8"
+    if datos.isascii():
+        return ""
+    try:
+        datos.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "cp1252"
+
+
+def _salto(datos):
+    """b"\\r\\n" o b"\\n" si todos los saltos son ese; None si se mezclan o no hay."""
+    crlf = datos.count(b"\r\n")
+    lf, cr = datos.count(b"\n") - crlf, datos.count(b"\r") - crlf
+    if cr or bool(crlf) == bool(lf):
+        return None
+    return b"\r\n" if crlf else b"\n"
+
+
+def _lineas_raras(datos):
+    """Las lineas con algo que no es ASCII."""
+    return {linea for linea in re.split(rb"[\r\n]+", datos) if not linea.isascii()}
+
+
+def con_formato_de(original, copia):
+    """(bytes, no_caben): el texto de 'copia' con la codificacion, el BOM y los saltos
+    de linea de 'original'. Los dos son bytes. Lo que no es texto vuelve tal cual.
+
+    'no_caben' son los caracteres que no existen en la codificacion del original,
+    [(caracter, linea)] con la primera linea de cada uno. Si hay alguno, los bytes van
+    en UTF-8: nunca se convierte a medias. Quien llama decide si los usa.
+
+    Lo que no se puede saber del original se deja como venga en la copia: la
+    codificacion si es todo ASCII, y los saltos si se mezclan o no hay. El salto final
+    es contenido: manda la copia.
+    """
+    texto = decodificar_texto(copia)
+    if not original or texto is None or decodificar_texto(original) is None:
+        return copia, []
+    codificacion, no_caben = _codificacion(original), {}
+    if codificacion == "cp1252" and _lineas_raras(copia) & _lineas_raras(original):
+        # Un cp1252 puede parecer UTF-8 por casualidad ("Ã±"). Si comparten una linea
+        # con tildes byte a byte, la copia no ha cambiado de codificacion.
+        with contextlib.suppress(UnicodeDecodeError):
+            texto = copia.decode("cp1252")
+    if not codificacion:
+        datos = copia.removeprefix(codecs.BOM_UTF8)
+    else:
+        try:
+            datos = texto.encode(codificacion)
+        except UnicodeEncodeError:
+            datos = texto.encode("utf-8")
+            for numero, linea in enumerate(re.split(r"\r\n|\r|\n", texto), start=1):
+                for caracter in linea:
+                    if not caracter.isascii() and caracter not in no_caben:
+                        try:
+                            caracter.encode(codificacion)
+                        except UnicodeEncodeError:
+                            no_caben[caracter] = numero
+        if original.startswith(codecs.BOM_UTF8):
+            datos = codecs.BOM_UTF8 + datos
+    salto = _salto(original)
+    if salto:
+        datos = datos.replace(b"\r\n", b"\n").replace(b"\n", salto)
+    return datos, list(no_caben.items())
+
+
+def leer_con_formato(copia, original):
+    """con_formato_de con dos rutas: (bytes, no_caben), o (None, []) si alguno no se
+    puede leer, es binario o es demasiado grande. Entonces se copia tal cual."""
+    bytes_copia, bytes_original = leer_texto_pequeno(copia), leer_texto_pequeno(original)
+    if bytes_copia is None or bytes_original is None:
+        return None, []
+    return con_formato_de(bytes_original, bytes_copia)
+
+
+def solo_cambia_el_formato(copia, original):
+    """True si devolver la copia, respetando el formato, dejaria el original igual."""
+    datos = leer_con_formato(copia, original)[0]
+    return datos is not None and hashlib.sha1(datos).hexdigest() == huella_fichero(original)
 
 
 def leer_texto_pequeno(ruta):

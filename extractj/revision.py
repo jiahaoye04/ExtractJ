@@ -11,6 +11,7 @@ from extractj.git import rama_git
 from extractj.registro import (
     borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, huella_fichero,
     leer_contenido_guardado, leer_registro, leer_registro_completo, leer_registro_origenes,
+    solo_cambia_el_formato,
 )
 from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
@@ -23,6 +24,7 @@ PREFIJO_CONSTANTE = "Constante"
 # antiguedad en dias o un numero maximo de devoluciones.
 CARPETA_DEVOLUCIONES = "_devoluciones"
 SUBCARPETA_ANTES_DESHACER = "_antes_de_deshacer"
+SUBCARPETA_COPIAS = "_copias"          # las copias que cambian de formato al devolver
 
 # Carpetas que no se recorren al buscar por nombre: control de versiones,
 # configuracion del IDE y salidas de compilacion. En build/classes de Eclipse
@@ -42,11 +44,13 @@ ESTADOS = {
 # solo 'cambiado' sale marcado de serie. 'crear' es un fichero que no esta en el
 # origen pero se sabe donde iria: la devolucion forzada lo crea (y las carpetas
 # que falten). 'ignorado', un problema que el usuario ha decidido no ver mas.
+# 'solo_formato', mismo texto con otra codificacion u otros saltos de linea.
 ESTADOS_DEVOLVER = {
     "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho",
     "conflicto": "aviso", "sin_referencia": "aviso", "origen_nuevo": "normal",
     "crear": "aviso", "no_registrado": "aviso", "varios": "aviso",
     "no_encontrado": "error", "error": "error", "ignorado": "normal",
+    "solo_formato": "normal",
 }
 MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 
@@ -54,7 +58,7 @@ MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 # que pide una decision; abajo, lo que no tiene nada que hacer.
 ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "crear", "varios",
                  "no_registrado", "no_encontrado", "error", "devuelto", "actualizado",
-                 "origen_nuevo", "ignorado", "igual"]
+                 "origen_nuevo", "solo_formato", "ignorado", "igual"]
 
 # Pestanas de las tablas: (clave, estados). None = no depende del estado: 'todos'
 # son todos y 'marcados', los que tienen la casilla puesta.
@@ -66,7 +70,7 @@ GRUPOS_DEVOLVER = [
     ("marcados", None),
     ("pendientes", ("cambiado", "conflicto", "sin_referencia")),
     ("hechos", ("devuelto",)),
-    ("sin_cambios", ("igual", "origen_nuevo", "ignorado")),
+    ("sin_cambios", ("igual", "origen_nuevo", "solo_formato", "ignorado")),
     ("problemas", PROBLEMAS_DEVOLVER),
 ]
 GRUPOS_ACTUALIZAR = [
@@ -391,6 +395,22 @@ def evaluar_devolucion(fila):
     return fila
 
 
+def poner_solo_formato(filas, respetar, cancelar=None):
+    """Lo que solo cambia de formato no tiene nada que devolver si se respeta el del
+    original. Con el ajuste apagado, vuelve a su estado."""
+    for fila in filas:
+        comprobar_cancelado(cancelar)
+        if respetar and fila["estado"] in ("cambiado", "conflicto", "sin_referencia",
+                                           "origen_nuevo"):
+            if solo_cambia_el_formato(fila["local"], fila["origen"]):
+                fila["estado"], fila["marcado"] = "solo_formato", False
+        elif not respetar and fila["estado"] == "solo_formato":
+            fila["estado"] = estado_devolucion(fila["h_local"], fila["h_origen"],
+                                               fila.get("base"))
+            fila["marcado"] = fila["estado"] == "cambiado"
+    return filas
+
+
 def ubicar_por_package(fila, raices):
     """Un .java sin original: si existe raiz + package + nombre, ese es; si no,
     alli iria. Sin raices, o si no es .java, no cambia nada."""
@@ -564,12 +584,12 @@ def nombre_unico(carpeta, nombre, usados):
     return candidato
 
 
-def cambios_sin_devolver(carpeta, cancelar=None):
+def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):
     """Lo que se perderia al borrar una carpeta de copias.
 
     Devuelve (cambiados, nuevos): ficheros del registro cuya copia ya no es
-    como se extrajo (y tampoco igual al original), y ficheros que no vienen
-    de la extraccion. Sin registro con huellas no se puede saber: (0, 0).
+    como se extrajo (y tampoco igual al original, o igual salvo el formato si se
+    respeta), y ficheros que no vienen de la extraccion. Sin registro con huellas no se puede saber: (0, 0).
     """
     registro = leer_registro(carpeta)
     if not registro or not registro[1]:
@@ -593,7 +613,9 @@ def cambios_sin_devolver(carpeta, cancelar=None):
             continue
         origen = origenes[nombre]
         try:
-            if os.path.isfile(origen) and filecmp.cmp(local, origen, shallow=False):
+            if os.path.isfile(origen) and (
+                    filecmp.cmp(local, origen, shallow=False)
+                    or respetar_formato and solo_cambia_el_formato(local, origen)):
                 continue
         except OSError:
             pass

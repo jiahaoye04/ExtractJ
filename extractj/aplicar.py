@@ -1,5 +1,6 @@
 """Lo que escribe en las carpetas: Actualizar, Devolver al origen y deshacer. Sin ventana."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -12,10 +13,12 @@ from extractj.filtros import filtros_vacios
 from extractj.git import rama_git
 from extractj.registro import (
     FIRMA_PROGRAMA, MARCADOR_GUARDADO, actualizar_base, borrar_carpeta,
-    escribir_registro_origenes, huella_fichero, leer_registro, leer_registro_completo,
+    escribir_registro_origenes, escritura_atomica, huella_fichero, leer_con_formato,
+    leer_registro, leer_registro_completo,
 )
 from extractj.revision import (
-    CARPETA_DEVOLUCIONES, SUBCARPETA_ANTES_DESHACER, carpetas_que_faltan, nombre_unico,
+    CARPETA_DEVOLUCIONES, SUBCARPETA_ANTES_DESHACER, SUBCARPETA_COPIAS, carpetas_que_faltan,
+    nombre_unico,
 )
 from extractj.rutas import nombre_carpeta, normalizar_ruta
 
@@ -90,7 +93,8 @@ def actualizar_ficheros(carpeta, filas, marcadas, avisar=None):
 
 def _poner_al_dia(carpeta, filas, hechas):
     """Registro y texto base de una carpeta. 'filas', las que tienen original;
-    'hechas', [(fila, huella)] de las que ahora son iguales que el suyo.
+    'hechas', [(fila, huella)] de las que ahora son iguales que el suyo. El texto
+    base sale del original, que es donde seguro que estan esos bytes.
     Devuelve '' o el error."""
     registro = leer_registro_completo(carpeta) or {"origenes": {}, "huellas": {}, "ramas": {}}
     origenes, huellas, ramas = registro["origenes"], registro["huellas"], registro["ramas"]
@@ -99,7 +103,7 @@ def _poner_al_dia(carpeta, filas, hechas):
         origenes[fila["nombre"]] = fila["origen"]
     for fila, huella in hechas:
         huellas[fila["nombre"]] = huella
-        bases[fila["nombre"]] = fila["local"]
+        bases[fila["nombre"]] = fila["origen"]
         fila["rama"] = fila["rama_actual"] = ramas[fila["nombre"]] = \
             rama_git(os.path.dirname(fila["origen"]), cache)
     try:
@@ -128,12 +132,34 @@ def separar_movidas(filas):
     return validas, movidas
 
 
+def preparar_escritura(filas, respetar):
+    """Lo que se va a escribir en cada original: 'escribir' son sus bytes, o None si es
+    la copia tal cual, y 'h_nueva', su huella. Con 'respetar', el texto va con el formato
+    del original, salvo lo que se ha aceptado en UTF-8 ('en_utf8').
+
+    Devuelve (validas, movidas), como separar_movidas: si ahora hay caracteres que no
+    caben y nadie ha dicho que si, ese fichero no se toca."""
+    validas, movidas = [], []
+    for fila in filas:
+        fila["escribir"], fila["h_nueva"] = None, fila["h_local"]
+        if respetar and fila["estado"] != "crear":
+            datos, no_caben = leer_con_formato(fila["local"], fila["origen"])
+            if no_caben and not fila.get("en_utf8"):
+                movidas.append(fila)
+                continue
+            huella = hashlib.sha1(datos).hexdigest() if datos is not None else fila["h_local"]
+            if huella != fila["h_local"]:
+                fila["escribir"], fila["h_nueva"] = datos, huella
+        validas.append(fila)
+    return validas, movidas
+
+
 def copia_seguridad(filas, almacen):
-    """Copia los originales que se van a sobrescribir. Devuelve (copia, None) o
-    (None, error). El marcador se escribe ya aqui, con todo pendiente: si algo se
+    """Copia los originales que se van a sobrescribir, y las copias que van a cambiar de
+    formato. Las filas vienen de preparar_escritura. Devuelve (copia, None) o (None, error). El marcador se escribe ya aqui, con todo pendiente: si algo se
     corta a medias, la carpeta queda firmada y la limpieza la puede borrar."""
     ahora = datetime.now()
-    carpeta, usados = "", set()
+    carpeta, usados, usados_copias = "", set(), set()
     try:
         carpeta = carpeta_nueva(os.path.join(almacen, CARPETA_DEVOLUCIONES),
                                 ahora.strftime("%Y-%m-%d_%H-%M-%S") + "_Devolucion")
@@ -141,12 +167,17 @@ def copia_seguridad(filas, almacen):
             fila["aplicado"] = False
             # Lo que se crea no tiene original que guardar: deshacer es borrarlo
             fila["creado"] = fila["estado"] == "crear"
-            fila["creadas"] = []
+            fila["creadas"], fila["copia_previa"] = [], ""
             if fila["creado"]:
                 fila["guardado_como"] = ""
                 continue
             fila["guardado_como"] = nombre_unico(carpeta, fila["nombre"], usados)
             shutil.copy2(fila["origen"], os.path.join(carpeta, fila["guardado_como"]))
+            if fila["escribir"] is not None:
+                aparte = os.path.join(carpeta, SUBCARPETA_COPIAS)
+                os.makedirs(aparte, exist_ok=True)
+                fila["copia_previa"] = nombre_unico(aparte, fila["nombre"], usados_copias)
+                shutil.copy2(fila["local"], os.path.join(aparte, fila["copia_previa"]))
         copia = {"carpeta": carpeta, "fecha": ahora, "filas": filas}
         _marcar_copia(copia)
     except OSError as error:
@@ -159,7 +190,8 @@ def copia_seguridad(filas, almacen):
 def _ficha_devuelta(carpeta, f):
     """Lo que apunta el marcador de cada fichero. Uno creado no tiene copia: en
     'huella_previa' va la referencia que tenia el registro (para dejarlo como
-    estaba al deshacer) y se apuntan las carpetas que se crearon."""
+    estaba al deshacer) y se apuntan las carpetas que se crearon. 'copia_previa' es como
+    era la copia, en _copias, si al devolver ha tomado el formato del original."""
     ficha = {
         "nombre": f["guardado_como"],
         "original": f["origen"] or f["destino"],
@@ -167,13 +199,15 @@ def _ficha_devuelta(carpeta, f):
         "carpeta_copia": f["carpeta"],
         "nombre_copia": f["nombre"],
         "huella_previa": f.get("base") if f["creado"] else f["h_origen"],
-        "huella_nueva": f["h_local"],
+        "huella_nueva": f["h_nueva"],
         "bytes": 0 if f["creado"] else os.path.getsize(os.path.join(carpeta, f["guardado_como"])),
         "aplicado": f["aplicado"],
     }
     if f["creado"]:
         ficha.update(creado=True, carpetas_creadas=list(f["creadas"]),
                      registrado=bool(f.get("perdido")))
+    if f["copia_previa"]:
+        ficha["copia_previa"] = f["copia_previa"]
     return ficha
 
 
@@ -210,8 +244,40 @@ def _crear_en_origen(fila):
             fila["origen"] = destino     # a medio escribir tambien hay que poder deshacerlo
 
 
+def _escribir_original(fila):
+    """La copia, en su original. Se queda con la fecha y los permisos de la copia, tambien
+    cuando el texto va con otro formato. Lanza OSError."""
+    if fila["escribir"] is None:
+        shutil.copy2(fila["local"], fila["origen"])
+        return
+    with open(fila["origen"], "wb") as f:
+        f.write(fila["escribir"])
+    shutil.copystat(fila["local"], fila["origen"])
+
+
+def _igualar_copia(fila):
+    """La copia, con los mismos bytes que se han escrito en el original. False si no se
+    puede (abierta en otro programa...): sigue como estaba, y al analizar saldra como que
+    solo cambia el formato."""
+    if fila["escribir"] is None:
+        return True
+    try:
+        with escritura_atomica(fila["local"]) as f:
+            f.write(fila["escribir"])
+    except OSError:
+        return False
+    fila["h_local"] = fila["h_nueva"]
+    try:
+        shutil.copymode(fila["origen"], fila["local"])
+    except OSError:
+        pass
+    return True
+
+
 def devolver_ficheros(copia, avisar=None):
-    """Escribe cada copia en su original, o lo crea. Devuelve (devueltas, fallidos)."""
+    """Escribe cada copia en su original, o lo crea. La copia que se ha escrito con el
+    formato del original queda igual que el; si no se puede, lleva 'sin_igualar'.
+    Devuelve (devueltas, fallidos)."""
     devueltas, fallidos = [], []
     for n, fila in enumerate(copia["filas"]):
         if avisar:
@@ -225,9 +291,10 @@ def devolver_ficheros(copia, avisar=None):
             fila["aplicado"] = bool(fila["origen"])
             continue
         try:
-            shutil.copy2(fila["local"], fila["origen"])
+            _escribir_original(fila)
             fila["aplicado"] = True
             devueltas.append(fila)
+            fila["sin_igualar"] = not _igualar_copia(fila)
         except OSError as error:
             # A medio escribir tambien hay que poder deshacerlo
             fila["aplicado"] = huella_fichero(fila["origen"]) != fila["h_origen"]
@@ -252,7 +319,7 @@ def registrar_devolucion(filas, devueltas):
             continue                     # sin registro y sin cambios: no se crea nada
         con_origen = [f for f in suyas if f["origen"] and f["estado"] != "no_registrado"]
         error = _poner_al_dia(carpeta, con_origen, [
-            (f, f["h_local"]) for f in con_origen
+            (f, f["h_nueva"] if id(f) in hechas else f["h_local"]) for f in con_origen
             if f["h_local"] and (id(f) in hechas or f["estado"] == "igual")])
         if error:
             errores.append("%s (%s)" % (carpeta, error))
@@ -291,6 +358,17 @@ def _quitar_carpetas_creadas(carpetas):
             break
 
 
+def _restaurar_copia(carpeta, fichero):
+    """La copia que tomo el formato del original vuelve a ser como era. Solo si nadie la
+    ha tocado desde la devolucion: lo que haya escrito despues el usuario no se pisa."""
+    previa, copia = fichero.get("copia_previa"), fichero.get("copia") or ""
+    if previa and huella_fichero(copia) == fichero.get("huella_nueva"):
+        try:
+            shutil.copy2(os.path.join(carpeta, SUBCARPETA_COPIAS, previa), copia)
+        except OSError:
+            pass                         # tiene el mismo texto: no se pierde nada
+
+
 def restaurar_originales(carpeta, ficheros):
     """Vuelve a poner los originales guardados en 'carpeta'; lo que creo la
     devolucion, se borra (y sus carpetas, si quedan vacias). Lo que hay ahora se
@@ -311,6 +389,7 @@ def restaurar_originales(carpeta, ficheros):
             else:
                 os.makedirs(os.path.dirname(original), exist_ok=True)
                 shutil.copy2(os.path.join(carpeta, fichero["nombre"]), original)
+                _restaurar_copia(carpeta, fichero)
             restaurados.append(fichero)
         except OSError as error:
             fallidos.append("%s: %s" % (os.path.basename(original), error))

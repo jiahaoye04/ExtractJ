@@ -226,7 +226,7 @@ function listaCarpetas(seccion, vacio, V) {
   const retencion = h("span");
   const C = listaCarpetas("devolver", t("devolver.vacio"), { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
   const V = revisionDe("devolver",
-    [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 150, ESTADO), columna("origen", 240)],
+    [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 178, ESTADO), columna("origen", 240)],
     () => [
       h("div", { className: "cabecera" }, h("h2", {}, t("devolver.carpetas")),
         boton(t("devolver.ultima"), () => C.sumar("ultima"), "fino", t("devolver.ultima_ayuda")),

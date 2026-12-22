@@ -12,7 +12,7 @@ from extractj.historial import (
 )
 from extractj.puente_extraer import buscar_grupo
 from extractj.registro import leer_contenido_guardado
-from extractj.revision import SUBCARPETA_ANTES_DESHACER, evaluar_devolucion
+from extractj.revision import SUBCARPETA_ANTES_DESHACER, evaluar_devolucion, poner_solo_formato
 from extractj.rutas import formatear_tamano, normalizar_ruta
 from extractj.textos import lista_corta, plural, tx
 
@@ -170,6 +170,7 @@ class PuenteHistorial:
             clave = normalizar_ruta(fila["origen"]) if fila["origen"] else ""
             if clave in previas:
                 nueva = evaluar_devolucion({**fila, "base": previas[clave]})
+                poner_solo_formato([nueva], self._cfg.respetar_formato)
                 with self._cerrojo:
                     fila.update(nueva)
 

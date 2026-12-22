@@ -263,7 +263,8 @@ class PuenteExtraer:
                 clave, firma = normalizar_ruta(carpeta), firma_carpeta(carpeta)
                 if firma is None or self._cambios.get(clave, (None, 0))[0] != firma:
                     try:
-                        cuantos = cambios_sin_devolver(carpeta, t.cancelada)[0] if firma else 0
+                        cuantos = cambios_sin_devolver(
+                            carpeta, t.cancelada, self._cfg.respetar_formato)[0] if firma else 0
                     except (OSError, ValueError):    # una carpeta rara se queda sin marca
                         cuantos = 0
                     self._cambios[clave] = (firma, cuantos)
@@ -395,7 +396,7 @@ class PuenteExtraer:
         se sigue. Se decide todo antes de copiar el primer fichero."""
         cancelado = {"estado": tx("extraer.cancelado")}
         tarea.progreso(texto=tx("extraer.comparando"))
-        cambiados, _ = cambios_sin_devolver(destino, tarea.cancelada)
+        cambiados, _ = cambios_sin_devolver(destino, tarea.cancelada, self._cfg.respetar_formato)
         if cambiados:
             eleccion = tarea.elegir(
                 tx("extraer.sin_devolver"),
@@ -432,7 +433,8 @@ class PuenteExtraer:
         se ofrece devolverlos primero. None si se sigue adelante."""
         cancelado = {"estado": tx("extraer.cancelado")}
         tarea.progreso(texto=tx("extraer.revisando"))
-        cambiados, nuevos = cambios_sin_devolver(destino, tarea.cancelada)
+        cambiados, nuevos = cambios_sin_devolver(
+            destino, tarea.cancelada, self._cfg.respetar_formato)
         if not cambiados and not nuevos:
             seguir = tarea.confirmar(tx("extraer.vaciar"), tx("extraer.vaciar_texto", destino=destino),
                                      tx("extraer.vaciar_boton"))

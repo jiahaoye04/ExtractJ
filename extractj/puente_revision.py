@@ -5,18 +5,20 @@ import os
 
 from extractj.aplicar import (
     actualizar_ficheros, copia_seguridad, devolver_ficheros, entrada_actualizacion,
-    guardar_versiones, registrar_devolucion, separar_movidas,
+    guardar_versiones, preparar_escritura, registrar_devolucion, separar_movidas,
 )
 from extractj.diferencias import bloques_de_filas, comparar_fuentes, contar_cambios
 from extractj.git import rama_git
 from extractj.historial import tipo_historial
-from extractj.registro import borrar_carpeta_guardada, firma_fichero, leer_base, leer_registro
+from extractj.registro import (
+    borrar_carpeta_guardada, firma_fichero, leer_base, leer_con_formato, leer_registro,
+)
 from extractj.revision import (
     ESTADOS, ESTADOS_DEVOLVER, GRUPOS_ACTUALIZAR, GRUPOS_DEVOLVER, MARCABLES_DEVOLVER,
     PROBLEMAS_DEVOLVER, analizar_carpeta, analizar_devolucion, aviso_ramas,
     carpetas_que_faltan, coincide_ignorado, contar_grupos, en_otra_rama, evaluar_devolucion,
-    fila_en_grupo, limpiar_devoluciones, ordenar_filas, poner_ignorados, resolver_fila,
-    ruta_ignorado,
+    fila_en_grupo, limpiar_devoluciones, ordenar_filas, poner_ignorados, poner_solo_formato,
+    resolver_fila, ruta_ignorado,
 )
 from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
@@ -205,6 +207,11 @@ class PuenteRevision:
         with self._cerrojo:
             poner_ignorados(self._revisiones["devolver"].filas, self._cfg.ignorados)
 
+    def _repasar_formato(self):
+        """Tras cambiar el ajuste de respetar el formato del original."""
+        with self._cerrojo:
+            poner_solo_formato(self._revisiones["devolver"].filas, self._cfg.respetar_formato)
+
     # ------------------------------------------------------------ diferencias
     def diferencias(self, tarea, seccion, quien, modo, forzar, vista):
         """Compara la copia y el original de una fila. `vista` es la clave de lo que ya
@@ -294,7 +301,7 @@ class PuenteRevision:
         nueva.pop("antes", None)
         if revision.clave == "devolver":
             nueva["via"] = "elegido"
-            evaluar_devolucion(nueva)
+            poner_solo_formato([evaluar_devolucion(nueva)], self._cfg.respetar_formato)
         else:
             resolver_fila(nueva, elegido)
             if nueva["via"] != "package" or nueva["origen"] not in nueva["candidatos"]:
@@ -473,7 +480,7 @@ class PuenteRevision:
             for carpeta in carpetas:
                 avisar(tx("analisis.carpeta", carpeta=nombre_carpeta(carpeta)))
                 filas += analizar_devolucion(carpeta, raices, excluir, avisar, cancelar)
-            return filas
+            return poner_solo_formato(filas, self._cfg.respetar_formato, cancelar)
         n = self._analizar(tarea, self._revisiones["devolver"], trabajo, carpetas)
         if not n:
             tarea.avisar(tx("analisis.vacio"), tx("devolver.vacias"))
@@ -598,6 +605,8 @@ class PuenteRevision:
             # Si algo se ha movido desde el análisis, ese fichero se salta. Y sin copia
             # de seguridad no se toca nada: poder deshacer es parte de la función.
             validas, movidas = separar_movidas(marcadas)
+            validas, tampoco = preparar_escritura(validas, cfg.respetar_formato)
+            movidas += tampoco
             copia, error = copia_seguridad(validas, cfg.almacen()) if validas else (None, "")
             if copia:
                 devueltas, fallidos = devolver_ficheros(copia, lambda i, nombre: tarea.avanzar(
@@ -610,10 +619,13 @@ class PuenteRevision:
                             sorted({f["carpeta"] for f in tocadas}, key=str.lower),
                             [(f["origen"], f["nombre"]) for f in tocadas], copia["carpeta"])
                     for fila in devueltas:
-                        fila.update(estado="devuelto", marcado=False, h_origen=fila["h_local"],
-                                    base=fila["h_local"], candidatos=[fila["origen"]],
+                        fila.update(estado="devuelto", marcado=False, h_origen=fila["h_nueva"],
+                                    base=fila["h_nueva"], candidatos=[fila["origen"]],
                                     destino=None, destinos=[], faltan=[], suelto=False)
                     self._guardar()
+                convertidas = [f for f in devueltas if f["escribir"] is not None]
+                for fila in validas:
+                    fila["escribir"] = None          # ya escrito: no hace falta en memoria
                 if not tocadas:
                     borrar_carpeta_guardada(copia["carpeta"])
                 limpiar_devoluciones(cfg.almacen(), cfg.devoluciones_dias, cfg.devoluciones_max)
@@ -631,6 +643,15 @@ class PuenteRevision:
                 if carpetas_nuevas else ""))
         if any(not f["creado"] for f in tocadas):
             partes.append(tx("devolver.copia_en", carpeta=copia["carpeta"]))
+        en_utf8 = [f["nombre"] for f in devueltas if f.get("en_utf8")]
+        con_formato = [f for f in convertidas if not f.get("en_utf8")]
+        if con_formato:
+            partes.append(plural("devolver.con_formato", len(con_formato)))
+        if en_utf8:
+            partes.append(tx("devolver.hecho_utf8", ficheros=lista_corta(en_utf8)))
+        sin_igualar = [f["nombre"] for f in convertidas if f["sin_igualar"]]
+        if sin_igualar:
+            partes.append(tx("devolver.sin_igualar", ficheros=lista_corta(sin_igualar)))
         if tocadas:
             partes.append(tx("devolver.se_puede_deshacer", n=cfg.devoluciones_max,
                              dias=plural("dias", cfg.devoluciones_dias)))
@@ -669,7 +690,39 @@ class PuenteRevision:
                                                   ficheros=lista_corta(arriesgadas)),
                 tx("devolver.sobrescribir")):
             return None
-        return self._confirmar_crear(tarea, marcadas)
+        marcadas = self._confirmar_crear(tarea, marcadas)
+        return self._confirmar_formato(tarea, marcadas) if marcadas else None
+
+    def _confirmar_formato(self, tarea, marcadas):
+        """Los caracteres que no existen en la codificación del original no se convierten
+        a medias ni se cambian por «?»: ese fichero va en UTF-8, o no va."""
+        lineas, afectadas = [], []
+        for fila in marcadas:
+            fila["en_utf8"] = False
+            if self._cfg.respetar_formato and fila["estado"] != "crear":
+                no_caben = leer_con_formato(fila["local"], fila["origen"])[1]
+                if no_caben:
+                    afectadas.append(fila)
+                    lineas.append(tx("devolver.no_caben_linea", nombre=fila["nombre"], donde=", ".join(
+                        [tx("devolver.no_caben_caracter", caracter=c if c.isprintable()
+                            else "U+%04X" % ord(c), linea=n) for c, n in no_caben[:3]]
+                        + (["…"] if len(no_caben) > 3 else []))))
+        if not afectadas:
+            return marcadas
+        resto = [f for f in marcadas if f not in afectadas]
+        botones = [("utf8", tx("devolver.en_utf8"))]
+        if resto:
+            botones.append(("resto", plural("devolver.solo_resto", len(resto))))
+        botones.append(("cancelar", tx("comun.cancelar")))
+        eleccion = tarea.elegir(
+            tx("devolver.no_caben"), plural("devolver.no_caben_texto", len(afectadas),
+                                            ficheros=lista_corta(lineas)),
+            botones, "resto" if resto else "cancelar")
+        if eleccion == "utf8":
+            for fila in afectadas:
+                fila["en_utf8"] = True
+            return marcadas
+        return resto if eleccion == "resto" else None
 
     def _confirmar_crear(self, tarea, marcadas):
         """Lo que no está en el origen solo se crea, con sus carpetas, si se acepta.

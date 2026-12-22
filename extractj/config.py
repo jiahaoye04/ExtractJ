@@ -139,6 +139,7 @@ class Configuracion:
         self.max_guardados = GUARDADOS_POR_DEFECTO
         self.carpeta_guardados = ""          # vacio = junto al programa
         self.sustituir_al_cargar = False     # False = anadir por encima
+        self.respetar_formato = True         # al devolver, el del original
         self.filtro_modo = "contiene"
         self.tema = "sistema"
         self.tema_propio = normalizar_semillas(None)
@@ -174,6 +175,7 @@ class Configuracion:
         self.destino = datos.get("destino", self.destino) or self.destino
         self.abrir_al_terminar = bool(datos.get("abrir_al_terminar", True))
         self.sustituir_al_cargar = bool(datos.get("sustituir_al_cargar", False))
+        self.respetar_formato = bool(datos.get("respetar_formato", True))
 
         modo = datos.get("filtro_modo", "contiene")
         if modo in MODOS_FILTRO:
@@ -250,6 +252,7 @@ class Configuracion:
             "destino": self.destino,
             "abrir_al_terminar": self.abrir_al_terminar,
             "sustituir_al_cargar": self.sustituir_al_cargar,
+            "respetar_formato": self.respetar_formato,
             "max_recientes": self.max_recientes,
             "max_guardados": self.max_guardados,
             "carpeta_guardados": self.carpeta_guardados,

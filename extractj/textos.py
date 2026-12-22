@@ -384,6 +384,12 @@ ES = {
     "ajustes.maximo_pista": "Se cuentan por separado las devoluciones y lo sustituido al extraer.",
     "ajustes.unidad_dias": "días",
     "ajustes.unidad_copias": "copias",
+    "ajustes.devolver": "Devolver al origen",
+    "ajustes.respetar_formato": "Respetar la codificación y los saltos de línea del original",
+    "ajustes.respetar_formato_pista": (
+        "Aunque el editor haya guardado la copia en UTF-8 o con otros saltos, el original "
+        "conserva los suyos."
+    ),
     "ajustes.busqueda": "Búsqueda de originales",
     "ajustes.ignorados": "Ficheros ignorados",
     "ajustes.ignorados_fila": "Ignorados al devolver al origen",
@@ -439,6 +445,7 @@ ES = {
     "estado.no_registrado": "No registrado",
     "estado.crear": "No está en el origen",
     "estado.ignorado": "Ignorado",
+    "estado.solo_formato": "Solo cambia el formato",
     "estado.varios": "Varios candidatos",
     "estado.no_encontrado": "No encontrado",
     "estado.error": "Error al leer",
@@ -460,6 +467,10 @@ ES = {
         "(con las carpetas que falten, si das permiso). Doble clic para elegir otro sitio."
     ),
     "explicacion.ignorado": "Ignorado: no sale en Problemas. Clic derecho para dejar de ignorarlo.",
+    "explicacion.solo_formato": (
+        "El texto es el mismo: solo cambian la codificación o los saltos de línea, y se respetan "
+        "los del original. No hay nada que devolver."
+    ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
@@ -640,6 +651,31 @@ ES = {
     "devolver.hecho.uno": "1 fichero devuelto a su sitio",
     "devolver.hecho.varios": "{n} ficheros devueltos a su sitio",
     "devolver.copia_en": "Los originales anteriores están guardados en:\n{carpeta}",
+    "devolver.no_caben": "Hay caracteres que no caben en el original",
+    "devolver.no_caben_texto.uno": (
+        "El original está en Windows-1252, y la copia tiene caracteres que ahí no existen:\n\n"
+        "{ficheros}\n\nSi lo devuelves en UTF-8, el original cambia de codificación."
+    ),
+    "devolver.no_caben_texto.varios": (
+        "{n} originales están en Windows-1252, y sus copias tienen caracteres que ahí no "
+        "existen:\n\n{ficheros}\n\nSi los devuelves en UTF-8, esos originales cambian de codificación."
+    ),
+    "devolver.no_caben_linea": "· {nombre}: {donde}",
+    "devolver.no_caben_caracter": "«{caracter}» (línea {linea})",
+    "devolver.en_utf8": "Devolver en UTF-8",
+    "devolver.con_formato.uno": (
+        "1 se ha escrito con la codificación y los saltos de línea de su original, y su copia "
+        "ha quedado igual."
+    ),
+    "devolver.con_formato.varios": (
+        "{n} se han escrito con la codificación y los saltos de línea de su original, y sus "
+        "copias han quedado iguales."
+    ),
+    "devolver.hecho_utf8": "Ahora el original está en UTF-8:\n{ficheros}",
+    "devolver.sin_igualar": (
+        "Devueltos, pero su copia sigue con el formato que tenía porque no se ha podido "
+        "escribir en ella:\n{ficheros}"
+    ),
     "devolver.creados.uno": "Se ha creado 1 fichero que no estaba en el origen.",
     "devolver.creados.varios": "Se han creado {n} ficheros que no estaban en el origen.",
     "devolver.carpetas_creadas.uno": "Ha hecho falta 1 carpeta nueva.",

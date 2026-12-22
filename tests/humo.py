@@ -31,6 +31,7 @@ from extractj.extraccion import extraer_en_limpio  # noqa: E402
 from extractj.version import IDENTIDAD_WINDOWS, NOMBRE_APP, VERSION  # noqa: E402
 
 WM_CLOSE, WM_GETICON = 0x0010, 0x007F
+PEDIDO = "package com.ejemplo.pedidos;\n\n// Año nuevo\npublic class Pedido {\n}\n"
 ESPERA_S = 60
 TOPE_S = 240                         # si algo se cuelga, se corta con una captura
 fallos = []
@@ -125,18 +126,19 @@ def comprobar_logo(hwnd):
 
 # ------------------------------------------------------------------- desde el código
 def preparar(carpeta):
-    """Un proyecto inventado, extraído a CopiaJAVA y con un fichero retocado."""
+    """Un proyecto inventado, en Windows-1252 y con CRLF, extraído a CopiaJAVA; y un
+    fichero retocado con un editor que lo ha guardado en UTF-8 y con LF."""
     paquete = os.path.join(carpeta, "tienda", "src", "com", "ejemplo", "pedidos")
     os.makedirs(paquete)
     ficheros = []
     for nombre in ("Pedido", "Factura", "Cliente"):
         ficheros.append(os.path.join(paquete, nombre + ".java"))
-        with open(ficheros[-1], "w", encoding="utf-8", newline="") as f:
-            f.write("package com.ejemplo.pedidos;\r\n\r\npublic class %s {\r\n}\r\n" % nombre)
+        with open(ficheros[-1], "w", encoding="cp1252", newline="") as f:
+            f.write("package com.ejemplo.pedidos;\r\n\r\n// Año\r\npublic class %s {\r\n}\r\n" % nombre)
     copia = os.path.join(carpeta, "CopiaJAVA")
     extraer_en_limpio(ficheros, copia, [], None, False, None, lambda *_: None, lambda *_: None)
-    with open(os.path.join(copia, "Pedido.java"), "ab") as f:
-        f.write("// Año nuevo\r\n".encode())
+    with open(os.path.join(copia, "Pedido.java"), "w", encoding="utf-8", newline="") as f:
+        f.write(PEDIDO)
     with open(os.path.join(rutas.directorio_programa(), rutas.FICHERO_CONFIG), "w",
               encoding="utf-8") as f:
         json.dump({"version": 7, "tema": "claro", "destino": carpeta, "extension": ".java"}, f)
@@ -167,9 +169,10 @@ def guion(app, capturas, original, copia):
     esperar(lambda: js("hayDialogo()"), "no acaba de devolver")
     capturar(capturas, "codigo_devuelto")
     js('document.querySelector("dialog .principal").click()')
-    with open(original, "rb") as f:
-        escrito = f.read()
-    comprobar("devolver escribe en el original", escrito.endswith("// Año nuevo\r\n".encode()))
+    for donde, ruta in (("original", original), ("copia", os.path.join(copia, "Pedido.java"))):
+        with open(ruta, "rb") as f:
+            comprobar(f"{donde}: lo devuelto, en Windows-1252 y con CRLF",
+                      f.read() == PEDIDO.replace("\n", "\r\n").encode("cp1252"))
     comprobar("no se han acumulado diálogos", esperar(lambda: not js("hayDialogo()"), "diálogo") is True)
     cerrar(hwnd)
 
