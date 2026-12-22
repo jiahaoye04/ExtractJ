@@ -4,7 +4,7 @@
 
 # ExtractJ
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-4.1.0-2f7fd1)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-4.2.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2011-555555)
 ![Dependencias](https://img.shields.io/badge/dependencias-pywebview-2e8b57)
@@ -28,16 +28,16 @@ devuelve a su sitio original sin pisar el trabajo de nadie.
 
 ![La sección Extraer, con dos carpetas de origen, los favoritos y las extracciones recientes](docs/capturas/extraer.png)
 
-> ### 🆕 Novedades de la 4.1 · «Nada se queda fuera»
+> ### 🆕 Novedades de la 4.2 · «Cada rama, su sitio»
 >
-> *Devolver al origen* ya no deja fuera lo que no está en el origen: lo puedes
-> **crear en su sitio**, con las carpetas que falten si das permiso, o **ignorarlo**
-> para siempre, de uno en uno o veinte de golpe con la **selección múltiple**. Las
-> carpetas de *Devolver* y *Actualizar* tienen **casilla** y se guardan, y
-> *Actualizar carpeta* trabaja con **varias carpetas a la vez**.
+> Si trabajas en varias ramas a la vez, cada una en su carpeta, ExtractJ las encuentra
+> y cambias de una a otra desde el menú: son los [**workspaces**](#workspaces). Cada
+> una tiene su carpeta de copias, y al devolver, cada fichero vuelve a la suya. Además,
+> devolver **respeta la codificación y los saltos de línea** del original, y puedes
+> extraer **en la propia carpeta que elijas**, sin crear otra dentro.
 >
-> [Leer las notas de la versión →](docs/notas-de-version/4.1.0.md) ·
-> [Novedades de la 4.0 →](docs/notas-de-version/4.0.0.md)
+> [Leer las notas de la versión →](docs/notas-de-version/4.2.0.md) ·
+> [Novedades de la 4.1 →](docs/notas-de-version/4.1.0.md)
 
 ---
 
@@ -51,6 +51,7 @@ devuelve a su sitio original sin pisar el trabajo de nadie.
 - [Extensiones](#extensiones)
 - [Filtros](#filtros)
 - [Favoritos](#favoritos)
+- [Workspaces](#workspaces)
 - [Recientes y copias guardadas](#recientes-y-copias-guardadas)
 - [Actualizar carpeta](#actualizar-carpeta)
 - [Devolver al origen](#devolver-al-origen)
@@ -189,8 +190,18 @@ estrecha, se queda en los iconos.
 | Mezcla de líneas con y sin extensión             | `CopiaMIXTO`        |
 
 Si prefieres otro nombre, escríbelo en **Nombre de carpeta**. `{EXT}` se cambia
-por `JAVA`, `MIXTO` o `TODO`: con `Constante{EXT}` sale `ConstanteJAVA`. Vacío,
-se usa el automático de la tabla.
+por `JAVA`, `MIXTO` o `TODO`: con `Constante{EXT}` sale `ConstanteJAVA`. `{WS}`, por el
+[workspace](#workspaces). Vacío, se usa el automático de la tabla.
+
+Junto a *Destino* eliges dónde van los ficheros:
+
+- **Crear carpeta dentro** (de fábrica): a una carpeta nueva, dentro de la elegida. Si
+  la elegida ya se llama como la que se iba a crear, se usa esa: nunca sale `abc\abc`.
+- **Usar esta carpeta**: a la propia carpeta elegida. Cuenta como tuya: no se vacía
+  nunca, salvo que ya la hubiera creado ExtractJ en otra extracción.
+
+Debajo se ve siempre la ruta final. Si la carpeta de destino no existe pero la de
+encima sí, ExtractJ te ofrece crearla.
 
 Con **Abrir la carpeta al terminar** encendido, se abre en el explorador en
 cuanto cierras el aviso de resumen.
@@ -261,7 +272,8 @@ azar y además todos los de menos de 3 KB.
 
 Un favorito es un **grupo entero**: un nombre y todas sus carpetas, con sus
 extensiones, filtros y la casilla de subcarpetas, más el nombre de la carpeta de
-destino. Al pulsarlo se carga todo de golpe.
+destino. Al pulsarlo se carga todo de golpe. Con *Usar esta carpeta*, guarda también
+cuál.
 
 - **☆ Guardar favorito** guarda las líneas actuales. Se convierte en
   **★ En favoritos** cuando lo que ves coincide exactamente con uno guardado;
@@ -275,6 +287,59 @@ destino. Al pulsarlo se carga todo de golpe.
 - **Sustituir al cargar:** apagado, pulsar un favorito **añade** sus carpetas
   a las que ya tienes, para combinar varios. Encendido, sustituye lo que haya.
 - Si dejas el ratón quieto sobre un favorito, ves todas sus carpetas.
+
+---
+
+## Workspaces
+
+*Nuevo en la 4.2.* Para cuando trabajas en varias ramas a la vez, cada una en su
+carpeta. Un **workspace** es cada una de esas carpetas. Con git se crean así:
+
+```
+cd C:\Proyectos\tienda
+git worktree add ..\tienda-cupones cupones
+```
+
+No hay que configurar nada: en cuanto un favorito, un reciente o una carpeta de
+búsqueda está en ese repositorio, ExtractJ encuentra sus worktrees. Con dos o más,
+arriba del menú aparece el **selector**, con el nombre y la rama del activo. ExtractJ no
+ejecuta git: solo lee sus ficheros.
+
+Al cambiar de workspace:
+
+- **Los favoritos sirven para todos.** Se cargan con las carpetas del activo.
+- **Lo escrito en *Extraer* pasa a él**, con sus extensiones y filtros. Si una carpeta
+  no existe allí, la línea se queda y lo dice: «No existe en tienda-cupones».
+- ***Actualizar carpeta* busca los originales en él.**
+
+El activo es de cada proyecto: cambiarlo no toca los demás repositorios. Si escribes a
+mano una carpeta de otro workspace, se extrae esa, con una nota que lo avisa.
+
+### Una carpeta de copias para cada uno
+
+El principal usa los nombres de siempre. En los demás, la carpeta automática lleva el
+nombre detrás: `CopiaJAVA` y `CopiaJAVA-tienda-cupones`. En un nombre propio, pon la
+marca `{WS}`: `Revision{EXT}-{WS}` da `RevisionJAVA-tienda-cupones`, y `RevisionJAVA` en
+el principal.
+
+Si la carpeta de destino tiene copias de otro workspace, ExtractJ te propone otra antes
+de tocar nada.
+
+### Devolver con workspaces
+
+**Cada copia vuelve al workspace del que salió**, sea cual sea el activo. Si hay copias
+de otro, sale el interruptor **Devolver a**: *su workspace* o *el activo*. Con el
+activo, se compara todo de nuevo contra esa rama; lo que allí sea distinto sale como
+*Conflicto* y no se marca solo. Lo devuelto pasa a ser del activo, y *Deshacer* lo deja
+como estaba.
+
+Si has borrado el worktree, sus copias salen como **Su workspace ya no existe**. No se
+crea ninguna carpeta en su antigua ruta: puedes devolverlas al activo.
+
+### Clones aparte y nombres
+
+En **Ajustes → Workspaces**, **Añadir workspace…** suma un clon que no es un worktree.
+Ahí también se cambia el nombre de cada uno, que de fábrica es el de su carpeta.
 
 ---
 
@@ -353,6 +418,9 @@ Con varias carpetas, la tabla dice de cuál es cada fichero.
 Se compara **el contenido**, no la fecha. Nada se modifica hasta que pulsas
 *Actualizar marcados*, y los ficheros no encontrados no se tocan nunca.
 
+*Cambiado* puede ser también una copia que has editado y no has devuelto. Si marcas
+alguna, ExtractJ te lo dice antes de sustituirla.
+
 Al actualizar, la carpeta guarda en `_origenes_extractj.json` el original de
 cada fichero, también los que elegiste a mano: la siguiente vez se resuelve
 todo al instante.
@@ -397,10 +465,36 @@ huella, ExtractJ sabe quién ha cambiado.
 | **No registrado**      | Fichero nuevo o renombrado que no se sabe adónde va | Doble clic para elegir su carpeta, o ignorarlo |
 | **No encontrado**      | No se encuentra el original                 | Doble clic para indicarlo a mano         |
 | **Ignorado**           | Un problema que has decidido ignorar        | Nada                                     |
+| **Solo cambia el formato** | El texto es el mismo; cambian la codificación o los saltos de línea | Nada     |
+| **Su workspace ya no existe** | Su worktree se ha borrado            | Pasar a *el activo* o elegir el original a mano |
 
 *Marcar cambiados* solo marca los *Cambiado*: los conflictos y lo que se va a
 crear se marcan uno a uno. Justo antes de escribir se comprueba que nada haya
 cambiado desde el análisis.
+
+Si has cargado **varias copias distintas del mismo original** (por ejemplo, de dos
+carpetas), ninguna se marca sola: solo cabe una, y eliges tú cuál.
+
+### Codificación y saltos de línea
+
+*Nuevo en la 4.2.* Tu editor puede guardar la copia en UTF-8 o con otros saltos de
+línea. Al devolver, el original **conserva los suyos**, y la copia queda igual que él:
+
+| El original                              | Qué se escribe                                          |
+|------------------------------------------|---------------------------------------------------------|
+| UTF-8, con BOM o sin él                  | UTF-8, igual que estaba                                 |
+| Windows-1252                             | Windows-1252                                            |
+| Windows-1252, y la copia tiene un carácter que no cabe (`→`) | Se te enseña y eliges: devolverlo en UTF-8 o saltarlo |
+| Solo caracteres sin tildes ni eñes (ASCII) | La codificación de la copia: no se puede saber la del original |
+| Todos los saltos CRLF, o todos LF        | Los del original                                        |
+| Saltos mezclados, o ninguno              | Los de la copia                                         |
+| Binario o de más de 2 MB                 | La copia, tal cual                                      |
+
+Si en la copia cambias la codificación que **declara el propio fichero** (el `encoding`
+de un XML, el `pageEncoding` de un JSP, el `charset` de un HTML o el `@charset` de un
+CSS), se entiende que quieres cambiarla y se deja la de la copia.
+
+Se apaga en **Ajustes → Devolver al origen**; entonces se copia tal cual.
 
 ### Lo que no está en el origen
 
@@ -540,6 +634,8 @@ Todo lo que se configura una vez está aquí, y cada cambio se guarda al momento
 - **Recientes y copias guardadas:** cuántas y dónde.
 - **Copias de seguridad:** cuánto se conserva lo que se sobrescribe al devolver o al
   extraer encima.
+- **Devolver al origen:** respetar la codificación y los saltos de línea del original.
+- **Workspaces:** nombres y clones aparte.
 - **Ficheros ignorados:** los que no salen en *Problemas* al devolver. Se dejan de
   ignorar de uno en uno o todos.
 - **Búsqueda de originales:** las carpetas en las que busca *Actualizar carpeta*.
@@ -614,7 +710,7 @@ Todo se queda en tu equipo. ExtractJ no se conecta a internet.
 | `config.json`                 | Junto al programa             | Preferencias, favoritos, recientes, historial y carpetas de búsqueda                               |
 | `Extracciones guardadas/`     | Junto al programa, o donde elijas | Copias de tus últimas operaciones                                                             |
 | `_contenido_extractj.json`    | Dentro de cada copia guardada | Lista de ficheros y su origen; autoriza el borrado automático                                      |
-| `_origenes_extractj.json`     | En cada carpeta extraída o actualizada | El original de cada fichero, su huella y su rama de git                                    |
+| `_origenes_extractj.json`     | En cada carpeta extraída o actualizada | El original de cada fichero, su huella, su rama de git y su workspace                      |
 | `_base_extractj.zip`          | En cada carpeta extraída o actualizada | El texto de cada fichero al extraerlo, para separar los cambios en un conflicto            |
 | `_devoluciones/`              | Dentro de `Extracciones guardadas` | Los originales sobrescritos al devolver, para poder deshacer                                  |
 | `_sustituidos/`               | Dentro de `Extracciones guardadas` | Lo que se sustituye al extraer encima de una carpeta que ya existía                           |
@@ -629,7 +725,9 @@ ficheros se sube al repositorio: están en el `.gitignore`.
 
 | Versión | Fecha       | Lo principal                                                      |
 |---------|-------------|-------------------------------------------------------------------|
-| **4.0.0** | 2026-12-07 | Interfaz nueva, temas, ajustes en un solo sitio y `ExtractJ.exe` · [notas](docs/notas-de-version/4.0.0.md) |
+| **4.2.0** | 2026-12-22 | Workspaces, respetar el formato al devolver, usar la carpeta elegida y logo · [notas](docs/notas-de-version/4.2.0.md) |
+| 4.1.0   | 2026-12-15  | Crear en el origen, ignorar, selección múltiple y varias carpetas · [notas](docs/notas-de-version/4.1.0.md) |
+| 4.0.0   | 2026-12-07  | Interfaz nueva, temas, ajustes en un solo sitio y `ExtractJ.exe` · [notas](docs/notas-de-version/4.0.0.md) |
 | 3.0.0   | 2026-12-07  | Una sola ventana, diferencias línea a línea, nombre de carpeta, extraer sin vaciar · [notas](docs/notas-de-version/3.0.0.md) |
 | 2.2.0   | 2026-12-03  | Devolver al origen, subcarpetas, cancelar, historial con filtros · [notas](docs/notas-de-version/2.2.0.md) |
 | 2.1.1   | 2026-11-23  | Favoritos con la misma carpeta repetida · [notas](docs/notas-de-version/2.1.1.md) |

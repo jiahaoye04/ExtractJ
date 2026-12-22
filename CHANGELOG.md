@@ -16,6 +16,58 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [4.2.0] — 2026-12-22 · «Cada rama, su sitio»
+
+[Notas de la versión completas →](docs/notas-de-version/4.2.0.md)
+
+### Añadido
+
+- **Workspaces**: si trabajas en varias ramas a la vez, cada una en su carpeta,
+  ExtractJ las encuentra solo (`git worktree`) y se elige la activa arriba del menú.
+  Los favoritos, lo escrito en *Extraer* y las carpetas de búsqueda pasan a ella. Con
+  una sola no aparece nada nuevo. Los clones aparte se añaden en **Ajustes →
+  Workspaces**, donde también se les cambia el nombre.
+- **Una carpeta de copias por workspace** y la marca `{WS}` para los nombres propios.
+  Si la carpeta de destino tiene copias de otro workspace, se pregunta antes de
+  tocarla.
+- **«Devolver a»**: cada copia vuelve al workspace del que salió. Si las hay de otro,
+  un interruptor permite llevarlas al activo, comparándolo todo de nuevo.
+- Estado **Su workspace ya no existe** para las copias de un worktree borrado. No se
+  crean carpetas en su antigua ruta.
+- **Usar esta carpeta**: extraer en la propia carpeta de destino, sin crear otra
+  dentro. Los favoritos guardan el modo y su carpeta.
+- Si la carpeta de destino no existe pero la de encima sí, se ofrece crearla.
+- Estado **Solo cambia el formato** y el ajuste **Respetar la codificación y los
+  saltos de línea del original**, encendido de serie.
+- **Aviso cuando varias copias distintas van al mismo original**: ninguna se marca
+  sola ni se devuelve hasta que eliges cuál.
+- **Aviso al actualizar copias editadas** que no has devuelto.
+- **Logo propio** en la ventana, la barra de tareas, `ExtractJ.exe` y *Ajustes*. La
+  aplicación tiene su botón en la barra de tareas, sin juntarse con Python.
+
+### Cambiado
+
+- ⚠️ **Al devolver se respeta el formato del original**: su codificación, su BOM y sus
+  saltos de línea. La copia queda con los mismos bytes. Antes se copiaba tal cual, y
+  un editor que guardase en UTF-8 cambiaba el fichero entero.
+- ⚠️ **Si la carpeta elegida ya se llama como la que se iba a crear, se usa esa.**
+  Antes salía `abc\abc`.
+- ⚠️ **Fuera del workspace principal, la carpeta automática lleva su nombre detrás**:
+  `CopiaJAVA-feature`.
+- ⚠️ El formato de `config.json` pasa al 8, y el de `_origenes_extractj.json`, al 4.
+  Los anteriores se convierten solos. Si vuelves a la 4.1 y guarda, se pierden los
+  nombres de los workspaces, los clones añadidos y cuál era el activo.
+- *Deshacer devolución* deja el registro de la carpeta como estaba, y la copia
+  recupera los bytes que tenía.
+
+### Corregido
+
+- Dos copias del mismo original, devueltas a la vez, se machacaban: quedaba solo la
+  segunda y la primera figuraba como devuelta.
+- *Actualizar* daba por buena una copia editada después de analizar. *Devolver* ya no
+  la veía como cambiada y la siguiente extracción podía vaciarla sin avisar.
+- Los avisos largos se cortaban y salía una barra de desplazamiento.
+
 ## [4.1.0] — 2026-12-15 · «Nada se queda fuera»
 
 [Notas de la versión completas →](docs/notas-de-version/4.1.0.md)
@@ -369,6 +421,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[4.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.2.0
 [4.1.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.1.0
 [4.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.0.0
 [3.0.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v3.0.0

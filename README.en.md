@@ -4,7 +4,7 @@
 
 # ExtractJ
 
-![Version](https://img.shields.io/badge/version-4.1.0-2f7fd1)
+![Version](https://img.shields.io/badge/version-4.2.0-2f7fd1)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776ab)
 ![Platform](https://img.shields.io/badge/platform-Windows%2011-555555)
 ![Dependencies](https://img.shields.io/badge/dependencies-pywebview-2e8b57)
@@ -34,16 +34,17 @@ overwriting anyone's work.
 > each button and option in Spanish, as you'll see it on screen, followed by
 > its meaning in English.
 
-> ### 🆕 What's new in 4.1 · “Nothing Left Behind”
+> ### 🆕 What's new in 4.2 · “A Place for Every Branch”
 >
-> *Send back to source* no longer leaves out what isn't in the source: you can
-> **create it where it belongs**, with any missing folders if you allow it, or
-> **ignore it** for good, one at a time or twenty at once with **multiple
-> selection**. The folders in *Send back* and *Update* have a **checkbox** and are
-> saved, and *Update folder* works with **several folders at once**.
+> If you work on several branches at once, each in its own folder, ExtractJ finds them
+> and lets you switch from the menu: they're your [**workspaces**](#workspaces). Each
+> one has its own copies folder, and when you send files back, each goes to the branch
+> it came from. Sending back also **keeps the original's encoding and line endings**,
+> and you can extract **right into the folder you choose**, without creating another
+> one inside.
 >
-> [Read the release notes →](docs/notas-de-version/4.1.0.en.md) ·
-> [What's new in 4.0 →](docs/notas-de-version/4.0.0.en.md)
+> [Read the release notes →](docs/notas-de-version/4.2.0.en.md) ·
+> [What's new in 4.1 →](docs/notas-de-version/4.1.0.en.md)
 
 ---
 
@@ -57,6 +58,7 @@ overwriting anyone's work.
 - [Extensions](#extensions)
 - [Filters](#filters)
 - [Favorites](#favorites)
+- [Workspaces](#workspaces)
 - [Recents and saved copies](#recents-and-saved-copies)
 - [Update folder](#update-folder)
 - [Send back to source](#send-back-to-source)
@@ -198,7 +200,20 @@ window, only the icons are left.
 
 If you'd rather use another name, type it in **Nombre de carpeta** (*Folder
 name*). `{EXT}` is replaced by `JAVA`, `MIXTO` or `TODO`: `Constante{EXT}` gives
-`ConstanteJAVA`. Left empty, the automatic name from the table is used.
+`ConstanteJAVA`. `{WS}` is replaced by the [workspace](#workspaces). Left empty, the
+automatic name from the table is used.
+
+Next to *Destino* you choose where the files go:
+
+- **Crear carpeta dentro** (*Create a folder inside*, default): into a new folder inside
+  the one you chose. If that one already has the name of the folder about to be created,
+  it's used as is: you never get `abc\abc`.
+- **Usar esta carpeta** (*Use this folder*): straight into the folder you chose. It
+  counts as yours: it's never emptied, unless ExtractJ had already created it in another
+  extraction.
+
+The final path is always shown below. If the destination folder doesn't exist but its
+parent does, ExtractJ offers to create it.
 
 With **Open the folder when done** on, it opens in Explorer as soon as
 you close the summary message.
@@ -273,7 +288,8 @@ plus every file under 3 KB.
 
 A favorite is a **whole group**: a name and all its folders, with their
 extensions, filters and subfolders checkbox, plus the destination folder name.
-Pressing it loads everything at once.
+Pressing it loads everything at once. With *Usar esta carpeta*, it saves which folder
+too.
 
 - **☆ Guardar favorito** (*Save favorite*) saves the current lines. It turns
   into **★ En favoritos** (*In favorites*) when what you see matches a saved
@@ -287,6 +303,64 @@ Pressing it loads everything at once.
   **adds** its folders to the ones you already have, so you can combine
   several. On, it replaces whatever is there.
 - Hover over a favorite to see all its folders.
+
+---
+
+## Workspaces
+
+*New in 4.2.* For when you work on several branches at once, each in its own folder. A
+**workspace** is each of those folders. With git, you create them like this:
+
+```
+cd C:\Proyectos\tienda
+git worktree add ..\tienda-cupones cupones
+```
+
+There's nothing to set up: as soon as a favorite, a recent or a search folder is in that
+repository, ExtractJ finds its worktrees. With two or more, the **selector** appears at
+the top of the menu, with the name and branch of the active one. ExtractJ doesn't run
+git: it only reads its files.
+
+When you switch workspace:
+
+- **Favorites work in all of them.** They load with the active one's folders.
+- **Whatever is in *Extraer* moves to it**, with its extensions and filters. If a folder
+  doesn't exist there, the line stays and says so: “No existe en tienda-cupones” (*Doesn't
+  exist in tienda-cupones*).
+- ***Update folder* looks for the originals in it.**
+
+Each project has its own active workspace: switching one doesn't touch your other
+repositories. If you type a folder from another workspace by hand, that's the one
+extracted, with a note telling you.
+
+### A copies folder for each one
+
+The main one uses the usual names. In the others, the automatic folder carries the
+workspace's name: `CopiaJAVA` and `CopiaJAVA-tienda-cupones`. In a name of your own, use
+`{WS}`: `Revision{EXT}-{WS}` gives `RevisionJAVA-tienda-cupones`, and `RevisionJAVA` in
+the main one.
+
+If the destination folder has copies from another workspace, ExtractJ suggests a
+different one before touching anything.
+
+### Sending back with workspaces
+
+**Each copy goes back to the workspace it came from**, whichever is active. If there are
+copies from another one, a **Devolver a** (*Send back to*) switch appears: *su workspace*
+(*its workspace*) or *el activo* (*the active one*). With the active one, everything is
+compared again against that branch; anything different there shows up as *Conflict* and
+isn't checked for you. What you send back becomes the active one's, and *Undo* puts it
+back as it was.
+
+If you've deleted the worktree, its copies show up as **Su workspace ya no existe** (*Its
+workspace no longer exists*). No folder is created in its old path: you can send them to
+the active one.
+
+### Separate clones and names
+
+In **Ajustes → Workspaces**, **Añadir workspace…** (*Add workspace*) adds a clone that
+isn't a worktree. You can also rename each one there; by default, it's the name of its
+folder.
 
 ---
 
@@ -363,6 +437,9 @@ several folders, the table shows which one each file belongs to.
 **Content** is compared, not dates. Nothing is modified until you press
 *Update checked*, and files that aren't found are never touched.
 
+*Changed* can also be a copy you've edited and not sent back. If you check one, ExtractJ
+tells you before replacing it.
+
 When updating, the folder stores each file's original in
 `_origenes_extractj.json`, including those you picked by hand: next time
 everything resolves instantly.
@@ -408,10 +485,37 @@ and that fingerprint, ExtractJ knows who changed what.
 | **No registrado** (Not recorded)      | New or renamed file with no known place | Double-click to choose its folder, or ignore it |
 | **No encontrado** (Not found)         | The original can't be found             | Double-click to point to it by hand      |
 | **Ignorado** (Ignored)                | A problem you chose to ignore           | Nothing                                  |
+| **Solo cambia el formato** (Only the format changes) | Same text; the encoding or line endings differ | Nothing            |
+| **Su workspace ya no existe** (Its workspace no longer exists) | Its worktree was deleted | Switch to *the active one* or pick the original by hand |
 
 *Marcar cambiados* (*Check changed*) only checks *Changed* files: conflicts
 and files to be created are checked one by one. Right before writing, ExtractJ
 makes sure nothing changed since the analysis.
+
+If you've loaded **several different copies of the same original** (from two folders, for
+example), none is checked for you: only one fits, and you choose which.
+
+### Encoding and line endings
+
+*New in 4.2.* Your editor may save the copy as UTF-8 or with other line endings. When you
+send it back, the original **keeps its own**, and the copy ends up identical to it:
+
+| The original                             | What's written                                          |
+|------------------------------------------|---------------------------------------------------------|
+| UTF-8, with or without BOM               | UTF-8, same as it was                                   |
+| Windows-1252                             | Windows-1252                                            |
+| Windows-1252, and the copy has a character that doesn't fit (`→`) | You're shown it and choose: send it back as UTF-8 or skip it |
+| Only unaccented characters (ASCII)       | The copy's encoding: the original's can't be known      |
+| All line endings CRLF, or all LF         | The original's                                          |
+| Mixed line endings, or none              | The copy's                                              |
+| Binary or over 2 MB                      | The copy, as is                                         |
+
+If in the copy you change the encoding **declared by the file itself** (`encoding` in an
+XML, `pageEncoding` in a JSP, `charset` in an HTML or `@charset` in a CSS), ExtractJ takes
+it that you want to change it and keeps the copy's.
+
+You can turn this off in **Ajustes → Devolver al origen** (*Settings → Send back to
+source*); files are then copied as is.
 
 ### What isn't in the source
 
@@ -563,6 +667,9 @@ right away:
 - **Recientes y copias guardadas** (*Recents and saved copies*): how many and where.
 - **Copias de seguridad** (*Backups*): how long files overwritten when sending back
   or extracting on top are kept.
+- **Devolver al origen** (*Send back to source*): keep the original's encoding and line
+  endings.
+- **Workspaces**: names and separate clones.
 - **Ficheros ignorados** (*Ignored files*): the ones that don't show up under
   *Problems* when sending back. Stop ignoring them one by one or all at once.
 - **Búsqueda de originales** (*Search for originals*): the folders *Update folder*
@@ -638,7 +745,7 @@ Everything stays on your computer. ExtractJ doesn't connect to the internet.
 | `config.json`                 | Next to the program           | Preferences, favorites, recents, history and search folders                                        |
 | `Extracciones guardadas/`     | Next to the program, or where you choose | Copies of your latest operations                                                        |
 | `_contenido_extractj.json`    | Inside each saved copy        | List of files and their source; authorizes automatic deletion                                      |
-| `_origenes_extractj.json`     | In each extracted or updated folder | Each file's original, its fingerprint and its git branch                                     |
+| `_origenes_extractj.json`     | In each extracted or updated folder | Each file's original, its fingerprint, its git branch and its workspace                      |
 | `_base_extractj.zip`          | In each extracted or updated folder | Each file's text when extracted, to tell changes apart in a conflict                         |
 | `_devoluciones/`              | Inside `Extracciones guardadas` | Originals overwritten when sending back, so you can undo                                         |
 | `_sustituidos/`               | Inside `Extracciones guardadas` | Files replaced when extracting on top of a folder that already existed                           |
@@ -653,7 +760,9 @@ uploaded to the repository: they're in `.gitignore`.
 
 | Version | Date        | Highlights                                                       |
 |---------|-------------|------------------------------------------------------------------|
-| **4.0.0** | 2026-12-07 | New interface, themes, settings in one place and `ExtractJ.exe` · [notes](docs/notas-de-version/4.0.0.en.md) |
+| **4.2.0** | 2026-12-22 | Workspaces, keeping the format when sending back, using the chosen folder and a logo · [notes](docs/notas-de-version/4.2.0.en.md) |
+| 4.1.0   | 2026-12-15  | Create in the source, ignore, multiple selection and several folders · [notes](docs/notas-de-version/4.1.0.en.md) |
+| 4.0.0   | 2026-12-07  | New interface, themes, settings in one place and `ExtractJ.exe` · [notes](docs/notas-de-version/4.0.0.en.md) |
 | 3.0.0   | 2026-12-07  | A single window, line-by-line differences, folder name, extract without emptying · [notes](docs/notas-de-version/3.0.0.en.md) |
 | 2.2.0   | 2026-12-03  | Send back to source, subfolders, cancel, filterable history · [notes](docs/notas-de-version/2.2.0.en.md) |
 | 2.1.1   | 2026-11-23  | Favorites with the same folder repeated · [notes](docs/notas-de-version/2.1.1.en.md) |
