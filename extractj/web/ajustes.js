@@ -7,6 +7,7 @@ async function ponerAjuste(clave, valor) {
   ponerWorkspaces(r.workspaces);
   ponerGrupos(r.grupos);
   refrescar();
+  if (clave.startsWith("constante")) revisarConstante();
   return r.error;
 }
 

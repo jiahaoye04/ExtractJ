@@ -19,6 +19,7 @@ from extractj.git import raiz_git, rama_git
 from extractj.historial import tipo_historial
 from extractj.registro import (
     borrar_carpeta_guardada, firma_fichero, leer_base, leer_con_formato, leer_registro,
+    leer_registro_origenes,
 )
 from extractj.revision import (
     ESTADOS, ESTADOS_DEVOLVER, GRUPOS_ACTUALIZAR, GRUPOS_DEVOLVER, MARCABLES_DEVOLVER,
@@ -634,18 +635,19 @@ class PuenteRevision:
 
     def _analizar_actualizar(self, tarea):
         titulo = tx("analisis.no_se_puede")
+        carpetas = self._carpetas_para_analizar(tarea, "actualizar")
+        if not carpetas:
+            return None
         self._detectar()
         with self._cerrojo:
             raices, almacen = self._ws.raices_para(self._cfg.raices_busqueda), self._cfg.almacen()
-        if not raices:
+        # Con registro ya se sabe dónde está cada original: no hace falta buscar
+        if not raices and not all(leer_registro_origenes(c) for c in carpetas):
             return tarea.avisar(titulo, tx("actualizar.sin_raices"), "error")
         faltan = [r for r in raices if not os.path.isdir(r)]
         if faltan:
             return tarea.avisar(titulo, tx("actualizar.raices_no_existen",
                                            carpetas="\n".join(faltan)), "error")
-        carpetas = self._carpetas_para_analizar(tarea, "actualizar")
-        if not carpetas:
-            return None
 
         traslado = Traslado(self._ws, al_activo=True)
 

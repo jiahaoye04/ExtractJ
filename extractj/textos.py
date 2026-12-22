@@ -220,6 +220,13 @@ ES = {
     "extraer.actualizacion_ayuda": "Volver a actualizar:\n{carpeta}",
     "extraer.marca.uno": "1 fichero cambiado sin devolver en {carpeta}",
     "extraer.marca.varios": "{n} ficheros cambiados sin devolver en {carpeta}",
+    "constante.cambiados.uno": "1 fichero de {carpeta} ha cambiado en el origen",
+    "constante.cambiados.varios": "{n} ficheros de {carpeta} han cambiado en el origen",
+    "constante.cambiados_en.uno": "1 fichero de {carpeta} ha cambiado en {workspace}",
+    "constante.cambiados_en.varios": "{n} ficheros de {carpeta} han cambiado en {workspace}",
+    "constante.actualizar": "Actualizar",
+    "constante.actualizar_ayuda": "Ver los cambios en Actualizar carpeta. No se toca nada todavía",
+    "constante.cerrar": "Cerrar este aviso. No vuelve a salir hasta que cambie algo más",
     "extraer.destino": "Destino",
     "extraer.modo": "Qué hacer con la carpeta de destino",
     "extraer.modo_ayuda": (

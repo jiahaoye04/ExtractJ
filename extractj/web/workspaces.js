@@ -31,6 +31,7 @@ async function cambiarWorkspace(id) {
   ponerFormulario(r.formulario);
   ponerGrupos(r.grupos);
   despues?.();
+  revisarConstante();
   if (r.aviso) avisar(t("comun.no_se_puede"), r.aviso, "aviso");
 }
 

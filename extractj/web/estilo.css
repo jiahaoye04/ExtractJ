@@ -278,6 +278,7 @@ dialog footer .boton { min-width: 96px; }
 .a_actualizar .aviso_destino { grid-column: 1 / -1; }
 .recortada { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .franja { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 8px; padding: 7px 14px; border: 1px solid var(--aviso_borde); border-radius: 6px; background: var(--aviso_fondo); color: var(--aviso_texto); white-space: pre-wrap; font-size: 13px; }
+.extraer > .franja { flex: none; margin: 0 20px 10px 16px; padding: 4px 6px 4px 14px; }
 .pestanas, .segmentos { display: flex; flex-wrap: wrap; gap: 4px; }
 .pestanas { margin-bottom: 8px; }
 .pestanas button, .segmentos button { min-height: 30px; padding: 2px 12px; border: 1px solid transparent; border-radius: 15px; background: none; transition: background-color .12s; }

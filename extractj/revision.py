@@ -10,7 +10,7 @@ import unicodedata
 from extractj.extraccion import CARPETA_SUSTITUIDOS
 from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
-    borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, huella_fichero,
+    borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, firma_fichero, huella_fichero,
     leer_con_formato, leer_contenido_guardado, leer_registro, leer_registro_completo, registro_vacio,
     solo_cambia_el_formato,
 )
@@ -696,6 +696,38 @@ def subcarpetas_con_algo(carpeta):
     except OSError:
         return []
     return [h for h in hijas if any(ficheros for _, _, ficheros in os.walk(h))]
+
+
+def originales_cambiados(carpeta, traslado=None, sabidas=None, cancelar=None):
+    """Los originales de una carpeta de copias que ya no son como dice su registro, y que
+    por eso habria que actualizar: [(original, huella del registro, huella de ahora)]. Con
+    'traslado', los de otro workspace.
+
+    Al copiar se conserva la fecha, asi que casi todos se descartan sin abrirlos: tienen la
+    fecha y el tamano de su copia. 'sabidas' es un dict {original: (firma, huella)} que
+    recuerda los demas de una vez para otra. Sin registro, sin original o sin copia no hay
+    nada que decir."""
+    registro = leer_registro_completo(carpeta)
+    if not registro or not registro["huellas"]:
+        return []
+    traslado, sabidas = traslado or Traslado(), {} if sabidas is None else sabidas
+    de_raices, cambiados = traslado.raices(registro), []
+    for nombre, base in registro["huellas"].items():
+        comprobar_cancelado(cancelar)
+        if nombre not in registro["origenes"]:
+            continue
+        original = traslado.llevar(registro["origenes"][nombre], de_raices.get(nombre, ""))[0]
+        local = os.path.join(carpeta, nombre)
+        firma, suya = firma_fichero(original), firma_fichero(local)
+        if firma is None or suya is None or firma == suya:
+            continue
+        if sabidas.get(original, (None,))[0] != firma:
+            sabidas[original] = firma, huella_fichero(original)
+        huella = sabidas[original][1]
+        # Si la copia ya es igual (se ha cambiado a mano), no hay nada que actualizar
+        if huella and huella != base and huella != huella_fichero(local):
+            cambiados.append((original, base, huella))
+    return cambiados
 
 
 def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):

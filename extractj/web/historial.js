@@ -54,7 +54,7 @@ const fija = (clave, ancho, mas) => columna(clave, ancho, { ordena: false, ...ma
     if (!f?.deshacer || ocupado) return;
     const raiz = VISTAS.historial.raiz;
     bloquear(true, raiz);
-    try { await lanzar("deshacer", [f.id]).fin; } finally { bloquear(false, raiz); }
+    try { if (await lanzar("deshacer", [f.id]).fin) revisarConstante(); } finally { bloquear(false, raiz); }
     await ver();
     T.caja.focus();
   }

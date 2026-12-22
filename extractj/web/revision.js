@@ -219,6 +219,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     estado.textContent = "";
     ponerGrupos(r?.grupos);
     if (devueltas.length) verDevueltas(devueltas); else refrescarTabla();
+    if (r) revisarConstante();            // está al día, o se ha quedado vieja con lo devuelto
   }
 
   const V = VISTAS[seccion] = {

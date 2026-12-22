@@ -19,6 +19,7 @@ from extractj.workspaces import normalizar_activos, normalizar_workspaces
 
 VERSION_CONFIG = 9
 MAX_HISTORIAL = 200
+MAX_AVISOS_VISTOS = 5000     # cambios de la Constante de los que ya no se avisa
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
 RECIENTES_POR_DEFECTO = 3
 GUARDADOS_POR_DEFECTO = 3    # nunca mas que recientes
@@ -145,7 +146,8 @@ class Configuracion:
     detectar los workspaces, y dos favoritos que resulten ser el mismo se quedan los dos.
 
     Formato 9: cada uno de los "ignorados" dice en que pantalla ("en": "devolver" o
-    "actualizar"). Los de antes son de Devolver.
+    "actualizar"). Los de antes son de Devolver. Y "constante_vistos" recuerda los cambios
+    de los originales de la Constante cuyo aviso se ha cerrado.
     """
 
     def __init__(self):
@@ -172,6 +174,7 @@ class Configuracion:
         self.carpetas_devolver = []
         self.carpetas_actualizar = None      # None = aun no se ha entrado: la Constante
         self.ignorados = []
+        self.constante_vistos = []
         self.workspaces = []
         self.workspaces_activos = {}
         self.favoritos = []
@@ -247,6 +250,9 @@ class Configuracion:
         self.carpetas_devolver = normalizar_carpetas(datos.get("carpetas_devolver")) or []
         self.carpetas_actualizar = normalizar_carpetas(datos.get("carpetas_actualizar"))
         self.ignorados = normalizar_ignorados(datos.get("ignorados"))
+        vistos = datos.get("constante_vistos")
+        self.constante_vistos = [v for v in vistos if isinstance(v, str)][:MAX_AVISOS_VISTOS] \
+            if isinstance(vistos, list) else []
         self.workspaces = normalizar_workspaces(datos.get("workspaces"))
         self.workspaces_activos = normalizar_activos(datos.get("workspaces_activos"))
 
@@ -297,6 +303,7 @@ class Configuracion:
             "carpetas_devolver": self.carpetas_devolver,
             "carpetas_actualizar": self.carpetas_actualizar,
             "ignorados": self.ignorados,
+            "constante_vistos": self.constante_vistos,
             "workspaces": self.workspaces,
             "workspaces_activos": self.workspaces_activos,
             "favoritos": self.favoritos,
@@ -583,6 +590,13 @@ class Configuracion:
     def carpeta_constante(self):
         base = self.constante_base or self.destino or directorio_programa()
         return os.path.join(base, self.constante_nombre or NOMBRE_CONSTANTE_DEFECTO)
+
+    def ver_constante(self, cambios):
+        """Se ha cerrado el aviso de esos cambios. Los demas que hubiera se conservan: son
+        los de otro workspace."""
+        nuevos = set(cambios)
+        self.constante_vistos = [*cambios, *(
+            v for v in self.constante_vistos if v not in nuevos)][:MAX_AVISOS_VISTOS]
 
     # -- ignorados al devolver y al actualizar ----------------------------------
 

@@ -26,9 +26,13 @@ from extractj.nombres import (
 from extractj.registro import (
     REGISTRO_ORIGENES, es_preexistente, firma_carpeta, firma_fichero,
 )
-from extractj.revision import cambios_sin_devolver, limpiar_devoluciones, subcarpetas_con_algo
+from extractj.revision import (
+    cambios_sin_devolver, limpiar_devoluciones, originales_cambiados, subcarpetas_con_algo,
+)
 from extractj.rutas import acortar, formatear_tamano, nombre_carpeta, normalizar_ruta
+from extractj.tareas import comprobar_cancelado
 from extractj.textos import enumerar, plural, tx
+from extractj.workspaces import Traslado
 
 
 def identificador(grupo):
@@ -55,7 +59,9 @@ class PuenteExtraer:
         self._global_aplicada = []           # lo que la global puso la última vez
         self._propiedad_vista = (None, False)
         self._cambios = {}                   # {carpeta: (firma, ficheros sin devolver)}
-        self._revision_recientes = None
+        self._de_fondo = {}                  # {qué se revisa: su tarea}, lo que lee sin molestar
+        self._originales_vistos = {}         # {original: (firma, huella)}, para la Constante
+        self._aviso_constante = []           # los cambios que se están enseñando
         self._extrayendo = None              # la tarea, mientras copia
 
     # -------------------------------------------------------------- formulario
@@ -300,8 +306,6 @@ class PuenteExtraer:
     def revisar_recientes(self, tarea, carpetas):
         """Cuenta en segundo plano los ficheros cambiados de cada carpeta. Si la firma
         de la carpeta no ha cambiado, vale lo que ya se sabía."""
-        self._parar_revision()
-
         def trabajo(t):
             for carpeta in carpetas:
                 clave, firma = normalizar_ruta(carpeta), firma_carpeta(carpeta)
@@ -313,18 +317,57 @@ class PuenteExtraer:
                         cuantos = 0
                     self._cambios[clave] = (firma, cuantos)
                 t.progreso(carpeta=carpeta, marca=self._marca(carpeta))
-        with self._cerrojo:                  # escribiendo en esas carpetas, no se miran
-            self._lanzar(tarea, (lambda _t: None) if self._en_critica else trabajo)
-            self._revision_recientes = self._tareas[tarea]
+        self._revisar_de_fondo("recientes", tarea, trabajo)
 
-    def _parar_revision(self):
-        """Corta la revisión y espera a que suelte los ficheros: en Windows no se
-        puede borrar ni renombrar encima de uno que está abierto."""
+    def _revisar_de_fondo(self, cual, tarea, trabajo):
+        """Lanza una revisión en lugar de la anterior de su clase. Mientras se escribe en
+        las carpetas no se mira nada, y acaba en None."""
+        self._parar_revision(cual)
         with self._cerrojo:
-            tarea, self._revision_recientes = self._revision_recientes, None
-        if tarea:
+            self._lanzar(tarea, (lambda _t: None) if self._en_critica else trabajo)
+            self._de_fondo[cual] = self._tareas[tarea]
+
+    def _parar_revision(self, *cuales):
+        """Corta esas revisiones, o todas, y espera a que suelten los ficheros: en Windows
+        no se puede borrar ni renombrar encima de uno que está abierto."""
+        with self._cerrojo:
+            tareas = [self._de_fondo.pop(c) for c in cuales or list(self._de_fondo)
+                      if c in self._de_fondo]
+        for tarea in tareas:
             tarea.cancelar()
+        for tarea in tareas:
             tarea.hilo.join(2)
+
+    # ------------------------------------------------- la Constante, desactualizada
+    def revisar_constante(self, tarea):
+        """Mira en segundo plano si han cambiado los originales de la Constante, los del
+        workspace activo. Acaba en {"aviso"}: {"texto", "carpeta"}, o None si no hay nada que
+        decir o ya se cerró el aviso de esos mismos cambios."""
+        self._revisar_de_fondo("constante", tarea, self._revisar_constante)
+
+    def _revisar_constante(self, tarea):
+        self._asegurar_workspaces()
+        with self._cerrojo:
+            carpeta = self._cfg.carpeta_constante()
+        cambiados = originales_cambiados(
+            carpeta, Traslado(self._ws, al_activo=True), self._originales_vistos, tarea.cancelada)
+        cambios = [hashlib.sha1("\n".join([normalizar_ruta(original), base, huella]).encode(
+            "utf-8", "surrogatepass")).hexdigest()[:12] for original, base, huella in cambiados]
+        with self._cerrojo:
+            comprobar_cancelado(tarea.cancelada)
+            self._aviso_constante = cambios
+            if set(cambios) <= set(self._cfg.constante_vistos):
+                return {"aviso": None}
+            donde = enumerar(self._ws.nombres_de(dict.fromkeys(o for o, _, _ in cambiados)))
+        datos = {"carpeta": nombre_carpeta(carpeta), "workspace": donde}
+        return {"aviso": {"carpeta": carpeta, "texto": plural(
+            "constante.cambiados_en" if donde else "constante.cambiados", len(cambios), **datos)}}
+
+    def cerrar_aviso_constante(self):
+        """No vuelve a salir hasta que cambie algo más, tampoco al volver a abrir."""
+        with self._cerrojo:
+            self._cfg.ver_constante(self._aviso_constante)
+            self._guardar()
 
     # ---------------------------------------------------------------- extraer
     def extraer(self, tarea, formulario):
