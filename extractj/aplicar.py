@@ -66,12 +66,14 @@ def guardar_versiones(carpeta, filas, almacen):
 
 def copias_editadas(filas):
     """Las que ya no son como la ultima vez que coincidieron con su original: llevan
-    cambios sin devolver, y al actualizarlas se perderian. Se mira ahora, no al analizar."""
+    cambios sin devolver, y al actualizarlas se perderian. Se mira ahora, no al analizar. Una
+    copia que ya no esta no tiene nada que perder."""
     registros = {}
     for fila in filas:
         if fila["carpeta"] not in registros:
             registros[fila["carpeta"]] = (leer_registro(fila["carpeta"]) or ({}, {}))[1]
     return [f for f in filas if registros[f["carpeta"]].get(f["nombre"])
+            and os.path.lexists(f["local"])
             and huella_fichero(f["local"]) != registros[f["carpeta"]][f["nombre"]]]
 
 

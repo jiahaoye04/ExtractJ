@@ -173,3 +173,25 @@ class ConWorkspaces(CasoWorkspaces):
         # Lo que no está en el activo no cuenta
         os.remove(os.path.join(self.feature, SRC, "B.java"))
         self.assertIsNone(self.aviso())
+
+    def test_se_puede_atender_aunque_falte_una_carpeta_de_busqueda(self):
+        """Una que solo está en main: con feature activo, el registro ya sabe dónde está todo."""
+        self.poner(self.main, "A", "la de siempre")
+        self.puente._cfg.raices_busqueda = [os.path.join(self.main, "src"), os.path.join(self.main, "extra")]
+        os.makedirs(os.path.join(self.main, "extra"))
+        self.extraer(self.main, nombre_carpeta="ConstanteJAVA")
+        self.poner(self.feature, "A", "de feature")
+        self.cambiar(self.feature)
+        constante = self.aviso()["carpeta"]
+        self.puente.entrar_carpetas("actualizar", [constante])
+        self.dialogos.clear()
+        self.assertTrue(self.hacer("analizar_actualizar"))
+        self.assertEqual((self.dialogos, self.ver("actualizar")["estados"]["A"]), ([], "cambiado"))
+        self.respuestas = ["aceptar"]
+        self.hacer("aplicar", "actualizar")
+        self.assertIsNone(self.aviso())
+        # Con una carpeta sin registro hay que buscar, y ahí sí hace falta
+        os.remove(os.path.join(constante, REGISTRO_ORIGENES))
+        self.respuestas = ["aceptar"]
+        self.assertIsNone(self.hacer("analizar_actualizar"))
+        self.assertIn("extra", self.dialogos[-1]["texto"])

@@ -452,6 +452,17 @@ class Actualizar(CasoRevision):
         self.assertEqual(self.dialogos[-2]["defecto"], "cancelar")
         self.assertEqual(leer(mia), b"package p;\nnuevo\n")
 
+    def test_una_copia_borrada_tras_analizar_no_esta_editada(self):
+        self.analizar()
+        self.actualizar()
+        escribir(self.original("A.java"), "package p;\nnuevo\n")
+        self.analizar()
+        os.remove(os.path.join(self.carpeta, "A.java"))
+        self.dialogos.clear()
+        self.actualizar()                    # ni la da por editada ni falla al guardar la vieja
+        self.assertEqual(len(self.dialogos), 1)
+        self.assertEqual(leer(os.path.join(self.carpeta, "A.java")), b"package p;\nnuevo\n")
+
     def test_actualizar_y_lo_que_queda_escrito(self):
         self.assertEqual(self.analizar(), 3)
         vista = self.vista()

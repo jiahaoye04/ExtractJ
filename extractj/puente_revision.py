@@ -49,6 +49,7 @@ class Revision:
         self.por_id = {}
         self.carpetas = []                   # las del último análisis
         self.tarea = None                    # el análisis en marcha
+        self.aplicando = False               # lo confirmado no puede cambiar a medias
 
     def poner(self, filas):
         for fila in filas:
@@ -378,8 +379,8 @@ class PuenteRevision:
         if normalizar_ruta(elegido) == normalizar_ruta(fila["local"]):
             tarea.avisar(tx("comun.no_se_puede"), tx("original.es_la_copia"), "error")
             return False
-        self._poner_elegidos(revision, [(fila, self._con_original(revision, fila, elegido))])
-        return True
+        return self._poner_elegidos(
+            revision, [(fila, self._con_original(revision, fila, elegido))])
 
     def elegir_carpeta_para(self, tarea, quienes):
         """La carpeta del origen a la que van varios ficheros de Devolver, elegida una sola
@@ -407,7 +408,8 @@ class PuenteRevision:
             comprobar_cancelado(tarea.cancelada)
             nuevas.append((fila, self._con_original(
                 revision, fila, os.path.join(carpeta, fila["nombre"]))))
-        self._poner_elegidos(revision, nuevas)
+        if not self._poner_elegidos(revision, nuevas):
+            return False
         if saltadas:
             tarea.progreso(hecho=True)
             tarea.avisar(plural("original.carpeta_puesta", len(suyas)), plural(
@@ -416,8 +418,10 @@ class PuenteRevision:
         return True
 
     def _con_original(self, revision, fila, elegido):
-        """La fila con ese original, ya comparada. No toca la de la tabla."""
+        """La fila con ese original, ya comparada. No toca la de la tabla. Con otro original,
+        si chocaba con otra copia hay que volver a mirarlo desde cero."""
         nueva = {**fila, "origen": os.path.normpath(elegido), "destinos": [],
+                 "choca": False, "desmarcada": False,
                  "raiz": raiz_git(os.path.dirname(elegido))}
         nueva.pop("perdido", None)
         nueva.pop("antes", None)
@@ -432,14 +436,27 @@ class PuenteRevision:
         return nueva
 
     def _poner_elegidos(self, revision, pares):
-        """[(fila, como queda)], todas de una vez: la página puede estar mirando."""
+        """[(fila, como queda)], todas de una vez: la página puede estar mirando. False si ya
+        se está devolviendo o actualizando: se escribe lo que se ha confirmado, no otra cosa.
+        Lo elegido deja de estar ignorado: si no, volvería a ignorarse solo."""
+        problemas = (*PROBLEMAS[revision.clave], "ignorado")
         with self._cerrojo:
+            if revision.aplicando:
+                return False
+            quedan = [e for e in self._cfg.ignorados if not any(
+                f["estado"] in problemas and coincide_ignorado(e, f, revision.clave)
+                for par in pares for f in par)]
             for fila, nueva in pares:
                 fila.pop("perdido", None)
                 fila.pop("antes", None)
                 fila.update(nueva)
+            if len(quedan) < len(self._cfg.ignorados):
+                self._cfg.ignorados = quedan
+                poner_ignorados(revision.filas, quedan, revision.clave)
+                self._guardar()
             if revision.clave == "devolver":
                 poner_choques(revision.filas, self._cfg.respetar_formato)
+            return True
 
     def _raices(self, propias=()):
         """Dónde buscar los originales: en el workspace activo o, con `propias`, en el de
@@ -641,13 +658,16 @@ class PuenteRevision:
         self._detectar()
         with self._cerrojo:
             raices, almacen = self._ws.raices_para(self._cfg.raices_busqueda), self._cfg.almacen()
-        # Con registro ya se sabe dónde está cada original: no hace falta buscar
-        if not raices and not all(leer_registro_origenes(c) for c in carpetas):
-            return tarea.avisar(titulo, tx("actualizar.sin_raices"), "error")
         faltan = [r for r in raices if not os.path.isdir(r)]
-        if faltan:
-            return tarea.avisar(titulo, tx("actualizar.raices_no_existen",
-                                           carpetas="\n".join(faltan)), "error")
+        # Con registro ya se sabe dónde está cada original: se busca donde se pueda. Una
+        # carpeta de búsqueda puede no existir en la rama activa.
+        if not all(leer_registro_origenes(c) for c in carpetas):
+            if not raices:
+                return tarea.avisar(titulo, tx("actualizar.sin_raices"), "error")
+            if faltan:
+                return tarea.avisar(titulo, tx("actualizar.raices_no_existen",
+                                               carpetas="\n".join(faltan)), "error")
+        raices = [r for r in raices if r not in faltan]
 
         traslado = Traslado(self._ws, al_activo=True)
 
@@ -670,7 +690,17 @@ class PuenteRevision:
     def aplicar(self, tarea, seccion):
         """Devuelve o actualiza lo marcado. El resultado lleva `grupos` si cambian. Al
         devolver, el progreso de `hecho` dice cuáles han sido."""
-        self._lanzar(tarea, getattr(self, "_aplicar_" + seccion))
+        self._lanzar(tarea, lambda t: self._aplicar(t, seccion))
+
+    def _aplicar(self, tarea, seccion):
+        r = self._revisiones[seccion]
+        with self._cerrojo:
+            r.aplicando = True
+        try:
+            return getattr(self, "_aplicar_" + seccion)(tarea)
+        finally:
+            with self._cerrojo:
+                r.aplicando = False
 
     def _aplicar_actualizar(self, tarea):
         """Carpeta a carpeta: actualiza lo marcado y apunta el original de cada fichero,
@@ -697,8 +727,9 @@ class PuenteRevision:
             tarea.progreso(texto=tx("actualizar.guardando"))
             with self._sin_interrumpir():
                 for carpeta, _, marcadas in trabajo:
-                    if marcadas:
-                        guardado, error = guardar_versiones(carpeta, marcadas, cfg.almacen())
+                    viejas = [f for f in marcadas if os.path.lexists(f["local"])]
+                    if viejas:               # una copia borrada tras analizar se vuelve a traer
+                        guardado, error = guardar_versiones(carpeta, viejas, cfg.almacen())
                         if error:
                             errores.append("%s: %s" % (carpeta, error))
                         else:

@@ -2,6 +2,8 @@
 deshacer lo creado. Por el Puente y sin ventana."""
 
 import os
+import threading
+from unittest import mock
 
 from extractj.registro import leer_registro
 from extractj.revision import SUBCARPETA_ANTES_DESHACER, carpetas_que_faltan, destinos_por_package
@@ -260,7 +262,80 @@ class Forzada(CasoPuente):
         self.assertEqual([bool(f["choca"]) for f in self.vista()["filas"] if f["id"] in quienes],
                          [True, True])
 
+    def test_si_chocan_en_la_carpeta_elegida_no_sale_ninguna_marcada(self):
+        """Dos copias distintas de un original que se ha movido: ya chocaban antes de elegir."""
+        self.respuestas = ["aceptar"]
+        self.hacer("extraer", self.formulario((self.src, ".java"), nombre_carpeta="otra"))
+        for carpeta in (self.copia, self.ruta("otra")):
+            escribir(os.path.join(carpeta, "A.java"), "package p;\n// %s\n" % carpeta)
+        os.makedirs(self.ruta("src", "q"))
+        os.rename(self.ruta("src", "p", "A.java"), self.ruta("src", "q", "A.java"))
+        self.puente.entrar_carpetas("devolver", [self.copia, self.ruta("otra")])
+        self.hacer("analizar_devolver")
+
+        def suyas():
+            return [f for f in self.vista()["filas"] if f["fichero"] == "A.java"]
+        self.ventana.elegida = self.ruta("src", "q")
+        self.assertTrue(self.hacer("elegir_carpeta_para", [f["id"] for f in suyas()]))
+        self.assertEqual([(f["estado"], bool(f["choca"]), f["marcado"]) for f in suyas()],
+                         [("cambiado", True, False)] * 2)
+
+    def test_lo_confirmado_no_cambia_aunque_se_este_eligiendo_carpeta(self):
+        """Se elige otra carpeta y, mientras se compara, se devuelve: vale lo que se confirma."""
+        self.nuevo("Nuevo.java")
+        ajeno = escribir(self.ruta("docs", "Nuevo.java"), "nadie ha dicho que se pise")
+        self.analizar()
+        quien = self.fila("Nuevo.java")["id"]
+        self.marcar("Nuevo.java")
+        comparando, seguir, elegido = (threading.Event() for _ in range(3))
+        de_verdad, recibir = self.puente._con_original, self.puente._destino_eventos
+
+        def lento(*datos):
+            comparando.set()
+            seguir.wait(10)
+            return de_verdad(*datos)
+
+        def aparte(evento):
+            if evento["tarea"] != "otra":
+                return recibir(evento)
+            self.assertEqual((evento["tipo"], evento["resultado"]), ("fin", False))
+            elegido.set()
+
+        def confirma(dialogo):
+            self.assertIn(self.ruta("src", "p", "nuevo", "Nuevo.java"), dialogo["texto"])
+            seguir.set()                     # con la pregunta en pantalla, acaba de comparar
+            self.assertTrue(elegido.wait(10))
+            return "crear"
+        self.ventana.elegida = self.ruta("docs")
+        with mock.patch.object(self.puente, "_con_original", lento), \
+                mock.patch.object(self.puente, "_destino_eventos", aparte):
+            self.puente.elegir_carpeta_para("otra", [quien])
+            self.assertTrue(comparando.wait(10))
+            self.respuestas = [confirma, "aceptar"]
+            self.assertTrue(self.hacer("aplicar", "devolver"))
+        self.assertEqual(leer(ajeno), b"nadie ha dicho que se pise")
+        self.assertTrue(os.path.isfile(self.ruta("src", "p", "nuevo", "Nuevo.java")))
+        # Al acabar se puede volver a elegir
+        self.nuevo("Otro.java")
+        self.analizar()
+        self.assertTrue(self.hacer("elegir_carpeta_para", [self.fila("Otro.java")["id"]]))
+
     # -- ignorar ----------------------------------------------------------------------
+    def test_lo_ignorado_a_lo_que_se_le_elige_carpeta_deja_de_estarlo(self):
+        for nombre in ("uno.xml", "dos.xml", "tres.xml"):
+            escribir(os.path.join(self.copia, nombre), "<x/>")
+        self.analizar()
+        ids = {n: self.fila(n)["id"] for n in ("uno.xml", "dos.xml", "tres.xml")}
+        self.puente.ignorar("devolver", [ids["uno.xml"], ids["dos.xml"]], True)
+        self.ventana.elegida = self.ruta("src")
+        self.assertTrue(self.hacer("elegir_carpeta_para", [ids["uno.xml"]]))
+        self.assertEqual([e["nombre"] for e in self.leer_config()["ignorados"]], ["dos.xml"])
+        self.marcar("uno.xml")
+        self.puente.ignorar("devolver", [ids["tres.xml"]], True)     # repasa toda la lista
+        self.assertEqual((self.fila("uno.xml")["estado"], self.fila("uno.xml")["marcado"]),
+                         ("crear", True))
+        self.assertEqual((self.estados()["dos.xml"], self.estados()["tres.xml"]), ("ignorado",) * 2)
+
     def test_ignorar_varios_y_se_recuerda_en_la_siguiente_extraccion(self):
         for n in range(3):
             self.nuevo("Nuevo%d.java" % n)

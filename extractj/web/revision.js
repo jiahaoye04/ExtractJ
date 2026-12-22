@@ -190,10 +190,16 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   async function elegirOriginal() {
     const f = T.elegida();
     if (!f || ocupado) return;
-    const tarea = paraCarpeta().length
-      ? lanzar("elegir_carpeta_para", [T.seleccionadas().map((x) => x.id)], (p) => { if (p.hecho) refrescarTabla(); })
-      : lanzar("elegir_original", [seccion, f.id]);
-    if (await tarea.fin) refrescarTabla();
+    const foco = document.activeElement;
+    let puesto = false;
+    bloquear(true, VISTAS[seccion].raiz);          // que no se devuelva a medio comparar
+    try {
+      puesto = await (paraCarpeta().length
+        ? lanzar("elegir_carpeta_para", [T.seleccionadas().map((x) => x.id)], (p) => { if (p.hecho) refrescarTabla(); })
+        : lanzar("elegir_original", [seccion, f.id])).fin;
+    } finally { bloquear(false, VISTAS[seccion].raiz); }
+    foco?.focus();
+    if (puesto) refrescarTabla();
   }
 
   async function aplicar() {
