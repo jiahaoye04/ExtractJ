@@ -54,17 +54,19 @@ def esperar(condicion, que, segundos=ESPERA_S):
     raise TimeoutError(que)
 
 
-def ventanas(titulo, proceso=None):
-    """Las ventanas visibles con ese título, y de ese proceso si se indica."""
+def ventanas(titulo=None, proceso=None, clase=None):
+    """Las ventanas visibles con ese título, de ese proceso y de esa clase, si se indican."""
     user32, halladas = ctypes.WinDLL("user32"), []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def una(hwnd, _):
-        texto, pid = ctypes.create_unicode_buffer(200), wintypes.DWORD()
+        texto, tipo = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(200)
+        pid = wintypes.DWORD()
         user32.GetWindowTextW(wintypes.HWND(hwnd), texto, 200)
+        user32.GetClassNameW(wintypes.HWND(hwnd), tipo, 200)
         user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
-        if texto.value == titulo and user32.IsWindowVisible(wintypes.HWND(hwnd)) \
-                and proceso in (None, pid.value):
+        if titulo in (None, texto.value) and proceso in (None, pid.value) \
+                and clase in (None, tipo.value) and user32.IsWindowVisible(wintypes.HWND(hwnd)):
             halladas.append(hwnd)
         return True
 
@@ -141,7 +143,8 @@ def preparar(carpeta):
         f.write(PEDIDO)
     with open(os.path.join(rutas.directorio_programa(), rutas.FICHERO_CONFIG), "w",
               encoding="utf-8") as f:
-        json.dump({"version": 7, "tema": "claro", "destino": carpeta, "extension": ".java"}, f)
+        json.dump({"version": 7, "tema": "claro", "destino": carpeta, "extension": ".java",
+                   "abrir_al_terminar": False}, f)
     return ficheros[0], copia
 
 
@@ -153,6 +156,7 @@ def manejar_dialogo(proceso, accion, nombre, captura):
     for nombre_corto in ("UIAutomationClient", "UIAutomationTypes"):     # solo están en la GAC
         clr.AddReference(nombre_corto + ", Version=4.0.0.0, Culture=neutral, "
                          "PublicKeyToken=31bf3856ad364e35")
+    from System import IntPtr
     from System.Windows.Automation import (
         AndCondition, AutomationElement, ControlType, InvokePattern, PropertyCondition,
         SelectionItemPattern, TreeScope,
@@ -164,10 +168,9 @@ def manejar_dialogo(proceso, accion, nombre, captura):
         return donde.FindFirst(ambito, AndCondition(*condiciones) if len(condiciones) > 1
                                else condiciones[0])
 
-    def el_dialogo():
-        return buscar(AutomationElement.RootElement, TreeScope.Descendants,
-                      ProcessId=int(proceso), ClassName="#32770")
-    dialogo = esperar(el_dialogo, "no sale el diálogo de carpeta", 30)
+    hwnd = esperar(lambda: ventanas(proceso=int(proceso), clase="#32770"),
+                   "no sale el diálogo de carpeta", 30)[0]
+    dialogo = AutomationElement.FromHandle(IntPtr(hwnd))
     if accion != "nada":
         fila = esperar(lambda: buscar(dialogo, TreeScope.Descendants, Name=nombre,
                                       ControlType=ControlType.ListItem), "no sale la carpeta", 30)
@@ -197,6 +200,54 @@ def comprobar_dialogo(app, capturas, carpeta):
         reloj.cancel()
         comprobar(f"el diálogo de carpeta, {accion}", elegida == esperada and otro.wait(30) == 0,
                   str(elegida))
+
+
+def comprobar_workspaces(js, capturas, carpeta):
+    """Con worktrees de git de verdad: el selector, extraer del activo y uno borrado."""
+    def git(*orden, en):
+        subprocess.run(["git", "-c", "user.name=prueba", "-c", "user.email=prueba@example.com",
+                        *orden], cwd=en, check=True, capture_output=True)
+    taller, mejora = os.path.join(carpeta, "taller"), os.path.join(carpeta, "taller-mejora")
+    os.makedirs(os.path.join(taller, "src"))
+    git("init", "-b", "main", en=taller)
+    with open(os.path.join(taller, "src", "Pieza.java"), "w", encoding="utf-8") as f:
+        f.write("// de main\n")
+    git("add", ".", en=taller)
+    git("commit", "-m", "uno", en=taller)
+    git("worktree", "add", "-b", "mejora", mejora, en=taller)
+    pieza = os.path.join(mejora, "src", "Pieza.java")
+    with open(pieza, "w", encoding="utf-8") as f:
+        f.write("// de mejora\n")
+
+    js('irA("extraer")')
+    js("ponerFormulario({...F, destino: %s, nombre_carpeta: '', lineas: "
+       "[{...lineaVacia(), ruta: %s, extensiones: '.java'}]}); 0"
+       % (json.dumps(carpeta), json.dumps(os.path.join(taller, "src"))))
+    esperar(lambda: not js('document.querySelector("#menu .selector").hidden'), "no sale el selector")
+    nombres = js('W.proyectos[0].workspaces.map((w) => w.nombre + ":" + w.rama).join()')
+    comprobar("detecta los worktrees de git", nombres == "taller:main,taller-mejora:mejora", nombres)
+    js("cambiarWorkspace(W.proyectos[0].workspaces[1].id); 0")
+    esperar(lambda: js("F.lineas[0].ruta") == os.path.dirname(pieza), "la línea no cambia de workspace")
+    time.sleep(1)
+    capturar(capturas, "codigo_workspaces")
+
+    copias = os.path.join(carpeta, "CopiaJAVA-taller-mejora")
+    js('document.querySelector(".extraer .pie .principal").click()')
+    esperar(lambda: js("hayDialogo()"), "no acaba de extraer")
+    capturar(capturas, "codigo_extraido")
+    js('document.querySelector("dialog .principal").click()')
+    with open(os.path.join(copias, "Pieza.java"), encoding="utf-8") as f:
+        comprobar("extrae del workspace activo, a su carpeta", f.read() == "// de mejora\n")
+
+    esperar(lambda: not js("ocupado"), "sigue ocupado")
+    git("worktree", "remove", "--force", mejora, en=taller)
+    js('irA("devolver", {carpetas: [%s]})' % json.dumps(copias))
+    esperar(lambda: js("actual") == "devolver" and js(
+        '[...document.querySelectorAll(".devolver .renglon")].map((r) => r.textContent).join()'
+        '.includes(t("estado.sin_workspace"))'), "no avisa de que su workspace ya no existe")
+    comprobar("avisa de que el workspace se ha borrado", not os.path.exists(mejora))
+    time.sleep(1)
+    capturar(capturas, "codigo_workspace_borrado")
 
 
 def guion(app, capturas, original, copia):
@@ -230,6 +281,7 @@ def guion(app, capturas, original, copia):
             comprobar(f"{donde}: lo devuelto, en Windows-1252 y con CRLF",
                       f.read() == PEDIDO.replace("\n", "\r\n").encode("cp1252"))
     comprobar("no se han acumulado diálogos", esperar(lambda: not js("hayDialogo()"), "diálogo") is True)
+    comprobar_workspaces(js, capturas, os.path.dirname(copia))
     cerrar(hwnd)
 
 
