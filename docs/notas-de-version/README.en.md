@@ -7,6 +7,7 @@ fixed and what to know before updating.
 
 | Version | Name | Date | |
 |---------|------|------|---|
+| [4.2.0](4.2.0.en.md) | “A Place for Every Branch” | December 22, 2026 | [Español](4.2.0.md) |
 | [4.1.0](4.1.0.en.md) | “Nothing Left Behind” | December 15, 2026 | [Español](4.1.0.md) |
 | [4.0.0](4.0.0.en.md) | “A New Interface” | December 7, 2026 | [Español](4.0.0.md) |
 | [3.0.0](3.0.0.en.md) | “Everything in Sight” | December 7, 2026 | [Español](3.0.0.md) |

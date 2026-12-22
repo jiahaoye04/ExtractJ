@@ -8,6 +8,7 @@ from unittest import mock
 
 from extractj import aplicar, puente_revision
 from extractj.registro import FICHERO_BASE, MARCADOR_GUARDADO, huella_fichero, leer_registro
+from extractj.revision import cambios_sin_devolver
 from tests.comun import CasoPuente, escribir, leer
 
 
@@ -349,6 +350,50 @@ class Actualizar(CasoRevision):
         self.puente.activar_carpeta("actualizar", otra, False)
         self.assertEqual(len(self.vista()["filas"]), 3)
         self.assertEqual(self.hacer("analizar_actualizar"), 3)
+
+    def actualizar(self, *respuestas):
+        self.respuestas = [*respuestas, "aceptar"]
+        return self.hacer("aplicar", "actualizar")
+
+    def test_lo_editado_despues_de_analizar_no_se_da_por_igual(self):
+        self.analizar()
+        mia = escribir(os.path.join(self.carpeta, "C.java"), "package p;\nmio\n")
+        self.actualizar()                    # C.java salía «Igual»: no se toca ni se apunta
+        self.assertEqual(leer(mia), b"package p;\nmio\n")
+        self.assertEqual(set(leer_registro(self.carpeta)[1]), {"A.java", "B.java"})
+        self.analizar()
+        self.actualizar()                    # ahora, con referencia, y editada otra vez tras analizar
+        self.analizar()
+        escribir(mia, "package p;\notra vez\n")
+        self.actualizar()
+        self.assertEqual(cambios_sin_devolver(self.carpeta), (1, 0))
+        self.puente.entrar_carpetas("devolver", [self.carpeta])
+        self.hacer("analizar_devolver")
+        self.assertEqual({f["fichero"]: f["marcado"] for f in self.puente.ver_revision(
+            "devolver", "pendientes")["filas"]}, {"C.java": True})
+
+    def test_avisa_antes_de_pisar_cambios_sin_devolver(self):
+        self.analizar()
+        self.actualizar()
+        mia = escribir(os.path.join(self.carpeta, "A.java"), "package p;\nmio\n")
+        for nombre in ("A.java", "B.java"):
+            escribir(self.original(nombre), "package p;\nnuevo\n")
+        self.analizar()
+        self.respuestas = ["cancelar"]
+        self.assertIsNone(self.hacer("aplicar", "actualizar"))
+        dialogo = self.dialogos[-1]
+        self.assertIn("A.java", dialogo["texto"])
+        self.assertNotIn("B.java", dialogo["texto"])
+        self.assertIn("se guarda una copia", dialogo["texto"])
+        self.assertEqual(dialogo["defecto"], "resto")
+        self.actualizar("resto")
+        self.assertEqual((leer(mia), leer(os.path.join(self.carpeta, "B.java"))),
+                         (b"package p;\nmio\n", b"package p;\nnuevo\n"))
+        self.puente._cfg.max_guardados = 0
+        self.actualizar("todas")
+        self.assertIn("No se guarda copia", self.dialogos[-2]["texto"])
+        self.assertEqual(self.dialogos[-2]["defecto"], "cancelar")
+        self.assertEqual(leer(mia), b"package p;\nnuevo\n")
 
     def test_actualizar_y_lo_que_queda_escrito(self):
         self.assertEqual(self.analizar(), 3)

@@ -1,5 +1,6 @@
 """Extraer: planificar, copiar, extraer encima de una carpeta que ya existía y deshacer si se cancela."""
 
+import contextlib
 import filecmp
 import json
 import os
@@ -11,14 +12,16 @@ from datetime import datetime
 from extractj.filtros import (
     aplicar_muestra, coincide_filtro, normalizar_filtros, pasa_filtros_carpeta, recorrer_ficheros,
 )
-from extractj.git import rama_git
+from extractj.git import raiz_git, rama_git
 from extractj.grupos import copiar_entrada, resumen_extensiones
 from extractj.registro import (
     FICHEROS_PROPIOS, FIRMA_PROGRAMA, MARCADOR_GUARDADO, SUFIJO_TEMPORAL, actualizar_base,
     borrar_carpeta, borrar_carpeta_guardada, copiar_con_huella, escribir_registro_origenes,
-    huella_fichero, leer_registro_completo,
+    huella_fichero, leer_registro_completo, raices_de_registro, registro_vacio,
 )
-from extractj.rutas import acortar, esta_dentro, nombre_carpeta, normalizar_ruta
+from extractj.rutas import (
+    acortar, directorio_programa, esta_dentro, nombre_carpeta, normalizar_ruta,
+)
 from extractj.tareas import AnalisisCancelado, comprobar_cancelado
 from extractj.textos import plural, tx
 
@@ -142,6 +145,16 @@ def carpeta_nueva(base, nombre):
     return carpeta
 
 
+def carpeta_libre(carpeta, vale):
+    """La primera de carpeta, carpeta_2, carpeta_3... que no exista o en la que ExtractJ
+    haya extraido antes y 'vale(ruta)'."""
+    candidata, sufijo = carpeta, 2
+    while os.path.lexists(candidata) and not (
+            leer_registro_completo(candidata) and vale(candidata)):
+        candidata, sufijo = "%s_%d" % (carpeta, sufijo), sufijo + 1
+    return candidata
+
+
 def guardar_sustituidos(items, destino, almacen, cancelar=None):
     """Copia al almacen lo que se va a sustituir en 'destino' y apunta en cada
     item la huella de lo guardado ('previa'). Devuelve la carpeta. Si falla (o
@@ -177,14 +190,14 @@ def guardar_sustituidos(items, destino, almacen, cancelar=None):
     return carpeta
 
 
-def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
+def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None, borradas=()):
     """Ejecuta un plan ya decidido, sin vaciar la carpeta.
 
     Primero se guarda todo lo que se va a sustituir; si no se puede, no se toca
     nada. Cada fichero se copia a un temporal y se renombra, asi nunca hay uno a
     medio escribir. Si se cancela, o salta algo inesperado, se borra lo creado y
     se restaura lo sustituido. El registro y la base se escriben al final, asi
-    que hasta entonces siguen como estaban.
+    que hasta entonces siguen como estaban. 'borradas', como en raices_de_registro.
 
     Devuelve un dict con las listas de items 'nuevos', 'sustituidos',
     'identicos', 'mantenidos' y 'fallidos', la 'copia' de lo sustituido ('' si no
@@ -199,9 +212,10 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
                  "fallidos": list(por_accion.get("imposible", [])),
                  "sin_restaurar": [], "error_registro": None}
     sustituir = por_accion.get("sustituir", [])
-    cache = {}
+    cache, cache_raices = {}, {}
     for item in plan:
-        item["rama"] = rama_git(os.path.dirname(item["origen"]), cache)
+        carpeta = os.path.dirname(item["origen"])
+        item["rama"], item["raiz"] = rama_git(carpeta, cache), raiz_git(carpeta, cache_raices)
     try:
         if sustituir:
             if avisar:
@@ -230,21 +244,24 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None):
         resultado["copia"] = ""
 
     # Registro y base: se suman a lo que hubiera.
-    registro = leer_registro_completo(destino) or {"origenes": {}, "huellas": {}, "ramas": {}}
+    registro = leer_registro_completo(destino) or registro_vacio()
+    raices = raices_de_registro(registro, borradas)
     origenes, huellas, ramas = (registro["origenes"], registro["huellas"],
                                 registro["ramas"])
     bases = {}
     for item in resultado["nuevos"] + resultado["sustituidos"] + resultado["identicos"]:
         nombre = item["nombre"]
         origenes[nombre], huellas[nombre] = item["origen"], item["huella"]
-        ramas[nombre] = item["rama"]
+        ramas[nombre], raices[nombre] = item["rama"], item["raiz"]
         bases[nombre] = os.path.join(destino, nombre)
     for item in resultado["mantenidos"]:
         # No se ha tocado, asi que lo que hubiera apuntado sigue valiendo. Si no
         # habia nada, al menos ya se sabe de donde viene.
-        origenes.setdefault(item["nombre"], item["origen"])
+        if item["nombre"] not in origenes:
+            origenes[item["nombre"]], raices[item["nombre"]] = item["origen"], item["raiz"]
     try:
-        escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=True)
+        escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=True,
+                                   raices=raices)
         actualizar_base(destino, bases)
     except OSError as error:
         resultado["error_registro"] = str(error)
@@ -306,17 +323,21 @@ def _deshacer_encima(destino, resultado):
 # en que anda. Devuelven un dict con copiados, total, destino y, si no se cancela,
 # fallidos, guardado, error_guardado, error_registro, ramas y encima.
 
-def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisar, decir):
+def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisar, decir,
+                      del_usuario=False):
     """Extraccion en una carpeta de ExtractJ, nueva o vaciada antes. Lanza OSError
-    si no se puede preparar la carpeta. 'almacen' es None si no se guardan copias."""
+    si no se puede preparar la carpeta. 'almacen' es None si no se guardan copias. Con
+    'del_usuario' la carpeta cuenta como suya, aunque se cree ahora: no se vaciara nunca."""
     if vaciar:
         borrar_carpeta(destino)
+    superior = os.path.dirname(destino)
+    crear_superior = not os.path.isdir(superior)
     os.makedirs(destino)                 # si ha aparecido entretanto, no es nuestra
 
     fallidos = []
     contenido = []                       # para el marcador de la copia guardada
-    origenes, huellas, ramas = {}, {}, {}
-    cache_ramas = {}
+    origenes, huellas, ramas, raices = {}, {}, {}, {}
+    cache_ramas, cache_raices = {}, {}
     try:
         for indice, (ruta, nombre) in enumerate(nombres_de_extraccion(ficheros), start=1):
             comprobar_cancelado(cancelar)
@@ -324,6 +345,7 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
                 huellas[nombre] = copiar_con_huella(ruta, os.path.join(destino, nombre))
                 origenes[nombre] = ruta
                 ramas[nombre] = rama_git(os.path.dirname(ruta), cache_ramas)
+                raices[nombre] = raiz_git(os.path.dirname(ruta), cache_raices)
                 contenido.append(ficha(nombre, ruta))
             except OSError:
                 fallidos.append(nombre)
@@ -333,6 +355,9 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
         # Lo copiado a medias no sirve. Se borra la carpeta, que la acaba de
         # crear esta misma funcion.
         borrar_carpeta(destino, ignore_errors=True)
+        if crear_superior:
+            with contextlib.suppress(OSError):
+                os.rmdir(superior)
         return {"copiados": len(origenes), "total": len(ficheros), "destino": destino,
                 "cancelado": tx("extraer.cancelada_borrada", destino=destino)}
 
@@ -341,7 +366,8 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
     error_registro = None
     decir(tx("extraer.guardando_registro"))
     try:
-        escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=False)
+        escribir_registro_origenes(destino, origenes, huellas, ramas,
+                                   preexistente=del_usuario, raices=raices)
         actualizar_base(destino, {n: os.path.join(destino, n) for n in origenes},
                         conservar=False)
     except OSError as error:
@@ -357,10 +383,11 @@ def extraer_en_limpio(ficheros, destino, rutas, almacen, vaciar, cancelar, avisa
             "encima": None, "ramas": sorted({r for r in ramas.values() if r})}
 
 
-def extraer_sin_vaciar(plan, destino, rutas, almacen, guardar, cancelar, avisar, decir):
+def extraer_sin_vaciar(plan, destino, rutas, almacen, guardar, cancelar, avisar, decir,
+                       borradas=()):
     """Extraccion encima de una carpeta que ya existia, con el plan ya decidido.
     Lo sustituido va siempre a 'almacen'; la copia de la extraccion, si 'guardar'."""
-    hecho = extraer_encima(plan, destino, almacen, cancelar, avisar)
+    hecho = extraer_encima(plan, destino, almacen, cancelar, avisar, borradas)
     copiados = len(hecho["nuevos"]) + len(hecho["sustituidos"])
     resultado = {"copiados": copiados, "total": len(plan), "destino": destino, "cancelado": ""}
     if hecho["cancelado"]:
@@ -418,7 +445,8 @@ def guardar_copia(destino, almacen, rutas, contenido, items=None):
             escribir_registro_origenes(
                 carpeta, {i["nombre"]: i["origen"] for i in items},
                 {i["nombre"]: i["huella"] for i in items},
-                {i["nombre"]: i["rama"] for i in items}, preexistente=False)
+                {i["nombre"]: i["rama"] for i in items}, preexistente=False,
+                raices={i["nombre"]: i["raiz"] for i in items})
             actualizar_base(carpeta, {i["nombre"]: os.path.join(carpeta, i["nombre"])
                                       for i in items}, conservar=False)
         with open(os.path.join(carpeta, MARCADOR_GUARDADO), "w", encoding="utf-8") as f:
@@ -446,6 +474,8 @@ def error_destino(destino, rutas, almacen):
     """Por que no se puede extraer en 'destino', o '' si se puede."""
     if os.path.lexists(destino) and not os.path.isdir(destino):
         return tx("extraer.error_destino_fichero", ruta=destino)
+    if normalizar_ruta(destino) == normalizar_ruta(directorio_programa()):
+        return tx("extraer.error_destino_programa", ruta=destino)
     for entrada in rutas:
         if esta_dentro(destino, entrada["ruta"]):
             return tx("extraer.error_destino_dentro", ruta=entrada["ruta"])

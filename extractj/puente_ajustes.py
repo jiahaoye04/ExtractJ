@@ -79,6 +79,7 @@ class PuenteAjustes:
             "ignorados": [{**e, "indice": i} for i, e in enumerate(cfg.ignorados)],
             "abrir_al_terminar": cfg.abrir_al_terminar,
             "sustituir_al_cargar": cfg.sustituir_al_cargar,
+            "respetar_formato": cfg.respetar_formato,
         }
 
     def cambiar_ajuste(self, tarea, clave, valor):
@@ -89,13 +90,19 @@ class PuenteAjustes:
         error = getattr(self, "_poner_" + clave)(tarea, valor) or ""
         self._guardar()
         with self._cerrojo:
-            return {"ajustes": self._ajustes(), "grupos": self._grupos(), "error": error}
+            return {"ajustes": self._ajustes(), "grupos": self._grupos(),
+                    "workspaces": self._ver_workspaces(), "error": error}
 
     def _poner_abrir_al_terminar(self, _tarea, valor):
         self._cfg.abrir_al_terminar = bool(valor)
 
     def _poner_sustituir_al_cargar(self, _tarea, valor):
         self._cfg.sustituir_al_cargar = bool(valor)
+
+    def _poner_respetar_formato(self, _tarea, valor):
+        self._cfg.respetar_formato = bool(valor)
+        self._cambios.clear()                # la marca de los recientes depende de esto
+        self._repasar_formato()
 
     def _borrar_si_acepta(self, tarea, cuantas):
         return not cuantas or tarea.confirmar(

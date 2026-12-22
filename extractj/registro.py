@@ -1,17 +1,20 @@
 """Lo que ExtractJ deja en cada carpeta: registro de orígenes, huellas, texto base y marcador de las copias guardadas."""
 
+import codecs
 import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import zipfile
 import zlib
 from datetime import datetime
 
+from extractj.git import hay_workspace, raiz_de_original
 from extractj.nombres import es_nombre_automatico
-from extractj.rutas import nombre_carpeta
+from extractj.rutas import esta_dentro, nombre_carpeta
 
 # Fichero que ExtractJ deja dentro de cada copia guardada. Ademas de listar el
 # contenido, es la firma que autoriza a borrarla: sin el, el borrado
@@ -100,6 +103,8 @@ def leer_registro_completo(carpeta):
                     si ha cambiado la copia, el original o los dos. El formato 1
                     (de la 2.1) no la trae: se lee con huellas vacias.
     ramas        = {nombre del fichero: rama de git del original en ese momento}
+    raices       = {nombre del fichero: raiz del repositorio o worktree del original}.
+                   Hasta el formato 3 no va: raices_de_registro la deduce.
     preexistente = True si la carpeta no la creo ExtractJ, False si la creo, None
                    si el registro es anterior a la 3.0 y no lo dice.
     """
@@ -111,13 +116,43 @@ def leer_registro_completo(carpeta):
     if not isinstance(datos, dict) or datos.get("programa") != FIRMA_PROGRAMA:
         return None
     registro = {}
-    for clave in ("origenes", "huellas", "ramas"):
+    for clave in ("origenes", "huellas", "ramas", "raices"):
         bruto = datos.get(clave)
         registro[clave] = {str(k): str(v) for k, v in bruto.items() if k and v} \
             if isinstance(bruto, dict) else {}
     preexistente = datos.get("carpeta_preexistente")
     registro["preexistente"] = preexistente if isinstance(preexistente, bool) else None
     return registro
+
+
+def registro_vacio():
+    return {"origenes": {}, "huellas": {}, "ramas": {}, "raices": {}, "preexistente": None}
+
+
+def raices_de_registro(registro, borradas=()):
+    """{nombre: raiz} de los que vienen de un repositorio. Lo que no este apuntado se
+    deduce subiendo desde el original.
+
+    'borradas' son las raices conocidas que ya no estan en el disco. Subiendo no se dan
+    con ellas: si el worktree estaba dentro de otro repositorio saldria ese, y se
+    ofreceria recrear sus carpetas alli."""
+    cache, raices, hallada = {}, {}, {}
+    borradas = sorted(borradas, key=len)         # de fuera hacia dentro: gana la mas cercana
+    for nombre, original in registro["origenes"].items():
+        raiz = registro["raices"].get(nombre)
+        if not raiz or not esta_dentro(original, raiz):
+            raiz = raiz_de_original(original, registro["ramas"].get(nombre, ""), cache)
+            clave = os.path.dirname(original), raiz
+            if clave not in hallada:
+                for borrada in borradas:
+                    if esta_dentro(original, borrada) and (
+                            not hay_workspace(raiz) or esta_dentro(borrada, raiz)):
+                        raiz = borrada
+                hallada[clave] = raiz
+            raiz = hallada[clave]
+        if raiz:
+            raices[nombre] = raiz
+    return raices
 
 
 def leer_registro(carpeta):
@@ -150,15 +185,16 @@ def es_preexistente(carpeta):
 
 
 def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
-                               preexistente=None):
-    """Escribe el registro. Lo que no se indica se conserva: las huellas y las
-    ramas de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
+                               preexistente=None, raices=None):
+    """Escribe el registro. Lo que no se indica se conserva: las huellas, las ramas
+    y las raices de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
     if preexistente is None:
         preexistente = es_preexistente(carpeta)
-    if huellas is None or ramas is None:
-        previo = leer_registro_completo(carpeta) or {"huellas": {}, "ramas": {}}
+    if huellas is None or ramas is None or raices is None:
+        previo = leer_registro_completo(carpeta) or registro_vacio()
         huellas = previo["huellas"] if huellas is None else huellas
         ramas = previo["ramas"] if ramas is None else ramas
+        raices = previo["raices"] if raices is None else raices
 
     def ordenado(valores):
         return dict(sorted(((k, v) for k, v in valores.items() if k in origenes and v),
@@ -166,12 +202,13 @@ def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
 
     datos = json.dumps({
         "programa": FIRMA_PROGRAMA,
-        "version": 3,
+        "version": 4,
         "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
         "carpeta_preexistente": bool(preexistente),
         "origenes": ordenado(origenes),
         "huellas": ordenado(huellas),
         "ramas": ordenado(ramas),
+        "raices": ordenado(raices),
     }, indent=2, ensure_ascii=False)
     with escritura_atomica(os.path.join(carpeta, REGISTRO_ORIGENES)) as f:
         f.write(datos.encode("utf-8"))
@@ -223,6 +260,124 @@ def decodificar_texto(datos):
     return None
 
 
+def _codificacion(datos):
+    """'utf-8', 'cp1252' o '' si es todo ASCII sin BOM y no se puede saber. Solo para
+    lo que decodificar_texto da por texto."""
+    if datos.startswith(codecs.BOM_UTF8):
+        return "utf-8"
+    if datos.isascii():
+        return ""
+    try:
+        datos.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "cp1252"
+
+
+def _salto(datos):
+    """b"\\r\\n" o b"\\n" si todos los saltos son ese; None si se mezclan o no hay."""
+    crlf = datos.count(b"\r\n")
+    lf, cr = datos.count(b"\n") - crlf, datos.count(b"\r") - crlf
+    if cr or bool(crlf) == bool(lf):
+        return None
+    return b"\r\n" if crlf else b"\n"
+
+
+def _lineas_raras(datos):
+    """Las lineas con algo que no es ASCII."""
+    return {linea for linea in re.split(rb"[\r\n]+", datos) if not linea.isascii()}
+
+
+def _codificacion_declarada(datos):
+    """La que el propio fichero dice que usa (XML, JSP, HTML o CSS), o ''. Solo se mira
+    donde es una declaracion: el mismo texto dentro de un .java no significa nada."""
+    cabeza = datos.removeprefix(codecs.BOM_UTF8)[:8192].lstrip()
+    if cabeza.startswith(b"<?xml"):
+        patrones = [rb"<\?xml[^>]*?\sencoding\s*=\s*[\"']([\w.:-]+)"]
+    elif cabeza.startswith(b"@charset"):
+        patrones = [rb"@charset\s+[\"']([\w.:-]+)"]
+    elif not cabeza.startswith(b"<"):
+        return ""
+    elif b"<%" in cabeza:                # en un JSP, <meta> habla de la respuesta
+        patrones = [rb"<%@[^%]*?\bpageEncoding\s*=\s*[\"']([\w.:-]+)",
+                    rb"<%@[^%]*?\bcontentType\s*=\s*[\"'][^\"']*?charset\s*=\s*([\w.:-]+)"]
+    else:
+        patrones = [rb"<meta\b[^>]*?\bcharset\s*=\s*[\"']?([\w.:-]+)"]
+    for patron in patrones:
+        dicha = re.search(patron, cabeza, re.I)
+        if dicha:
+            nombre = dicha.group(1).decode("ascii", "replace").lower()
+            try:
+                return codecs.lookup(nombre).name
+            except LookupError:
+                return nombre
+    return ""
+
+
+def con_formato_de(original, copia):
+    """(bytes, no_caben): el texto de 'copia' con la codificacion, el BOM y los saltos
+    de linea de 'original'. Los dos son bytes. Lo que no es texto vuelve tal cual.
+
+    'no_caben' son los caracteres que no existen en la codificacion del original,
+    [(caracter, linea)] con la primera linea de cada uno. Si hay alguno, los bytes van
+    en UTF-8: nunca se convierte a medias. Quien llama decide si los usa.
+
+    Lo que no se puede saber del original se deja como venga en la copia: la
+    codificacion si es todo ASCII, y los saltos si se mezclan o no hay. El salto final
+    es contenido: manda la copia.
+
+    Si la copia declara otra codificacion que el original (encoding="..." en un XML,
+    pageEncoding en un JSP...), el cambio es a proposito: va con la de la copia. Con la
+    del original, el fichero diria una y llevaria otra, y no se podria abrir.
+    """
+    texto = decodificar_texto(copia)
+    if not original or texto is None or decodificar_texto(original) is None:
+        return copia, []
+    codificacion, no_caben = _codificacion(original), {}
+    if codificacion == "cp1252" and _lineas_raras(copia) & _lineas_raras(original):
+        # Un cp1252 puede parecer UTF-8 por casualidad ("Ã±"). Si comparten una linea
+        # con tildes byte a byte, la copia no ha cambiado de codificacion.
+        with contextlib.suppress(UnicodeDecodeError):
+            texto = copia.decode("cp1252")
+    if _codificacion_declarada(original) != _codificacion_declarada(copia):
+        datos = copia
+    elif not codificacion:
+        datos = copia.removeprefix(codecs.BOM_UTF8)
+    else:
+        try:
+            datos = texto.encode(codificacion)
+        except UnicodeEncodeError:
+            datos = texto.encode("utf-8")
+            for numero, linea in enumerate(re.split(r"\r\n|\r|\n", texto), start=1):
+                for caracter in linea:
+                    if not caracter.isascii() and caracter not in no_caben:
+                        try:
+                            caracter.encode(codificacion)
+                        except UnicodeEncodeError:
+                            no_caben[caracter] = numero
+        if original.startswith(codecs.BOM_UTF8):
+            datos = codecs.BOM_UTF8 + datos
+    salto = _salto(original)
+    if salto:
+        datos = datos.replace(b"\r\n", b"\n").replace(b"\n", salto)
+    return datos, list(no_caben.items())
+
+
+def leer_con_formato(copia, original):
+    """con_formato_de con dos rutas: (bytes, no_caben), o (None, []) si alguno no se
+    puede leer, es binario o es demasiado grande. Entonces se copia tal cual."""
+    bytes_copia, bytes_original = leer_texto_pequeno(copia), leer_texto_pequeno(original)
+    if bytes_copia is None or bytes_original is None:
+        return None, []
+    return con_formato_de(bytes_original, bytes_copia)
+
+
+def solo_cambia_el_formato(copia, original):
+    """True si devolver la copia, respetando el formato, dejaria el original igual."""
+    datos = leer_con_formato(copia, original)[0]
+    return datos is not None and hashlib.sha1(datos).hexdigest() == huella_fichero(original)
+
+
 def leer_texto_pequeno(ruta):
     """Los bytes de un fichero si es texto y no pasa de MAX_BYTES_TEXTO."""
     try:
@@ -235,18 +390,32 @@ def leer_texto_pequeno(ruta):
     return datos
 
 
-def leer_base(carpeta, nombre, huella):
+def abrir_bases(carpeta):
+    """El fichero de textos base, para leer muchos con leer_base sin abrirlo cada vez, o
+    None. Hay que cerrarlo."""
+    try:
+        return zipfile.ZipFile(os.path.join(carpeta, FICHERO_BASE))
+    except (OSError, zipfile.BadZipFile):
+        return None
+
+
+def leer_base(carpeta, nombre, huella, abiertas=None):
     """Los bytes del texto base de un fichero, o None si no hay.
 
     Solo vale si coincide con la huella del registro: si la carpeta la ha
     tocado despues una version anterior a la 3.0, el registro avanza y la base
     no, y comparar con una base vieja enganaria."""
+    bases = abiertas or abrir_bases(carpeta)
+    if bases is None:
+        return None
     try:
-        with zipfile.ZipFile(os.path.join(carpeta, FICHERO_BASE)) as z:
-            datos = z.read(nombre)
+        datos = bases.read(nombre)
     except (OSError, KeyError, zipfile.BadZipFile, zlib.error, RuntimeError,
             NotImplementedError, EOFError):
         return None
+    finally:
+        if not abiertas:
+            bases.close()
     return datos if hashlib.sha1(datos).hexdigest() == huella else None
 
 

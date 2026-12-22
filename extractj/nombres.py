@@ -8,6 +8,7 @@ PREFIJO_CARPETA = "Copia"
 SUFIJO_MIXTO = "MIXTO"
 SUFIJO_TODO = "TODO"
 MARCA_EXTENSION = "{EXT}"    # en un nombre propio, se cambia por el sufijo
+MARCA_WORKSPACE = "{WS}"     # y esta, por el workspace; en el principal se queda vacia
 NOMBRES_RESERVADOS = ({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
                       | {d + n for d in ("COM", "LPT") for n in "123456789\u00b9\u00b2\u00b3"})
 
@@ -103,14 +104,26 @@ def sufijo_extension(rutas):
     return SUFIJO_MIXTO
 
 
-def nombre_carpeta_destino(rutas, personalizado=""):
+def limpiar_nombre(nombre):
+    """Un nombre de workspace, como trozo de un nombre de carpeta de Windows."""
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "-", nombre).strip(" .-_")
+
+
+def nombre_carpeta_destino(rutas, personalizado="", workspace=""):
     """Nombre de la carpeta de extraccion. Sin nombre propio, el automatico
-    ('CopiaJAVA'); con el, se sustituye {EXT} por ese mismo sufijo."""
+    ('CopiaJAVA', o 'CopiaJAVA-feature' si no es el workspace principal); con el, se
+    sustituye {EXT} por ese mismo sufijo y {WS} por el workspace. Si {WS} se queda vacia,
+    se van con ella los separadores que sobran."""
     personalizado = (personalizado or "").lstrip()
+    if personalizado and not workspace and MARCA_WORKSPACE in personalizado.upper():
+        marca = re.escape(MARCA_WORKSPACE)
+        personalizado = re.sub(r"^(?:%s[-_ ]*)+|[-_ ]*%s" % (marca, marca), "", personalizado,
+                               flags=re.I)
     if not personalizado:
-        return PREFIJO_CARPETA + sufijo_extension(rutas)
-    return re.sub(re.escape(MARCA_EXTENSION), sufijo_extension(rutas), personalizado,
-                  flags=re.I)
+        return PREFIJO_CARPETA + sufijo_extension(rutas) + ("-" + workspace if workspace else "")
+    for marca, valor in ((MARCA_EXTENSION, sufijo_extension(rutas)), (MARCA_WORKSPACE, workspace)):
+        personalizado = re.sub(re.escape(marca), lambda _: valor, personalizado, flags=re.I)
+    return personalizado
 
 
 def error_nombre_carpeta(nombre):

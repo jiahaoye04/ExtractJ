@@ -28,6 +28,10 @@ body {
   background: var(--acento); transform: scaleY(0); transition: transform .18s ease-out;
 }
 #menu button[aria-current]::before { transform: none; }
+#menu .selector { height: 50px; margin-bottom: 8px; border: 1px solid var(--borde); background: var(--superficie); padding: 0 11px; }
+#menu .selector > span:last-child { min-width: 0; line-height: 1.3; }
+#menu .selector > span:last-child > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#menu .selector .titulo { font-weight: 600; }
 #menu .resorte { flex: 1; }
 #menu .version { padding: 6px 12px 0; font-size: 12px; color: var(--texto_tenue); }
 .ocupado #menu { opacity: .5; }
@@ -121,7 +125,7 @@ input[type=checkbox]:checked::before { opacity: 1; }
 .interruptor[aria-checked=true]::after { transform: translateX(20px); background: var(--acento_texto); }
 
 .etiquetado { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.etiquetado > span { font-size: 12.5px; color: var(--texto_tenue); }
+.etiquetado > span, .con_modo { font-size: 12.5px; color: var(--texto_tenue); }
 .etiquetado .control { min-width: 0; }
 .etiquetado > input { flex: none; }
 
@@ -174,6 +178,7 @@ dialog footer .boton { min-width: 96px; }
 .origen .casilla { flex: none; font-size: 13px; }
 .resumen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resumen.con_filtros { color: var(--acento); }
+.nota_workspace { flex: none; font-size: 12.5px; color: var(--estado_aviso); }
 .bajo_lineas { display: flex; align-items: center; gap: 14px; padding: 10px 12px; }
 .grupo { display: flex; align-items: center; gap: 4px; padding: 5px 8px; }
 .grupo + .grupo { border-top: 1px solid var(--borde); }
@@ -191,10 +196,12 @@ dialog footer .boton { min-width: 96px; }
 .pie .campos { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 14px; }
 .ocupado .pie .campos, .ocupado .extraer > .cuerpo { opacity: .55; }
 .pie .destino { flex: 2; }
+.con_modo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.con_modo select { height: 24px; padding: 0 2px 0 7px; font-size: 12.5px; color: var(--texto); }
 .pie .etiquetado:not(.destino) { flex: 1; min-width: 130px; }
 .pie .abrir { display: flex; align-items: center; gap: 9px; min-height: 32px; font-size: 13px; max-width: 175px; line-height: 1.25; }
 .pie .abajo { margin-top: 9px; align-items: center; min-height: 19px; }
-.aviso_destino { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aviso_destino { flex: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aviso_destino .ruta { color: var(--texto); }
 .estado { font-size: 12.5px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .contador { font-size: 12.5px; color: var(--texto_tenue); font-variant-numeric: tabular-nums; }
@@ -244,6 +251,11 @@ dialog footer .boton { min-width: 96px; }
 .contextual:popover-open { display: flex; flex-direction: column; }
 .contextual button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 5px; background: none; text-align: left; outline-offset: -2px; }
 .contextual button:hover:enabled, .contextual button:focus { background: var(--boton_activo); }
+.contextual .rotulo { padding: 6px 12px 2px; }
+.contextual .dos_lineas { display: grid; padding: 5px 0; max-width: 340px; }
+.contextual .dos_lineas > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contextual [role=menuitemradio] { position: relative; }
+.contextual [aria-checked=true]::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--acento); }
 .contextual hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--borde); }
 
 /* ---------------------------------------------------- devolver y actualizar */
@@ -265,7 +277,7 @@ dialog footer .boton { min-width: 96px; }
 .a_actualizar { display: grid; grid-template-columns: minmax(0, 1fr) 210px auto; gap: 8px 12px; align-items: end; }
 .a_actualizar .aviso_destino { grid-column: 1 / -1; }
 .recortada { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.franja { margin-bottom: 8px; padding: 7px 14px; border: 1px solid var(--aviso_borde); border-radius: 6px; background: var(--aviso_fondo); color: var(--aviso_texto); white-space: pre-wrap; font-size: 13px; }
+.franja { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 8px; padding: 7px 14px; border: 1px solid var(--aviso_borde); border-radius: 6px; background: var(--aviso_fondo); color: var(--aviso_texto); white-space: pre-wrap; font-size: 13px; }
 .pestanas, .segmentos { display: flex; flex-wrap: wrap; gap: 4px; }
 .pestanas { margin-bottom: 8px; }
 .pestanas button, .segmentos button { min-height: 30px; padding: 2px 12px; border: 1px solid transparent; border-radius: 15px; background: none; transition: background-color .12s; }
@@ -274,6 +286,7 @@ dialog footer .boton { min-width: 96px; }
 .pestanas button.vacia:not([aria-selected=true]) { color: var(--texto_tenue); }
 .pestanas .cuenta { margin-left: 6px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .segmentos button[aria-disabled=true] { opacity: .45; }
+.conmutador { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
 .revision > .reparto { flex: 1 0 300px; min-height: 0; display: flex; flex-direction: column; }
 .reparto > .tabla { flex: var(--tabla) 1 0; min-height: 98px; }
 .reparto > .diferencias { flex: var(--panel) 1 0; min-height: 110px; display: flex; flex-direction: column; }
@@ -343,8 +356,11 @@ input[type=radio] { accent-color: var(--acento); flex: none; }
 .temas .muestra b { width: 62%; } .temas .muestra s { width: 42%; opacity: .5; }
 .temas .muestra i { position: absolute; left: 0; right: 35%; bottom: 0; height: 5px; }
 .temas button[aria-checked=true] .muestra { outline: 2px solid var(--acento); outline-offset: 2px; }
+.acerca { display: flex; align-items: center; gap: 14px; padding: 26px 4px 8px; }
+.acerca img { width: 64px; height: 64px; image-rendering: pixelated; }     /* pixel art: sin suavizar */
 .raiz { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px 4px 16px; border-top: 1px solid var(--borde); }
 .raiz .ruta { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nombre_workspace { width: 190px; flex: none; }
 
 @media (max-width: 1020px) {
   body { grid-template-columns: 54px minmax(0, 1fr); }

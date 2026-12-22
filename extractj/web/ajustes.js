@@ -4,6 +4,7 @@ async function ponerAjuste(clave, valor) {
   const r = await lanzar("cambiar_ajuste", [clave, valor]).fin;
   if (!r) return "";
   A = r.ajustes;
+  ponerWorkspaces(r.workspaces);
   ponerGrupos(r.grupos);
   refrescar();
   return r.error;
@@ -134,16 +135,22 @@ VISTAS.ajustes = {
         fila(t("ajustes.max_recientes"), t("ajustes.max_recientes_pista"), numeroAjuste("max_recientes", 1, () => A.tope_recientes, t("ajustes.max_recientes"))),
         fila(t("ajustes.max_guardados"), t("ajustes.max_guardados_pista"), numeroAjuste("max_guardados", 0, () => A.max_recientes, t("ajustes.max_guardados"))),
         carpetaAjuste("carpeta_guardados", t("ajustes.almacen"), () => A.almacen, "ajustes.almacen_defecto", t("ajustes.almacen_restaurar")))),
+      apartado("devolver", t("ajustes.devolver"), tarjeta(
+        fila(t("ajustes.respetar_formato"), t("ajustes.respetar_formato_pista"),
+          interruptor(() => A.respetar_formato, (v) => ponerAjuste("respetar_formato", v), t("ajustes.respetar_formato"))))),
       apartado("devoluciones", t("ajustes.devoluciones"), tarjeta(
         h("div", { className: "bloque pista" }, t("ajustes.devoluciones_pista")),
         fila(t("ajustes.dias"), null, numeroAjuste("devoluciones_dias", 1, () => A.tope_dias, t("ajustes.dias"), t("ajustes.unidad_dias"))),
         fila(t("ajustes.maximo"), t("ajustes.maximo_pista"), numeroAjuste("devoluciones_max", 1, () => A.tope_devoluciones, t("ajustes.maximo"), t("ajustes.unidad_copias"))))),
       apartado("ignorados", t("ajustes.ignorados"), tarjeta(ignoradosAjuste())),
       apartado("busqueda", t("ajustes.busqueda"), tarjeta(raicesAjuste())),
+      apartado("workspaces", t("ajustes.workspaces"), tarjeta(workspacesAjuste())),
       apartado("constante", t("ajustes.constante"), tarjeta(
         h("div", { className: "bloque pista" }, t("ajustes.constante_pista")),
         nombreConstante(),
-        carpetaAjuste("constante_base", t("ajustes.constante_base"), () => A.constante_base_real, "ajustes.constante_base_defecto", t("ajustes.constante_restaurar")))))];
+        carpetaAjuste("constante_base", t("ajustes.constante_base"), () => A.constante_base_real, "ajustes.constante_base_defecto", t("ajustes.constante_restaurar")))),
+      h("div", { className: "acerca" }, h("img", { src: D.logo, alt: "" }),
+        h("div", {}, h("strong", {}, D.nombre), h("div", { className: "pista" }, t("ajustes.version", { version: D.version })))))];
   },
   async entrar({ en } = {}) {
     A = await pedir("ajustes");           // la Constante depende del destino de Extraer

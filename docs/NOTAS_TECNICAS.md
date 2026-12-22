@@ -1231,7 +1231,7 @@ Sin fecha:
 - Devolver y Actualizar solo miran el primer nivel de la carpeta de copias.
 - Al deshacer solo una parte, la devolución queda como deshecha y el resto no se puede
   restaurar desde el historial. Ya pasaba en la 3.0.
-- Al ejecutarlo desde el código, el icono es el de Python.
+- ~~Al ejecutarlo desde el código, el icono es el de Python.~~ Hecho en la 4.2.
 - Al restaurar una ventana abierta maximizada, crece unos píxeles (8×25 en la prueba).
   Parece cosa de WinForms con monitores de distinta escala, sin confirmar.
 
@@ -1359,3 +1359,173 @@ casillas con su fuente).
 - Ignorar en *Actualizar carpeta* (de momento, solo en *Devolver*).
 - La selección múltiple podría servir también para *Elegir carpeta…* de varios
   ficheros a la vez.
+
+---
+
+## 4.2.0 · 2026-12-22 — Cada rama, su sitio
+
+Cambiar de rama es cambiar de carpeta para quien usa `git worktree`, y cada favorito
+llevaba la ruta completa: solo servía para una. Esta versión hace que ExtractJ entienda
+que varias carpetas son el mismo repositorio. De paso, *Devolver* deja de cambiar el
+formato de los originales, la carpeta de destino puede ser la elegida y hay logo.
+
+### Workspaces: el modelo
+
+- **Workspace**: `{id, nombre, raiz, manual}`. La raíz es la carpeta que contiene `.git`,
+  y el id sale de su ruta. **Proyecto**: la carpeta común de git. El activo es por
+  proyecto.
+- `git.py` no ejecuta git: lee `.git` (carpeta o fichero), `commondir` y
+  `worktrees/*/gitdir`. Desde git 2.48 esas rutas pueden ser relativas: se resuelven
+  respecto a la carpeta del fichero que las contiene. Un submódulo no cuenta.
+- `Workspaces.buscar()` lee el disco sin cambiar nada, y puede ir en un hilo; `poner()`
+  apunta lo encontrado. Hasta la primera búsqueda (`listo`) no se anota ninguna ruta.
+- Las raíces se comparan **por carpetas**, no por texto: `proyecto` es prefijo de
+  `proyecto-feature`.
+- Cada ruta de un grupo gana `proyecto` y `relativa`, y **conserva `ruta`** como última
+  conocida: así la 4.1 abre un `config.json` de la 4.2.
+- `clave_rutas()` y `clave_completa()` usan proyecto + relativa, y la estrella se enciende
+  en cualquier workspace. `clave_reciente()` sigue con la ruta absoluta: una fila por
+  workspace.
+- Los borrados se recuerdan (30 como mucho, y siempre los manuales o con nombre propio)
+  para saber de quién eran las copias.
+
+**El primer activo.** Con el principal de serie, quien ya tenía favoritos por rama abría la
+4.2 y extraía `main` sin querer. `estrenar_activos()` elige el del reciente más nuevo del
+proyecto y lo apunta.
+
+### Favoritos gemelos
+
+Dos favoritos que eran el mismo en dos ramas coinciden al convertirlos. No se fusionan. Pero
+al cargar uno, su ruta pasa a ser la del activo, y al guardar el desempate por ruta elegía
+el otro: se sobrescribía el que no era. El formulario lleva ahora el id del último favorito
+cargado, y ese gana. Al guardar un gemelo se conserva su ruta completa: con las dos iguales,
+`_fusionar_favoritos_repetidos()` los juntaría al volver a abrir.
+
+### Una carpeta por workspace
+
+El nombre automático lleva el del workspace detrás, salvo en el principal. La red de
+seguridad no mira el nombre, sino el **registro**: si en la carpeta hay copias de otra raíz,
+no se vacía ni se copia encima sin preguntar.
+
+### Devolver
+
+- El registro (versión 4) guarda `raices` `{fichero: raíz}`. En los antiguos se deducen con
+  `raices_de_registro()`: primero, si el original cae en un workspace conocido que ya no
+  está; si no, subiendo hasta `.git`. Sin lo primero, un worktree borrado de **dentro** del
+  repositorio pasaba por ser del principal, y se ofrecía recrear sus carpetas.
+- `Traslado.llevar(original, raiz)` decide a qué workspace va cada copia. Con el
+  interruptor en «el activo» se vuelve a analizar todo; las huellas hacen el resto: si allí
+  es distinto, sale *Conflicto*.
+- `sin_workspace`: la raíz ya no existe. Se comprueba al analizar, en `separar_movidas()` y
+  justo antes de escribir. Nunca se crean carpetas fuera de una raíz que exista.
+- Una carpeta puede tener copias de dos workspaces. `_que_se_apuntan()` decide cuáles
+  cambian de dueño.
+- *Deshacer* deja el registro **idéntico**: el marcador guarda `raiz` y `previo` (origen,
+  huella, rama, raíz) por fichero, y la carpeta `_bases/`, los textos base. Las
+  devoluciones de antes de la 4.2 siguen por el camino antiguo.
+
+### Copias que chocan
+
+`devolver_ficheros()` escribía las marcadas una detrás de otra. Con dos copias distintas del
+mismo original quedaba la segunda, y la primera pasaba a *Cambió el original*, que no cuenta
+como cambio sin devolver: la extracción siguiente vaciaba su carpeta sin avisar. Ya pasaba
+en la 4.1, pero el interruptor lo ponía muy fácil.
+
+`poner_choques()` agrupa por `normalizar_ruta(origen o destino)` después de cada análisis y
+**desmarca** las que chocan; no es un estado, porque cada una conserva el suyo.
+`_confirmar_choques()` se niega si aun así van dos. Las idénticas, o que solo difieren en el
+formato, no chocan. Después de devolver una, las demás se vuelven a evaluar contra el original
+nuevo.
+
+### El formato del original
+
+`registro.con_formato_de(original, copia)` es pura y devuelve `(bytes, no_caben)`:
+
+- Un original solo ASCII no dice su codificación: manda la copia, sin el BOM, que sí se sabe
+  que no estaba.
+- Los saltos mezclados, o con `CR` sueltos, no se tocan. El salto final es contenido.
+- Lo que no cabe en cp1252 no se convierte a medias: se pregunta.
+- **Si la copia declara otra codificación** (`encoding` de XML, `pageEncoding` o
+  `contentType` de JSP, `<meta charset>`, `@charset`), manda la de la copia. Sin esto, pasar
+  un XML a UTF-8 a propósito daba una cabecera UTF-8 con bytes de Windows-1252, que ya no se
+  puede abrir.
+
+La copia queda con los bytes escritos, para que copia = original = referencia siga siendo
+verdad. `h_nueva` es la huella de lo escrito; `h_local`, la de la copia de antes.
+`poner_solo_formato()` va aparte, después de `evaluar_devolucion()`: quien reevalúe filas de
+*Devolver* tiene que llamarla después, y luego a `poner_choques()`.
+
+### Actualizar
+
+- Las filas *Igual* apuntaban como referencia la huella de la copia **en ese momento**. Si se
+  había editado tras analizar, la edición pasaba a ser la referencia y desaparecía de la vista.
+  Ahora solo se apunta si copia y original coinciden al escribir.
+- `copias_editadas()`: si una marcada tiene cambios sin devolver, se pregunta. Hace falta que
+  haya referencia; sin ella no se sabe quién cambió.
+
+### Carpeta de destino
+
+`formulario.carpeta_final()` es la única función que calcula la ruta: antes se montaba por
+separado al pintarla y al extraer. Una carpeta estrenada con *Usar esta carpeta* cuenta como
+del usuario aunque estuviera vacía o la acabe de crear ExtractJ.
+
+El fallo que se sospechaba del diálogo («coge la carpeta anterior a la elegida») **no se
+reproduce** en Windows Server: devuelve la correcta sin tocar nada, seleccionándola y entrando
+en ella. No se ha cambiado.
+
+### Logo
+
+- `extractj/recursos/`: `logo_16.png` está dibujado aparte, no es una reducción. Los tamaños
+  grandes del `.ico` van por vecino más cercano (`python empaquetado/icono.py`).
+- Windows agrupa los botones por AppUserModelID. Se pone con `ctypes` antes de crear ninguna
+  ventana, y **no puede cambiar**: lo anclado dejaría de reconocerse.
+- pywebview no aplica `icon=` en Windows: se pone `Form.Icon` en su hilo.
+
+### Configuración (formato 8)
+
+`workspaces`, `workspaces_activos`, `modo_destino`, `destino_aqui` y `respetar_formato`. El 8
+no se anota al leer el fichero, sino tras la primera detección (`anotar_grupos()`).
+
+### Pruebas en Windows sin un Windows delante
+
+`.github/workflows/pruebas.yml` pasa en cada PR y en cada subida a `release/**`: `unittest`, la
+aplicación abierta de verdad (`tests/humo.py`: WebView2 con datos temporales, manejada con
+JavaScript), el `.exe` compilado y ese mismo guion sobre él. Las capturas quedan en el artefacto
+`capturas` de cada ejecución.
+
+### Supuestos
+
+- Una carpeta escrita a mano de un workspace que no es el activo se extrae tal cual, con una
+  nota. El plan decía «siempre el activo»; cambiar en silencio lo recién escrito sería peor.
+- Un formulario o un grupo con la misma carpeta de dos workspaces no se mueve: es a propósito.
+- La Constante cuelga del último destino de *Crear carpeta dentro*; usar una carpeta suelta no
+  la mueve.
+- Solo se crea un nivel de carpeta de destino, con permiso y con ficheros ya encontrados.
+- Un fichero nuevo, sin registro, va al workspace del que salieron las demás copias de su
+  carpeta.
+- Repositorio *bare*: el principal es el que ya lo era o el que esté en `main` o `master`.
+- Cambiar el nombre de un workspace cambia el de sus próximas carpetas de copias, no el de las
+  que ya hay.
+
+### Probado
+
+- **Windows Server (GitHub Actions)**: todas las pruebas, la ventana desde el código y el
+  `.exe`, el icono y la identidad, el diálogo de carpeta, y worktrees de `git worktree add`
+  (detectarlos, cambiar, extraer y borrar uno).
+- **Linux**: 251 pruebas. Fallan 3, que también fallan en `main` por no ser Windows (rutas
+  `C:\`, mayúsculas) o por correr como root. La página real en Chromium sin ventana, con el
+  Puente de verdad y datos inventados.
+
+Sin probar: Windows 11 con barra de tareas, escalado y varios monitores; rutas de red y
+unidades `subst`; repositorios enormes.
+
+### Pendiente / posibles mejoras
+
+- El original no se escribe de forma atómica: con el disco lleno puede quedar cortado. Se avisa
+  y *Deshacer* lo recupera. `escritura_atomica()` cambiaría permisos y enlaces: con cuidado.
+- Un worktree borrado cuya carpeta sigue ahí sin `.git` (en Windows pasa con ficheros abiertos)
+  no se da por borrado: los originales que queden salen *Cambiado*.
+- Un worktree de dentro del repositorio borrado **antes** de instalar la 4.2 no se conoce: sus
+  copias salen como *No está en el origen*.
+- Las capturas de Extraer y Devolver del README son de la 4.0: faltan el logo y el selector.
+  Hay que hacerlas en Windows 11, por los iconos.

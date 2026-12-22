@@ -1,20 +1,23 @@
 """Actualizar carpeta y Devolver al origen: localizar originales, estados, orden, pestañas y copias de seguridad."""
 
 import filecmp
+import hashlib
 import os
 import re
 import time
 import unicodedata
 
 from extractj.extraccion import CARPETA_SUSTITUIDOS
-from extractj.git import rama_git
+from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
     borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, huella_fichero,
-    leer_contenido_guardado, leer_registro, leer_registro_completo, leer_registro_origenes,
+    leer_con_formato, leer_contenido_guardado, leer_registro, leer_registro_completo, registro_vacio,
+    solo_cambia_el_formato,
 )
 from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
-from extractj.textos import tx
+from extractj.textos import plural, tx
+from extractj.workspaces import Traslado
 
 PREFIJO_CONSTANTE = "Constante"
 
@@ -23,6 +26,8 @@ PREFIJO_CONSTANTE = "Constante"
 # antiguedad en dias o un numero maximo de devoluciones.
 CARPETA_DEVOLUCIONES = "_devoluciones"
 SUBCARPETA_ANTES_DESHACER = "_antes_de_deshacer"
+SUBCARPETA_COPIAS = "_copias"          # las copias que cambian de formato al devolver
+SUBCARPETA_BASES = "_bases"            # el texto base que tenia cada una
 
 # Carpetas que no se recorren al buscar por nombre: control de versiones,
 # configuracion del IDE y salidas de compilacion. En build/classes de Eclipse
@@ -42,31 +47,34 @@ ESTADOS = {
 # solo 'cambiado' sale marcado de serie. 'crear' es un fichero que no esta en el
 # origen pero se sabe donde iria: la devolucion forzada lo crea (y las carpetas
 # que falten). 'ignorado', un problema que el usuario ha decidido no ver mas.
+# 'solo_formato', mismo texto con otra codificacion u otros saltos de linea.
+# 'sin_workspace', su worktree se ha borrado: alli no se puede crear nada.
 ESTADOS_DEVOLVER = {
     "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho",
     "conflicto": "aviso", "sin_referencia": "aviso", "origen_nuevo": "normal",
     "crear": "aviso", "no_registrado": "aviso", "varios": "aviso",
     "no_encontrado": "error", "error": "error", "ignorado": "normal",
+    "solo_formato": "normal", "sin_workspace": "error",
 }
 MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 
 # Orden de los estados en las tablas: por importancia, no alfabetico. Arriba, lo
 # que pide una decision; abajo, lo que no tiene nada que hacer.
-ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "crear", "varios",
+ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "sin_workspace", "crear", "varios",
                  "no_registrado", "no_encontrado", "error", "devuelto", "actualizado",
-                 "origen_nuevo", "ignorado", "igual"]
+                 "origen_nuevo", "solo_formato", "ignorado", "igual"]
 
 # Pestanas de las tablas: (clave, estados). None = no depende del estado: 'todos'
 # son todos y 'marcados', los que tienen la casilla puesta.
 _PROBLEMAS = ("varios", "no_encontrado", "error")
 # Al devolver, tambien lo que no esta en el origen. Son los que se pueden ignorar.
-PROBLEMAS_DEVOLVER = ("crear", "no_registrado") + _PROBLEMAS
+PROBLEMAS_DEVOLVER = ("crear", "no_registrado", "sin_workspace") + _PROBLEMAS
 GRUPOS_DEVOLVER = [
     ("todos", None),
     ("marcados", None),
     ("pendientes", ("cambiado", "conflicto", "sin_referencia")),
     ("hechos", ("devuelto",)),
-    ("sin_cambios", ("igual", "origen_nuevo", "ignorado")),
+    ("sin_cambios", ("igual", "origen_nuevo", "solo_formato", "ignorado")),
     ("problemas", PROBLEMAS_DEVOLVER),
 ]
 GRUPOS_ACTUALIZAR = [
@@ -142,22 +150,49 @@ def indexar_por_nombre(raices, nombres, excluir, avisar=None, cancelar=None):
 
 
 def anotar_ramas(filas, carpeta):
-    """Pone en cada fila la rama apuntada al extraer ('rama') y la que tiene
-    ahora el repositorio de su original ('rama_actual')."""
+    """Pone en cada fila la rama apuntada al extraer ('rama') y la que tiene ahora el
+    repositorio de su original ('rama_actual'), que es el de 'raiz'."""
     registro = leer_registro_completo(carpeta)
     ramas = registro["ramas"] if registro else {}
-    cache = {}
+    cache, cache_raices = {}, {}
     for fila in filas:
-        original = fila["origen"] or fila.get("perdido")
-        fila["rama"] = ramas.get(fila["nombre"], "")
-        fila["rama_actual"] = rama_git(os.path.dirname(original), cache) if original else ""
+        original = fila["origen"] or fila.get("perdido") or fila.get("destino")
+        fila["rama"], fila["rama_actual"] = ramas.get(fila["nombre"], ""), ""
+        if original and fila["estado"] != "sin_workspace":
+            fila["rama_actual"] = rama_git(os.path.dirname(original), cache)
+            fila["raiz"] = raiz_git(os.path.dirname(original), cache_raices)
     return filas
 
 
+def cambia_de_workspace(fila):
+    """True si la copia salio de un workspace ('de_raiz') y su original es ahora el de
+    otro ('raiz')."""
+    antes, ahora = fila.get("de_raiz"), fila.get("raiz")
+    return bool(antes and ahora) and normalizar_ruta(antes) != normalizar_ruta(ahora)
+
+
 def en_otra_rama(fila):
-    """True si se sabe la rama de las dos veces y no es la misma."""
+    """True si se sabe la rama de las dos veces y no es la misma. Al pasar de un workspace
+    a otro lo es siempre, y se avisa de otra manera; si se ha elegido a mano, no se sabe
+    si el usuario se ha dado cuenta."""
     return bool(fila.get("rama") and fila.get("rama_actual")
-                and fila["rama"] != fila["rama_actual"])
+                and fila["rama"] != fila["rama_actual"]
+                and (fila.get("via") == "elegido" or not cambia_de_workspace(fila)))
+
+
+def aviso_workspaces(filas, nombre):
+    """Texto de la franja de Actualizar si los originales son de otro workspace que las
+    copias. 'nombre(raiz)', como se llama cada uno."""
+    cambios = [f for f in filas if f["origen"] and cambia_de_workspace(f)]
+    pares = {(nombre(f["de_raiz"]), nombre(f["raiz"])): None for f in cambios}
+    return "\n".join(tx("workspace.aviso_actualizar", antes=antes, ahora=ahora)
+                     for antes, ahora in pares)
+
+
+def aviso_borrados(filas, nombre):
+    """Texto de la franja de Devolver con los workspaces que ya no existen, o ''."""
+    borrados = {nombre(f["raiz"]): None for f in filas if f["estado"] == "sin_workspace"}
+    return "\n".join(tx("workspace.aviso_borrado", workspace=w) for w in borrados)
 
 
 def aviso_ramas(filas):
@@ -189,7 +224,7 @@ def estado_frente_a(local, origen):
 
 
 def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
-                     nombres=None):
+                     nombres=None, traslado=None):
     """Localiza el original de cada fichero de la carpeta y lo compara.
 
     Orden de busqueda por fichero:
@@ -197,9 +232,13 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
          sigue existiendo.
       2. Si es .java: raiz + package + nombre, probado en cada raiz.
       3. Por nombre en todas las raices (indice construido una sola vez).
-    Devuelve una lista de dicts, uno por fichero. Con 'nombres', solo esos.
+    Devuelve una lista de dicts, uno por fichero. Con 'nombres', solo esos. Con
+    'traslado' (workspaces.Traslado), los originales del registro son los de otro
+    workspace: si uno no esta alli, se busca, pero no se vuelve al de antes.
     """
-    registro = leer_registro_origenes(carpeta)
+    registro = leer_registro_completo(carpeta) or registro_vacio()
+    traslado = traslado or Traslado()
+    de_raices = traslado.raices(registro)
     nombres = ficheros_de_carpeta(carpeta) if nombres is None else nombres
     propia = normalizar_ruta(carpeta)
 
@@ -209,9 +248,10 @@ def analizar_carpeta(carpeta, raices, excluir=(), avisar=None, cancelar=None,
         comprobar_cancelado(cancelar)
         local = os.path.join(carpeta, nombre)
         fila = {"nombre": nombre, "local": local, "candidatos": [], "origen": None,
-                "via": "", "estado": "no_encontrado", "marcado": False}
+                "via": "", "estado": "no_encontrado", "marcado": False,
+                "de_raiz": de_raices.get(nombre, "")}
 
-        registrado = registro.get(nombre)
+        registrado = traslado.llevar(registro["origenes"].get(nombre), fila["de_raiz"])[0]
         if registrado and os.path.isfile(registrado):
             fila["candidatos"], fila["via"] = [os.path.normpath(registrado)], "registro"
         elif nombre.lower().endswith(".java"):
@@ -367,16 +407,21 @@ def evaluar_devolucion(fila):
 
     Con 'origen' se compara. Si ese origen ya no existe, o no hay origen pero si
     un unico destino posible ('destinos'), la fila pasa a 'crear': la devolucion
-    forzada lo crea alli. Sin nada, 'varios', 'no_registrado' (lo que no viene de
-    la extraccion) o 'no_encontrado'."""
+    forzada lo crea alli, salvo que su workspace se haya borrado ('sin_workspace').
+    Sin nada, 'varios', 'no_registrado' (lo que no viene de la extraccion) o
+    'no_encontrado'."""
+    sin_workspace = False
     if fila["origen"] and not os.path.exists(fila["origen"]):
-        fila["destinos"] = [os.path.normpath(fila["origen"])]
+        sin_workspace = bool(fila.get("raiz")) and not hay_workspace(fila["raiz"])
+        fila["destinos"] = [] if sin_workspace else [os.path.normpath(fila["origen"])]
         fila["origen"], fila["candidatos"] = None, []
     fila["h_local"] = huella_fichero(fila["local"])
     fila["h_origen"] = huella_fichero(fila["origen"]) if fila["origen"] else None
     destinos = fila.get("destinos") or []
     fila["destino"], fila["faltan"] = None, []
-    if fila["origen"]:
+    if sin_workspace:
+        fila["estado"] = "sin_workspace"
+    elif fila["origen"]:
         fila["estado"] = estado_devolucion(fila["h_local"], fila["h_origen"],
                                            fila.get("base"))
     elif fila["candidatos"] or len(destinos) > 1:
@@ -389,6 +434,72 @@ def evaluar_devolucion(fila):
         fila["estado"] = "no_registrado" if fila.get("suelto") else "no_encontrado"
     fila["marcado"] = fila["estado"] == "cambiado"
     return fila
+
+
+def sitio_de_devolucion(fila):
+    """Con que se compara si dos copias van al mismo sitio del origen. Por la ruta real:
+    se puede llegar por un enlace o por una unidad de subst."""
+    return normalizar_ruta(os.path.realpath(fila["origen"] or fila["destino"]))
+
+
+def copias_que_chocan(filas, respetar):
+    """[[fila, fila...]]: las copias distintas que van al mismo sitio. Al devolverlas,
+    cada una machacaria a la anterior y ese trabajo se perderia. Si dejarian el original
+    igual, no chocan. Las filas son de las que se pueden devolver."""
+    sitios = {}
+    for fila in filas:
+        sitios.setdefault(sitio_de_devolucion(fila), []).append(fila)
+
+    def quedaria(fila):
+        if respetar and fila["origen"]:
+            datos = leer_con_formato(fila["local"], fila["origen"])[0]
+            if datos is not None:
+                return hashlib.sha1(datos).hexdigest()
+        return fila["h_local"]
+    return [suyas for suyas in sitios.values() if len({f["h_local"] for f in suyas}) > 1
+            and len(set(map(quedaria, suyas))) > 1]
+
+
+def poner_choques(filas, respetar):
+    """Apunta en 'choca' las copias distintas que van al mismo original, y las desmarca:
+    solo vale una, y cual lo dice el usuario. Lo que ya estaba apuntado conserva su marca,
+    y lo que deja de chocar sin que el usuario la haya tocado, la recupera."""
+    chocan = {id(f) for suyas in copias_que_chocan(
+        [f for f in filas if f["estado"] in MARCABLES_DEVOLVER], respetar) for f in suyas}
+    for fila in filas:
+        choca = id(fila) in chocan
+        if choca and not fila.get("choca"):
+            fila["desmarcada"], fila["marcado"] = fila["marcado"], False
+        elif not choca and fila.pop("desmarcada", False):
+            fila["marcado"] = fila["estado"] == "cambiado"
+        fila["choca"] = choca
+    return filas
+
+
+def aviso_choques(filas):
+    """Texto de la franja de Devolver con las copias que van al mismo original, o ''."""
+    sitios = {}
+    for fila in filas:
+        if fila.get("choca"):
+            sitios.setdefault(sitio_de_devolucion(fila), []).append(fila)
+    fichero = next((f["nombre"] for suyas in sitios.values() for f in suyas), "")
+    return plural("devolver.chocan_aviso", len(sitios), fichero=fichero) if sitios else ""
+
+
+def poner_solo_formato(filas, respetar, cancelar=None):
+    """Lo que solo cambia de formato no tiene nada que devolver si se respeta el del
+    original. Con el ajuste apagado, vuelve a su estado."""
+    for fila in filas:
+        comprobar_cancelado(cancelar)
+        if respetar and fila["estado"] in ("cambiado", "conflicto", "sin_referencia",
+                                           "origen_nuevo"):
+            if solo_cambia_el_formato(fila["local"], fila["origen"]):
+                fila["estado"], fila["marcado"] = "solo_formato", False
+        elif not respetar and fila["estado"] == "solo_formato":
+            fila["estado"] = estado_devolucion(fila["h_local"], fila["h_origen"],
+                                               fila.get("base"))
+            fila["marcado"] = fila["estado"] == "cambiado"
+    return filas
 
 
 def ubicar_por_package(fila, raices):
@@ -443,7 +554,8 @@ def poner_ignorados(filas, ignorados):
     return cambiadas
 
 
-def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None):
+def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None,
+                        traslado=None):
     """Filas de 'Devolver al origen' para UNA carpeta de copias.
 
     Si la carpeta trae registro (toda extraccion de la 2.2 lo deja, y las
@@ -453,18 +565,23 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
 
     En una carpeta que ya existia (la Constante), lo que no esta en el registro
     no es nuevo: ya estaba antes de extraer encima. Esos tambien se buscan.
+
+    Cada copia va al workspace del que salio, o al que diga 'traslado'.
     """
-    registro = leer_registro(carpeta)
-    if registro and registro[0]:
-        origenes, huellas = registro
+    registro = leer_registro_completo(carpeta)
+    if registro and registro["origenes"]:
+        origenes, huellas = registro["origenes"], registro["huellas"]
+        traslado = traslado or Traslado()
+        de_raices = traslado.raices(registro)
         filas = []
         for nombre in ficheros_de_carpeta(carpeta):
             comprobar_cancelado(cancelar)
             fila = {"nombre": nombre, "local": os.path.join(carpeta, nombre),
                     "carpeta": carpeta, "candidatos": [], "origen": None,
                     "via": "registro", "base": huellas.get(nombre),
-                    "estado": "no_registrado", "marcado": False}
-            origen = origenes.get(nombre)
+                    "estado": "no_registrado", "marcado": False,
+                    "de_raiz": de_raices.get(nombre, "")}
+            origen, fila["raiz"] = traslado.llevar(origenes.get(nombre), fila["de_raiz"])
             if origen:
                 fila["origen"] = os.path.normpath(origen)
                 if os.path.isfile(origen):
@@ -479,7 +596,7 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
         if sueltos and raices and es_preexistente(carpeta):
             hallados = {}
             for fila in analizar_carpeta(carpeta, raices, excluir, avisar, cancelar,
-                                         sueltos):
+                                         sueltos, traslado):
                 if fila["candidatos"]:
                     fila.update(carpeta=carpeta, base=None, suelto=True)
                     hallados[fila["nombre"]] = evaluar_devolucion(fila)
@@ -494,7 +611,7 @@ def analizar_devolucion(carpeta, raices, excluir=(), avisar=None, cancelar=None)
             avisar(tx("analisis.comparando"))
         return anotar_ramas(filas, carpeta)
 
-    filas = analizar_carpeta(carpeta, raices, excluir, avisar, cancelar)
+    filas = analizar_carpeta(carpeta, raices, excluir, avisar, cancelar, None, traslado)
     for fila in filas:
         comprobar_cancelado(cancelar)
         fila["carpeta"] = carpeta
@@ -564,12 +681,23 @@ def nombre_unico(carpeta, nombre, usados):
     return candidato
 
 
-def cambios_sin_devolver(carpeta, cancelar=None):
+def subcarpetas_con_algo(carpeta):
+    """Las subcarpetas con algun fichero dentro. Una extraccion es plana: si hay
+    alguna, es del usuario, y al vaciar la carpeta se perderia."""
+    try:
+        with os.scandir(carpeta) as entradas:
+            hijas = [e.path for e in entradas if e.is_dir()]
+    except OSError:
+        return []
+    return [h for h in hijas if any(ficheros for _, _, ficheros in os.walk(h))]
+
+
+def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):
     """Lo que se perderia al borrar una carpeta de copias.
 
     Devuelve (cambiados, nuevos): ficheros del registro cuya copia ya no es
-    como se extrajo (y tampoco igual al original), y ficheros que no vienen
-    de la extraccion. Sin registro con huellas no se puede saber: (0, 0).
+    como se extrajo (y tampoco igual al original, o igual salvo el formato si se
+    respeta), y ficheros que no vienen de la extraccion. Sin registro con huellas no se puede saber: (0, 0).
     """
     registro = leer_registro(carpeta)
     if not registro or not registro[1]:
@@ -593,7 +721,9 @@ def cambios_sin_devolver(carpeta, cancelar=None):
             continue
         origen = origenes[nombre]
         try:
-            if os.path.isfile(origen) and filecmp.cmp(local, origen, shallow=False):
+            if os.path.isfile(origen) and (
+                    filecmp.cmp(local, origen, shallow=False)
+                    or respetar_formato and solo_cambia_el_formato(local, origen)):
                 continue
         except OSError:
             pass

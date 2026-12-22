@@ -116,7 +116,7 @@ const ICONOS = {
   extraer: 0xE896, devolver: 0xE898, actualizar: 0xE895, historial: 0xE81C, ajustes: 0xE713,
   carpeta: 0xE838, anadir: 0xE710, quitar: 0xE711, estrella: 0xE734, estrella_llena: 0xE735,
   renombrar: 0xE8AC, editar: 0xE70F, buscar: 0xE721, volver: 0xE72B, filtro: 0xE71C,
-  arriba: 0xE74A, abajo: 0xE74B,
+  workspace: 0xE8B7, arriba: 0xE74A, abajo: 0xE74B,
   info: 0xE946, aviso: 0xE7BA, error: 0xEA39, hecho: 0xE930,
 };
 const icono = (nombre) => h("span", { className: "icono", "aria-hidden": "true" }, String.fromCharCode(ICONOS[nombre]));

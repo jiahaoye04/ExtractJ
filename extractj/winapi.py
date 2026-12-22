@@ -229,6 +229,18 @@ def monitores():
     return encontrados
 
 
+def poner_identidad(identidad):
+    """Botón propio en la barra de tareas: Windows agrupa por AppUserModelID, no por
+    icono, y sin él ejecutada desde el código cuenta como Python. Antes de crear
+    ventanas."""
+    try:
+        funcion = _dll("shell32").SetCurrentProcessExplicitAppUserModelID
+        funcion.argtypes = [wintypes.LPCWSTR]
+        funcion(identidad)
+    except (AttributeError, OSError):
+        pass                         # solo se pierde el botón propio
+
+
 def activar_dpi_por_monitor():
     """Antes de crear ventanas: sin esto, Windows las agranda como una imagen."""
     try:

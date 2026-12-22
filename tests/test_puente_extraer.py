@@ -134,7 +134,7 @@ class Extraer(CasoPuente):
                 (self.formulario(), None),
                 (self.formulario((self.ruta("nada"), "")), None),
                 ({**self.uno, "nombre_carpeta": "a:b"}, "nombre"),
-                ({**self.uno, "destino": self.ruta("nada")}, None),
+                ({**self.uno, "destino": self.ruta("nada", "de", "nada")}, None),
                 ({**self.uno, "destino": self.ruta("src")}, None)):
             resultado = self.hacer("extraer", formulario)
             self.assertEqual(resultado["estado"], "Revisa los datos.")

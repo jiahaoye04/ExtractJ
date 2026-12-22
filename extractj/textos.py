@@ -60,6 +60,58 @@ ES = {
     "seccion_ayuda.historial": "Todo lo que se ha hecho, con Deshacer (Ctrl+H)",
     "seccion_ayuda.ajustes": "Apariencia, copias guardadas y búsqueda de originales",
 
+    # ------------------------------------------------------------- workspaces
+    "workspace.selector": "Workspace",
+    "workspace.selector_ayuda": (
+        "Workspace activo: {nombre} ({rama})\n{raiz}\n\n"
+        "Pulsa para trabajar en otro. Los favoritos y lo escrito en Extraer pasan a él."
+    ),
+    "workspace.sin_rama": "sin rama",
+    "workspace.ajustes": "Ajustes de workspaces…",
+    "workspace.ya_no_existe": "Este workspace ya no está en el disco:\n\n{raiz}",
+    "workspace_linea.no_existe": "No existe en {workspace}",
+    "workspace_linea.otro": "Es de {workspace}, no del activo",
+    "workspace_linea.guardado": "El favorito se guardó en {workspace}; se usa el activo",
+    "workspace.mezcla": "La carpeta tiene copias de otro workspace",
+    "workspace.mezcla_texto": (
+        "En esta carpeta hay copias de {workspaces}:\n{destino}\n\n"
+        "Si extraes ahí, se pierden o se mezclan con las de este workspace."
+    ),
+    "workspace.usar_otra": "Usar «{nombre}»",
+    "workspace.usar_esta": "Usar esta de todos modos",
+    "workspace.aviso_actualizar": "Estas copias salieron de {antes}; se actualizarán desde {ahora}.",
+    "workspace.aviso_borrado": (
+        "El workspace «{workspace}» ya no existe: sus copias no tienen adónde volver."
+    ),
+    "workspace.pasar_al_activo": "Devolver a {workspace}",
+    "workspace.devolver_a": "Devolver a:",
+    "workspace.al_suyo": "su workspace ({workspace})",
+    "workspace.al_activo": "el activo ({workspace})",
+    "workspace.devolver_a_ayuda": (
+        "Cada copia vuelve al workspace del que salió. Con el activo, se compara todo de nuevo "
+        "antes de escribir. No se recuerda para otra vez."
+    ),
+    "workspace.boton_devolver": "Devolver {n} a {workspace}",
+    "workspace.devolver": "¿Devolver a {workspace}?",
+    "workspace.devolver_boton": "Devolver a {workspace}",
+    "workspace.devolver_texto.uno": (
+        "Vas a devolver 1 fichero a {ahora}, aunque salió de {antes}.\n\n"
+        "Desde ahora, esa copia será de {ahora}. Se puede deshacer desde el historial."
+    ),
+    "workspace.devolver_texto.varios": (
+        "Vas a devolver {n} ficheros a {ahora}, aunque salieron de {antes}.\n\n"
+        "Desde ahora, esas copias serán de {ahora}. Se puede deshacer desde el historial."
+    ),
+    "workspace.no_es_git": "Esa carpeta no está en ningún repositorio de git:\n\n{ruta}",
+    "workspace.repetido": "Ya está en la lista: {workspace}.",
+    "workspace.sin_proyecto": (
+        "Todavía no se conoce ningún otro proyecto al que añadirlo.\n\nExtractJ los encuentra solo "
+        "a partir de los favoritos, los recientes y las carpetas donde se buscan originales."
+    ),
+    "workspace.a_cual": "¿De qué proyecto es?",
+    "workspace.a_cual_texto": "Elige el proyecto al que se añade:\n{raiz}",
+    "workspace.nombre_repetido": "Ya hay un workspace de este proyecto que se llama «{nombre}».",
+
     # ---------------------------------------------------- nombres y extensiones
     "nombre.prohibidos": "El nombre de carpeta no puede llevar  {caracteres}",
     "nombre.no_validos": "El nombre de carpeta lleva caracteres no válidos",
@@ -113,6 +165,7 @@ ES = {
     "grupo.solo_nivel": "solo este nivel",
     "grupo.en": "en {carpeta}",
     "grupo.carpeta": "Carpeta de extracción: {carpeta}",
+    "grupo.workspace": "Workspace: {workspace}",
 
     # ---------------------------------------------------------------- extraer
     "extraer.extension": "Extensión global",
@@ -168,17 +221,28 @@ ES = {
     "extraer.marca.uno": "1 fichero cambiado sin devolver en {carpeta}",
     "extraer.marca.varios": "{n} ficheros cambiados sin devolver en {carpeta}",
     "extraer.destino": "Destino",
+    "extraer.modo": "Qué hacer con la carpeta de destino",
+    "extraer.modo_ayuda": (
+        "Crear carpeta dentro: los ficheros van a una carpeta nueva, dentro de Destino.\n"
+        "Usar esta carpeta: van a la propia carpeta de Destino, sin crear otra."
+    ),
+    "modo_destino.dentro": "Crear carpeta dentro",
+    "modo_destino.aqui": "Usar esta carpeta",
     "extraer.nombre": "Nombre de carpeta",
     "extraer.nombre_ayuda": (
         "Nombre de la carpeta que se crea dentro de Destino.\n"
         "Vacío = automático. {EXT} se cambia por JAVA, MIXTO, TODO…\n"
-        "Ejemplo: Constante{EXT} → ConstanteJAVA"
+        "{WS} se cambia por el workspace; en el principal se queda vacía.\n"
+        "Ejemplo: Revision{EXT}-{WS} → RevisionJAVA-feature\n"
+        "Si Destino ya se llama así, se usa Destino y no se crea otra dentro."
     ),
     "extraer.automatico": "automático",
     "extraer.automatico_es": "{nombre} (automático)",
     "extraer.se_creara": "Se creará:",
+    "extraer.se_creara_todo": "No existe: se creará, si das permiso:",
     "extraer.encima": "Ya existe: se copiará encima, sin borrar nada:",
     "extraer.se_vaciara": "Ya existe y se vaciará antes de copiar:",
+    "extraer.de_otro_workspace": "Tiene copias de otro workspace: se te preguntará:",
     "extraer.abrir": "Abrir la carpeta al terminar",
     "extraer.boton": "Extraer ficheros",
     "extraer.boton_ayuda": "Copiar los ficheros al destino (Ctrl+Enter)",
@@ -214,6 +278,13 @@ ES = {
     ),
     "extraer.error_sin_lineas": "Indica al menos una carpeta de origen.",
     "extraer.error_destino": "La carpeta de destino no existe:\n\n{ruta}",
+    "extraer.error_destino_programa": (
+        "Esa es la carpeta de ExtractJ, donde están su configuración y sus copias:\n\n{ruta}\n\n"
+        "Elige otra carpeta de destino."
+    ),
+    "extraer.crear_destino": "¿Crear la carpeta de destino?",
+    "extraer.crear_destino_texto": "La carpeta de destino no existe. Se creará esta:\n\n{destino}",
+    "extraer.crear_destino_boton": "Crear y extraer",
     "extraer.error_destino_fichero": "Ya hay un fichero con el nombre de la carpeta de destino:\n\n{ruta}",
     "extraer.error_destino_dentro": (
         "La carpeta de destino es una de las de origen, o está dentro de ella:\n\n{ruta}\n\n"
@@ -256,6 +327,10 @@ ES = {
     "extraer.pieza_cambiados.varios": "{n} ficheros modificados que todavía no se han devuelto al origen",
     "extraer.pieza_nuevos.uno": "1 fichero que no viene de la extracción (nuevo o renombrado)",
     "extraer.pieza_nuevos.varios": "{n} ficheros que no vienen de la extracción (nuevos o renombrados)",
+    "extraer.pieza_subcarpetas.uno": "1 subcarpeta con ficheros, que tampoco viene de la extracción",
+    "extraer.pieza_subcarpetas.varios": (
+        "{n} subcarpetas con ficheros, que tampoco vienen de la extracción"
+    ),
     "extraer.devolver_primero": "Devolver primero…",
     "extraer.extraer_igualmente": "Extraer igualmente",
 
@@ -327,7 +402,7 @@ ES = {
 
     "favorito.titulo": "Guardar favorito",
     "favorito.nombre": "Nombre para este favorito",
-    "favorito.sustituir": "Ya hay un favorito con esas mismas carpetas. Se va a sustituir por el actual.",
+    "favorito.sustituir": "«{nombre}» tiene esas mismas carpetas. Se va a sustituir por el actual.",
     "favorito.renombrar": "Renombrar favorito",
     "favorito.renombrar_texto": "Nuevo nombre para este favorito",
     "favorito.guardar": "Guardar",
@@ -384,7 +459,27 @@ ES = {
     "ajustes.maximo_pista": "Se cuentan por separado las devoluciones y lo sustituido al extraer.",
     "ajustes.unidad_dias": "días",
     "ajustes.unidad_copias": "copias",
+    "ajustes.devolver": "Devolver al origen",
+    "ajustes.respetar_formato": "Respetar la codificación y los saltos de línea del original",
+    "ajustes.respetar_formato_pista": (
+        "Aunque el editor haya guardado la copia en UTF-8 o con otros saltos, el original "
+        "conserva los suyos."
+    ),
     "ajustes.busqueda": "Búsqueda de originales",
+    "ajustes.workspaces": "Workspaces",
+    "ajustes.workspaces_fila": "Carpetas en las que trabajas con el mismo repositorio",
+    "ajustes.workspaces_pista": (
+        "Los worktrees de git salen solos. Un clon aparte se añade aquí. Con más de uno, el activo "
+        "se elige arriba del menú."
+    ),
+    "ajustes.workspace_anadir": "Añadir workspace…",
+    "ajustes.workspaces_vacio": "Ningún repositorio con más de un workspace.",
+    "ajustes.workspace_nombre": "Nombre de {nombre}",
+    "ajustes.workspace_nombre_ayuda": (
+        "Es el que se lee en el menú y el que lleva detrás su carpeta de copias. Vacío, el de "
+        "la carpeta."
+    ),
+    "ajustes.workspace_quitar": "Quitar de este proyecto",
     "ajustes.ignorados": "Ficheros ignorados",
     "ajustes.ignorados_fila": "Ignorados al devolver al origen",
     "ajustes.ignorados_pista": (
@@ -398,7 +493,8 @@ ES = {
     "ajustes.raices": "Dónde buscar los originales",
     "ajustes.raices_pista": (
         "Las usan Actualizar carpeta y Devolver al origen cuando una carpeta no trae registro. "
-        "Para Java, la carpeta src de cada proyecto."
+        "Para Java, la carpeta src de cada proyecto. Basta con la de un workspace: se usa la "
+        "misma carpeta del activo."
     ),
     "ajustes.raices_vacio": "Ninguna todavía: sin ellas, Actualizar carpeta no puede buscar.",
     "ajustes.raiz_anadir": "Añadir carpeta…",
@@ -412,6 +508,7 @@ ES = {
     "ajustes.constante_base": "Dentro de",
     "ajustes.constante_base_defecto": "{ruta} (el destino de Extraer)",
     "ajustes.constante_restaurar": "El destino de Extraer",
+    "ajustes.version": "Versión {version}",
     "ajustes.borrar_copias": "¿Borrar copias guardadas?",
     "ajustes.borrar_copias_texto.uno": "Con ese límite sobra 1 copia, que se borrará del disco ahora.",
     "ajustes.borrar_copias_texto.varios": "Con ese límite sobran {n} copias, que se borrarán del disco ahora.",
@@ -438,6 +535,8 @@ ES = {
     "estado.no_registrado": "No registrado",
     "estado.crear": "No está en el origen",
     "estado.ignorado": "Ignorado",
+    "estado.solo_formato": "Solo cambia el formato",
+    "estado.sin_workspace": "Su workspace ya no existe",
     "estado.varios": "Varios candidatos",
     "estado.no_encontrado": "No encontrado",
     "estado.error": "Error al leer",
@@ -459,17 +558,29 @@ ES = {
         "(con las carpetas que falten, si das permiso). Doble clic para elegir otro sitio."
     ),
     "explicacion.ignorado": "Ignorado: no sale en Problemas. Clic derecho para dejar de ignorarlo.",
+    "explicacion.solo_formato": (
+        "El texto es el mismo: solo cambian la codificación o los saltos de línea, y se respetan "
+        "los del original. No hay nada que devolver."
+    ),
+    "explicacion.sin_workspace": (
+        "Su worktree se ha borrado, así que no se puede devolver allí. Elige el original con doble "
+        "clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
+    ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
+    "explicacion.choca": (
+        "Hay otra copia distinta que va al mismo original: solo se puede devolver una."
+    ),
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
     "origen.varios": "{n} posibles: doble clic para elegir",
     "origen.crear_sin_carpetas": "Se creará: {ruta}",
     "origen.crear.uno": "Se creará (falta 1 carpeta): {ruta}",
     "origen.crear.varios": "Se creará (faltan {n} carpetas): {ruta}",
     "origen.no_registrado": "Sin original: doble clic para elegir su carpeta",
+    "origen.sin_workspace": "Su workspace se ha borrado: doble clic para indicarlo a mano",
     "origen.no_encontrado": "Doble clic para indicarlo a mano",
     "via.registro": "Registro",
     "via.package": "Package",
@@ -630,6 +741,24 @@ ES = {
     "devolver.crear_boton_carpetas": "Crear carpetas y devolver",
     "devolver.solo_resto.uno": "Devolver solo el otro",
     "devolver.solo_resto.varios": "Devolver solo los otros {n}",
+    "devolver.chocan": "Varias copias van al mismo original",
+    "devolver.chocan_texto.uno": (
+        "Estas copias son distintas y van al mismo original. Solo cabe una: marca la buena y "
+        "desmarca las demás.\n\n{ficheros}"
+    ),
+    "devolver.chocan_texto.varios": (
+        "De {n} ficheros hay varias copias distintas que van al mismo original. Solo cabe una de "
+        "cada: marca la buena y desmarca las demás.\n\n{ficheros}"
+    ),
+    "devolver.chocan_linea": "· {nombre}\n{carpetas}",
+    "devolver.chocan_aviso.uno": (
+        "Hay varias copias distintas de {fichero} que van al mismo original: marca solo la que "
+        "quieras devolver."
+    ),
+    "devolver.chocan_aviso.varios": (
+        "De {n} ficheros hay varias copias distintas que van al mismo original: marca solo una de "
+        "cada."
+    ),
     "devolver.nada": "No se ha devuelto nada",
     "devolver.movidos_todos": "Los ficheros han cambiado desde el análisis. Vuelve a analizar.",
     "devolver.sin_copia": (
@@ -639,6 +768,31 @@ ES = {
     "devolver.hecho.uno": "1 fichero devuelto a su sitio",
     "devolver.hecho.varios": "{n} ficheros devueltos a su sitio",
     "devolver.copia_en": "Los originales anteriores están guardados en:\n{carpeta}",
+    "devolver.no_caben": "Hay caracteres que no caben en el original",
+    "devolver.no_caben_texto.uno": (
+        "El original está en Windows-1252, y la copia tiene caracteres que ahí no existen:\n\n"
+        "{ficheros}\n\nSi lo devuelves en UTF-8, el original cambia de codificación."
+    ),
+    "devolver.no_caben_texto.varios": (
+        "{n} originales están en Windows-1252, y sus copias tienen caracteres que ahí no "
+        "existen:\n\n{ficheros}\n\nSi los devuelves en UTF-8, esos originales cambian de codificación."
+    ),
+    "devolver.no_caben_linea": "· {nombre}: {donde}",
+    "devolver.no_caben_caracter": "«{caracter}» (línea {linea})",
+    "devolver.en_utf8": "Devolver en UTF-8",
+    "devolver.con_formato.uno": (
+        "1 se ha escrito con la codificación y los saltos de línea de su original, y su copia "
+        "ha quedado igual."
+    ),
+    "devolver.con_formato.varios": (
+        "{n} se han escrito con la codificación y los saltos de línea de su original, y sus "
+        "copias han quedado iguales."
+    ),
+    "devolver.hecho_utf8": "Ahora el original está en UTF-8:\n{ficheros}",
+    "devolver.sin_igualar": (
+        "Devueltos, pero su copia sigue como estaba porque no se ha podido escribir en ella o "
+        "ha cambiado mientras tanto:\n{ficheros}"
+    ),
     "devolver.creados.uno": "Se ha creado 1 fichero que no estaba en el origen.",
     "devolver.creados.varios": "Se han creado {n} ficheros que no estaban en el origen.",
     "devolver.carpetas_creadas.uno": "Ha hecho falta 1 carpeta nueva.",
@@ -683,6 +837,22 @@ ES = {
     "actualizar.sin_copia": "No se han podido guardar las versiones anteriores",
     "actualizar.sin_copia_texto": "{error}\n\n¿Actualizar igualmente, sin copia?",
     "actualizar.sin_copia_boton": "Actualizar sin copia",
+    "actualizar.editadas": "Hay copias con cambios sin devolver",
+    "actualizar.editadas_texto.uno": (
+        "Has editado esta copia y no la has devuelto. Si la actualizas, se sustituye por el "
+        "original:\n\n{ficheros}"
+    ),
+    "actualizar.editadas_texto.varios": (
+        "Has editado estas {n} copias y no las has devuelto. Si las actualizas, se sustituyen por "
+        "el original:\n\n{ficheros}"
+    ),
+    "actualizar.editadas_se_guardan": "Antes se guarda una copia, que se puede ver desde Recientes.",
+    "actualizar.editadas_se_pierden": (
+        "No se guarda copia: en Ajustes, «Guardar los ficheros de las últimas» está a 0."
+    ),
+    "actualizar.editadas_boton": "Actualizar igualmente",
+    "actualizar.solo_resto.uno": "Actualizar solo la otra",
+    "actualizar.solo_resto.varios": "Actualizar solo las otras {n}",
     "actualizar.hecho.uno": "1 fichero actualizado",
     "actualizar.hecho.varios": "{n} ficheros actualizados",
     "actualizar.hecho_en": "Carpeta:\n{carpeta}",
@@ -720,6 +890,10 @@ ES = {
     "dif.crear_carpetas.uno": "Antes hay que crear esta carpeta:\n{carpetas}",
     "dif.crear_carpetas.varios": "Antes hay que crear estas {n} carpetas:\n{carpetas}",
     "dif.ignorado": "Ignorado: no se compara ni se devuelve.",
+    "dif.sin_workspace": (
+        "El workspace del que salió ya no existe: no hay original con el que comparar.\n"
+        "Elige el original con doble clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
+    ),
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
     "dif.ignorar": "Ignorar espacios y finales de línea",
@@ -844,6 +1018,11 @@ def tx(clave: str, **datos) -> str:
 def plural(clave: str, n: int, **datos) -> str:
     """`clave.uno` o `clave.varios`, según n."""
     return tx(clave + (".uno" if n == 1 else ".varios"), n=n, **datos)
+
+
+def enumerar(piezas: list) -> str:
+    """'a', 'a y b' o 'a, b y c'."""
+    return tx("comun.y").join(filter(None, [", ".join(piezas[:-1]), *piezas[-1:]]))
 
 
 def lista_corta(nombres: list) -> str:

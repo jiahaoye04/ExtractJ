@@ -43,7 +43,8 @@ function listaVirtual(caja, alto, pintar) {
 }
 
 /* ---------------------------------------------------------- menú contextual */
-/* `opciones` es [[texto, acción o null si no se puede]], con null de separador. */
+/* `opciones` es [[contenido, acción o null si no se puede, props]], con null de separador
+   y un texto suelto de rótulo. */
 function abrirMenu(opciones, x, y) {
   const antes = document.activeElement;
   const menu = h("div", {
@@ -58,7 +59,8 @@ function abrirMenu(opciones, x, y) {
       else if (e.key === "Enter" || e.key === " ") return;      // pulsa el botón
       e.preventDefault();
     },
-  }, opciones.map((o) => (o ? h("button", { role: "menuitem", disabled: !o[1], onclick: () => { cerrar(); o[1](); } }, o[0]) : h("hr"))));
+  }, opciones.map((o) => (!o ? h("hr") : typeof o === "string" ? h("div", { className: "rotulo pista" }, o)
+    : h("button", { role: "menuitem", disabled: !o[1], onclick: () => { cerrar(); o[1](); }, ...o[2] }, o[0]))));
   const cerrar = () => { menu.hidePopover(); antes?.focus(); };
   document.body.append(menu);
   menu.showPopover();

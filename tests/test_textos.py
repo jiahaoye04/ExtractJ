@@ -6,7 +6,7 @@ import os
 import re
 import unittest
 
-from extractj import filtros, temas, ventana
+from extractj import filtros, grupos, temas, ventana
 from extractj.textos import ES, plural, tx
 
 PAQUETE = os.path.dirname(ventana.CARPETA_WEB)
@@ -54,6 +54,7 @@ class Textos(unittest.TestCase):
 
     def test_hay_etiqueta_para_cada_opcion(self):
         for prefijo, valores in (("tema.", temas.TEMAS_APP), ("filtro_modo.", filtros.MODOS_FILTRO),
+                                 ("modo_destino.", (grupos.DENTRO, grupos.AQUI)),
                                  ("azar.", [m or "todos" for m in filtros.MODOS_AZAR])):
             for valor in valores:
                 self.assertIn(prefijo + valor, ES)
@@ -73,6 +74,15 @@ class Pagina(unittest.TestCase):
             self.assertFalse(marca in html, marca)
         self.assertEqual({os.path.basename(r) for r in glob.glob(
             os.path.join(ventana.CARPETA_WEB, "*.js"))}, set(ventana.GUIONES))
+
+    def test_el_logo_va_dentro_y_el_icono_trae_sus_tamanos(self):
+        self.assertTrue(ventana.logo().startswith("data:image/png;base64,iVBOR"))
+        self.assertIn("img-src data:", _leer(os.path.join(ventana.CARPETA_WEB, "index.html")))
+        with open(ventana.ICONO, "rb") as f:
+            datos = f.read()
+        # Cabecera de 6 bytes con el número de imágenes; luego, 16 por imagen: el primero, el ancho
+        lados = [datos[6 + 16 * i] or 256 for i in range(int.from_bytes(datos[4:6], "little"))]
+        self.assertEqual(lados, [16, 32, 64, 256])
 
     def test_donde_sale_la_ventana(self):
         principal = ventana.winapi.Monitor((0, 0, 3840, 2160), (0, 0, 3840, 2080), 144, True)
