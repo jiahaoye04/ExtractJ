@@ -15,14 +15,13 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   const estado = h("span", { className: "estado", role: "status" }), barra = barraProgreso(t("revision.progreso"));
   const explicacion = seccion === "devolver" && h("div", { className: "pista explicacion", role: "status" });
   const bElegir = boton(t("revision.elegir"), () => elegirOriginal(), "", t("revision.elegir_ayuda"));
-  /* Ignorar (o dejar de ignorar) lo seleccionado: solo en Devolver. */
-  const bIgnorar = seccion === "devolver" && h("button", { className: "boton", hidden: true, onclick: () => ignorarSeleccion() });
+  /* Ignorar (o dejar de ignorar) lo seleccionado. */
+  const bIgnorar = h("button", { className: "boton", hidden: true, onclick: () => ignorarSeleccion() });
   const queIgnorar = () => {
     const sel = T.seleccionadas(), ign = sel.filter((f) => f.ignorable), des = sel.filter((f) => f.ignorado);
     return pestana === "problemas" || ign.length ? [ign, true] : [des, false];
   };
   function repasarIgnorar() {
-    if (!bIgnorar) return;
     const [filas, valor] = queIgnorar();
     bIgnorar.hidden = pestana !== "problemas" && !filas.length;
     bIgnorar.disabled = !filas.length;
@@ -32,7 +31,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   async function ignorar(filas, valor) {
     if (!filas.length) return;
     await cola;
-    pintarResumen(await pedir("ignorar", filas.map((f) => f.id), valor));
+    pintarResumen(await pedir("ignorar", seccion, filas.map((f) => f.id), valor));
     await refrescarTabla({ seguir: true });
   }
   const ignorarSeleccion = () => ignorar(...queIgnorar());
@@ -57,7 +56,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   }
 
   const T = tabla({
-    nombre: t("revision.previa"), columnas, multiple: seccion === "devolver",
+    nombre: t("revision.previa"), columnas, multiple: true,
     celda: (f, c) => (c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
     clase: (f) => f.tono + (f.original ? "" : " sin_original"),
     orden: () => D.interfaz.orden[seccion],
@@ -81,10 +80,8 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     },
     alAbrir: () => elegirOriginal(),
     async menu(f, sel) {
-      const opciones = await opcionesRutas(f.copia, f.original);
-      if (seccion !== "devolver") return opciones;
       const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado);
-      return [...opciones, null,
+      return [...await opcionesRutas(f.copia, f.original), null,
         [plural("menu.ignorar", Math.max(1, ign.length)), ign.length > 0 && (() => ignorar(ign, true))],
         [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))]];
     },

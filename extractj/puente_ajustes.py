@@ -155,8 +155,8 @@ class PuenteAjustes:
                               _entero(valor, 1, TOPE_DEVOLUCIONES))
 
     def _poner_ignorado_quitado(self, _tarea, indice):
-        """Deja de ignorar uno de la lista. Si está en la tabla de Devolver, vuelve a
-        salir en Problemas."""
+        """Deja de ignorar uno de la lista. Si está en la tabla de su pantalla,
+        vuelve a salir en Problemas."""
         with self._cerrojo:
             if isinstance(indice, int) and 0 <= indice < len(self._cfg.ignorados):
                 del self._cfg.ignorados[indice]

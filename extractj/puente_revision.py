@@ -22,7 +22,7 @@ from extractj.registro import (
 )
 from extractj.revision import (
     ESTADOS, ESTADOS_DEVOLVER, GRUPOS_ACTUALIZAR, GRUPOS_DEVOLVER, MARCABLES_DEVOLVER,
-    PROBLEMAS_DEVOLVER, analizar_carpeta, analizar_devolucion, aviso_borrados, aviso_choques,
+    PROBLEMAS, analizar_carpeta, analizar_devolucion, aviso_borrados, aviso_choques,
     aviso_ramas, aviso_workspaces, cambia_de_workspace, carpetas_que_faltan, coincide_ignorado,
     contar_grupos, copias_que_chocan, en_otra_rama, evaluar_devolucion, fila_en_grupo,
     limpiar_devoluciones, ordenar_filas, poner_choques, poner_ignorados, poner_solo_formato,
@@ -88,7 +88,7 @@ class Revision:
             "via": tx("via." + fila["via"]) if fila["via"] else "",
             "texto_origen": _texto_origen(fila), "copia": fila["local"],
             "original": fila["origen"] or "",
-            "ignorable": self.clave == "devolver" and fila["estado"] in PROBLEMAS_DEVOLVER,
+            "ignorable": fila["estado"] in PROBLEMAS[self.clave],
             "ignorado": fila["estado"] == "ignorado",
             "elige": _que_se_elige(self.clave, fila),
             "rama": tx("explicacion.rama", antes=fila["rama"], ahora=fila["rama_actual"])
@@ -128,12 +128,12 @@ def _texto_origen(fila):
     return tx("origen." + estado) if estado in ("no_encontrado", "sin_workspace") else ""
 
 
-def _sin_comparar(fila):
+def _sin_comparar(clave, fila):
     """Por qué no hay con qué comparar una fila, o ''."""
     if fila["origen"]:
         return ""
     if fila["estado"] == "ignorado":
-        return tx("dif.ignorado")
+        return tx("dif_ignorado." + clave)
     if fila["estado"] == "crear":
         texto = tx("dif.crear", ruta=fila["destino"])
         if fila["faltan"]:
@@ -243,27 +243,28 @@ class PuenteRevision:
             return self.ver_revision(seccion, pestana)
 
     # --------------------------------------------------------------- ignorar
-    def ignorar(self, quienes, valor):
-        """Ignora (o deja de ignorar) los problemas elegidos en Devolver. Se guarda en
-        la configuración: sirve también en las extracciones siguientes."""
+    def ignorar(self, seccion, quienes, valor):
+        """Ignora (o deja de ignorar) los problemas elegidos en esa pantalla, y solo en
+        ella. Se guarda en la configuración: sirve también para otra vez."""
         with self._cerrojo:
-            r, cfg = self._revisiones["devolver"], self._cfg
+            r, cfg = self._revisiones[seccion], self._cfg
             filas = [r.por_id[q] for q in quienes if q in r.por_id]
             if valor:
-                cfg.ignorar([{"nombre": f["nombre"], "ruta": ruta_ignorado(f)}
-                             for f in filas if f["estado"] in PROBLEMAS_DEVOLVER])
+                cfg.ignorar(seccion, [{"nombre": f["nombre"], "ruta": ruta_ignorado(f, seccion)}
+                                      for f in filas if f["estado"] in PROBLEMAS[seccion]])
             else:
                 quitar = [f for f in filas if f["estado"] == "ignorado"]
                 cfg.ignorados = [e for e in cfg.ignorados
-                                 if not any(coincide_ignorado(e, f) for f in quitar)]
-            cambiadas = poner_ignorados(r.filas, cfg.ignorados)
+                                 if not any(coincide_ignorado(e, f, seccion) for f in quitar)]
+            cambiadas = poner_ignorados(r.filas, cfg.ignorados, seccion)
             self._guardar()
             return {**self._resumir(r), "cambiadas": len(cambiadas)}
 
     def _repasar_ignorados(self):
         """Tras cambiar la lista desde Ajustes."""
         with self._cerrojo:
-            poner_ignorados(self._revisiones["devolver"].filas, self._cfg.ignorados)
+            for clave, r in self._revisiones.items():
+                poner_ignorados(r.filas, self._cfg.ignorados, clave)
 
     def _repasar_formato(self):
         """Tras cambiar el ajuste de respetar el formato del original."""
@@ -287,7 +288,7 @@ class PuenteRevision:
             ignorar = self._cfg.interfaz["ignorar_espacios"]
         if not fila:
             return {}
-        motivo = _sin_comparar(fila)
+        motivo = _sin_comparar(revision.clave, fila)
         if motivo:
             return {"clave": "", "mensaje": motivo}
 
@@ -410,8 +411,7 @@ class PuenteRevision:
         filas = trabajo(lambda texto: tarea.progreso(texto=texto), tarea.cancelada)
         with self._cerrojo:
             comprobar_cancelado(tarea.cancelada)
-            if revision.clave == "devolver":
-                poner_ignorados(filas, self._cfg.ignorados)
+            poner_ignorados(filas, self._cfg.ignorados, revision.clave)
             revision.poner(filas)
             revision.carpetas = list(carpetas)
             revision.tarea = None

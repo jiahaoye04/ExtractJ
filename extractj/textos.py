@@ -481,12 +481,15 @@ ES = {
     ),
     "ajustes.workspace_quitar": "Quitar de este proyecto",
     "ajustes.ignorados": "Ficheros ignorados",
-    "ajustes.ignorados_fila": "Ignorados al devolver al origen",
+    "ajustes.ignorados_fila": "Problemas que no quieres volver a ver",
     "ajustes.ignorados_pista": (
-        "No salen en Problemas, tampoco en las próximas extracciones. Se reconocen por el nombre "
-        "y por dónde irían en el origen."
+        "No salen en Problemas de su pantalla; en la otra, sí. Al devolver se reconocen por el "
+        "nombre y por dónde irían en el origen; al actualizar, por la ruta de la copia."
     ),
-    "ajustes.ignorados_vacio": "Ninguno: se ignoran desde Devolver, con clic derecho o el botón Ignorar.",
+    "ajustes.ignorados_vacio": (
+        "Ninguno: se ignoran desde Devolver al origen o Actualizar carpeta, con clic derecho o el "
+        "botón Ignorar."
+    ),
     "ajustes.ignorados_vaciar": "Dejar de ignorar todos",
     "ajustes.ignorado_sin_ruta": "en cualquier sitio",
     "ajustes.ignorado_quitar": "Dejar de ignorar",
@@ -611,8 +614,8 @@ ES = {
     "revision.ignorar.uno": "Ignorar",
     "revision.ignorar.varios": "Ignorar ({n})",
     "revision.ignorar_ayuda": (
-        "No volver a ver en Problemas los ficheros seleccionados, tampoco en las próximas "
-        "extracciones. Selecciona varios con Ctrl o Mayús"
+        "No volver a ver en Problemas los ficheros seleccionados, tampoco la próxima vez que "
+        "analices. Selecciona varios con Ctrl o Mayús"
     ),
     "revision.dejar_de_ignorar.uno": "Dejar de ignorar",
     "revision.dejar_de_ignorar.varios": "Dejar de ignorar ({n})",
@@ -892,7 +895,8 @@ ES = {
     "dif.crear": "No existe en el origen: no hay nada con qué comparar. Al devolverlo se creará en:\n{ruta}",
     "dif.crear_carpetas.uno": "Antes hay que crear esta carpeta:\n{carpetas}",
     "dif.crear_carpetas.varios": "Antes hay que crear estas {n} carpetas:\n{carpetas}",
-    "dif.ignorado": "Ignorado: no se compara ni se devuelve.",
+    "dif_ignorado.devolver": "Ignorado: no se compara ni se devuelve.",
+    "dif_ignorado.actualizar": "Ignorado: no se compara ni se actualiza.",
     "dif.sin_workspace": (
         "El workspace del que salió ya no existe: no hay original con el que comparar.\n"
         "Elige el original con doble clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."

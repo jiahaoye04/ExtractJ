@@ -40,7 +40,7 @@ DIRS_IGNORADOS = {".git", ".svn", ".hg", ".idea", ".settings", ".metadata",
 # textos ('estado.cambiado') y, al devolver, tambien lo que significa.
 ESTADOS = {
     "cambiado": "cambiado", "igual": "normal", "actualizado": "hecho",
-    "varios": "aviso", "no_encontrado": "error", "error": "error",
+    "varios": "aviso", "no_encontrado": "error", "error": "error", "ignorado": "normal",
 }
 
 # Estados al devolver al origen. Los MARCABLES son los que se pueden enviar;
@@ -69,6 +69,7 @@ ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "sin_workspace", "cr
 _PROBLEMAS = ("varios", "no_encontrado", "error")
 # Al devolver, tambien lo que no esta en el origen. Son los que se pueden ignorar.
 PROBLEMAS_DEVOLVER = ("crear", "no_registrado", "sin_workspace") + _PROBLEMAS
+PROBLEMAS = {"devolver": PROBLEMAS_DEVOLVER, "actualizar": _PROBLEMAS}
 GRUPOS_DEVOLVER = [
     ("todos", None),
     ("marcados", None),
@@ -82,7 +83,7 @@ GRUPOS_ACTUALIZAR = [
     ("marcados", None),
     ("pendientes", ("cambiado",)),
     ("hechos", ("actualizado",)),
-    ("sin_cambios", ("igual",)),
+    ("sin_cambios", ("igual", "ignorado")),
     ("problemas", _PROBLEMAS),
 ]
 _PATRON_PACKAGE = re.compile(
@@ -525,30 +526,35 @@ def ubicar_por_package(fila, raices):
 
 # -- ignorados ---------------------------------------------------------------------
 
-def ruta_ignorado(fila):
-    """La ruta con que se recuerda un fichero ignorado: donde iria, o '' si no se
-    sabe. Sin ruta, se reconoce solo por el nombre."""
+def ruta_ignorado(fila, en):
+    """La ruta con que se recuerda un fichero ignorado. En Devolver, donde iria, o '' si
+    no se sabe: sin ruta, se reconoce solo por el nombre. En Actualizar, la de la propia
+    copia: su carpeta es siempre la misma, y en otra puede haber uno que se llame igual."""
+    if en == "actualizar":
+        return fila["local"]
     return fila.get("destino") or fila.get("perdido") or ""
 
 
-def coincide_ignorado(entrada, fila):
-    if entrada.get("nombre", "").lower() != fila["nombre"].lower():
+def coincide_ignorado(entrada, fila, en):
+    """Si 'fila', de la pantalla 'en', es el fichero ignorado de 'entrada'."""
+    if entrada["en"] != en or entrada.get("nombre", "").lower() != fila["nombre"].lower():
         return False
     ruta = entrada.get("ruta") or ""
-    return not ruta or normalizar_ruta(ruta) == normalizar_ruta(ruta_ignorado(fila))
+    return not ruta or normalizar_ruta(ruta) == normalizar_ruta(ruta_ignorado(fila, en))
 
 
-def poner_ignorados(filas, ignorados):
+def poner_ignorados(filas, ignorados, en):
     """Los problemas que estan en la lista pasan a 'ignorado'; los ignorados que
-    ya no estan en ella vuelven a su estado. Devuelve las filas que cambian."""
+    ya no estan en ella vuelven a su estado. Solo cuentan los de la pantalla 'en'.
+    Devuelve las filas que cambian."""
     cambiadas = []
     for fila in filas:
-        if fila["estado"] in PROBLEMAS_DEVOLVER:
-            if any(coincide_ignorado(e, fila) for e in ignorados):
+        if fila["estado"] in PROBLEMAS[en]:
+            if any(coincide_ignorado(e, fila, en) for e in ignorados):
                 fila["antes"], fila["estado"], fila["marcado"] = fila["estado"], "ignorado", False
                 cambiadas.append(fila)
         elif fila["estado"] == "ignorado":
-            if not any(coincide_ignorado(e, fila) for e in ignorados):
+            if not any(coincide_ignorado(e, fila, en) for e in ignorados):
                 fila["estado"], fila["marcado"] = fila.pop("antes", "no_registrado"), False
                 cambiadas.append(fila)
     return cambiadas

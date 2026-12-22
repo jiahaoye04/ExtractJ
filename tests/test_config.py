@@ -69,12 +69,22 @@ class Migracion(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 8)
+        self.assertEqual(datos["version"], 9)
         self.assertNotIn("tamanos", datos["interfaz"])
         self.assertIsNone(datos["interfaz"]["ventana"])
         self.assertEqual(datos["tema_propio"], temas.SEMILLAS_DE_FABRICA)
         for clave in set(CONFIG_V5) - {"version", "interfaz", "recientes"}:
             self.assertEqual(datos[clave], CONFIG_V5[clave], clave)
+
+    def test_v8_los_ignorados_son_de_devolver(self):
+        viejo = {"nombre": "Nuevo.java", "ruta": "C:\\r\\src\\Nuevo.java", "fecha": "01/12/2026"}
+        self.poner_config({"version": 8, "ignorados": [
+            viejo, {**viejo, "en": "actualizar"}, {**viejo, "en": "inventada"}, {"nombre": " "}, 3]})
+        cfg = Configuracion()
+        self.assertEqual(cfg.ignorados, [{**viejo, "en": en} for en in (
+            "devolver", "actualizar", "devolver")])
+        cfg.guardar()
+        self.assertEqual(Configuracion().ignorados, cfg.ignorados)
 
     def test_v6_ida_y_vuelta(self):
         cfg = Configuracion()
@@ -96,7 +106,7 @@ class Migracion(CasoTemporal):
         Configuracion().guardar()
         self.assertEqual(comun.leer(os.path.join(comun.PROGRAMA, "config.estropeado.json")),
                          b'{"favoritos": [')
-        self.assertEqual(self.leer_config()["version"], 8)
+        self.assertEqual(self.leer_config()["version"], 9)
 
     def test_v4_se_abre_sin_perder_nada(self):
         self.poner_config(CONFIG_V4)
@@ -120,7 +130,7 @@ class Migracion(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 8)
+        self.assertEqual(datos["version"], 9)
         self.assertEqual(datos["interfaz"], interfaz_por_defecto())
         self.assertEqual(datos["favoritos"][0]["nombre_carpeta"], "")
 

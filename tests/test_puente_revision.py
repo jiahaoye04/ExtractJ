@@ -490,6 +490,57 @@ class Actualizar(CasoRevision):
         self.assertIn(b"vieja", leer(os.path.join(self.carpeta, "A.java")))
         self.assertEqual(leer_registro(self.carpeta)[0], {"A.java": elegido})
 
+    def test_ignorar_problemas_se_recuerda_y_no_toca_devolver(self):
+        escribir(os.path.join(self.carpeta, "notas.xml"), "<x/>")
+        otra = self.ruta("Otra")
+        escribir(os.path.join(otra, "notas.xml"), "<x/>")
+        self.analizar()
+        nota = self.fila("notas.xml")
+        self.assertEqual((nota["estado"], nota["ignorable"]), ("no_encontrado", True))
+        # Lo que no es un problema no se ignora
+        r = self.puente.ignorar("actualizar", [nota["id"], self.fila("A.java")["id"]], True)
+        self.assertEqual((r["cambiadas"], r["cuentas"]["problemas"], r["cuentas"]["sin_cambios"]),
+                         (1, 0, 2))
+        self.assertIn("ni se actualiza", self.dif("notas.xml")["mensaje"])
+        self.assertEqual([(e["en"], e["ruta"]) for e in self.leer_config()["ignorados"]],
+                         [("actualizar", os.path.join(self.carpeta, "notas.xml"))])
+
+        # Al volver a abrir sigue ignorado aquí, pero no en otra carpeta ni en Devolver
+        self.abrir_puente()
+        self.puente.entrar_carpetas("actualizar", [self.carpeta, otra])
+        self.hacer("analizar_actualizar")
+        self.assertEqual([f["carpeta"] for f in self.vista("problemas")["filas"]], ["Otra"])
+        self.puente.entrar_carpetas("devolver", [self.carpeta])
+        self.hacer("analizar_devolver")
+        suya = next(f for f in self.puente.ver_revision("devolver", "problemas")["filas"]
+                    if f["fichero"] == "notas.xml")
+        self.puente.ignorar("devolver", [suya["id"]], True)
+        self.assertEqual([e["en"] for e in self.puente._cfg.ignorados], ["actualizar", "devolver"])
+
+        # Dejar de ignorarlo en una pantalla no lo cambia en la otra
+        ignorada = next(f for f in self.vista("sin_cambios")["filas"] if f["ignorado"])
+        self.puente.ignorar("actualizar", [ignorada["id"]], False)
+        self.assertEqual([e["en"] for e in self.puente._cfg.ignorados], ["devolver"])
+        self.assertEqual(self.vista()["cuentas"]["problemas"], 2)
+        self.assertEqual(self.puente.ver_revision("devolver", "problemas")["cuentas"]["problemas"], 0)
+        self.hacer("cambiar_ajuste", "ignorados_vaciados", True)
+        self.assertEqual(self.puente.ver_revision("devolver", "todos")["cuentas"]["problemas"], 1)
+
+    def test_lo_ignorado_no_se_actualiza(self):
+        otra = self.ruta("otra")
+        shutil.copytree(self.src, otra)
+        self.analizar(self.src, otra)        # los tres, con dos candidatos
+        self.puente.ignorar("actualizar", [f["id"] for f in self.vista()["filas"]], True)
+        self.assertEqual(set(self.estados().values()), {"ignorado"})
+        self.assertFalse(self.vista()["se_puede"])
+        # Al elegir su original deja de estar ignorado
+        self.respuestas = [self.original("A.java")]
+        self.assertTrue(self.hacer("elegir_original", "actualizar", self.fila("A.java")["id"]))
+        self.assertEqual(self.estados()["A.java"], "cambiado")
+        self.actualizar()
+        self.assertEqual(set(leer_registro(self.carpeta)[0]), {"A.java"})
+        self.assertIn(b"vieja", leer(os.path.join(self.carpeta, "B.java")))
+
     def test_si_no_se_guardan_las_viejas_se_pregunta(self):
         self.analizar()
         self.respuestas = ["no"]

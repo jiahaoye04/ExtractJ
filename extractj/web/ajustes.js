@@ -89,7 +89,7 @@ function raicesAjuste() {
   })), lista];
 }
 
-/* Lo ignorado en Devolver: sigue en la configuración hasta que se quita de aquí o con
+/* Lo ignorado en Devolver y en Actualizar, cada uno en lo suyo: sigue en la configuración hasta que se quita de aquí o con
    «Dejar de ignorar» en la tabla. */
 function ignoradosAjuste() {
   const lista = h("div"), vaciar = boton(t("ajustes.ignorados_vaciar"), () => ponerAjuste("ignorados_vaciados", true));
@@ -97,7 +97,7 @@ function ignoradosAjuste() {
     vaciar.disabled = !A.ignorados.length;
     lista.replaceChildren(...(A.ignorados.length ? A.ignorados.map((e) => h("div", { className: "raiz" },
       h("span", { className: "ruta" }, h("strong", {}, e.nombre), " · ", e.ruta || t("ajustes.ignorado_sin_ruta")),
-      h("span", { className: "pista nota" }, e.fecha),
+      h("span", { className: "pista nota" }, t("seccion." + e.en), "  ·  ", e.fecha),
       botonIcono("quitar", t("ajustes.ignorado_quitar"), () => ponerAjuste("ignorado_quitado", e.indice), "fino")))
       : [h("div", { className: "raiz pista" }, t("ajustes.ignorados_vacio"))]));
   });

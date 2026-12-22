@@ -216,7 +216,7 @@ class Forzada(CasoPuente):
         escribir(os.path.join(self.copia, "notas.xml"), "<x/>")
         self.analizar()
         quienes = [f["id"] for f in self.vista("problemas")["filas"]]
-        r = self.puente.ignorar(quienes, True)
+        r = self.puente.ignorar("devolver", quienes, True)
         self.assertEqual((r["cambiadas"], r["cuentas"]["problemas"], r["cuentas"]["sin_cambios"]),
                          (4, 0, 6))
         self.assertEqual({f["estado"] for f in self.vista("sin_cambios")["filas"]} - {"igual"},
@@ -238,31 +238,31 @@ class Forzada(CasoPuente):
         self.assertEqual(self.vista()["cuentas"]["problemas"], 0)
 
         # Dejar de ignorar
-        self.puente.ignorar([self.fila("Nuevo0.java")["id"]], False)
+        self.puente.ignorar("devolver", [self.fila("Nuevo0.java")["id"]], False)
         self.assertEqual(self.estados()["Nuevo0.java"], "crear")
         self.assertEqual(len(self.puente._cfg.ignorados), 3)
 
     def test_un_ignorado_en_otro_sitio_no_cuenta(self):
         self.nuevo("Nuevo.java", "p.uno")
         self.analizar()
-        self.puente.ignorar([self.fila("Nuevo.java")["id"]], True)
+        self.puente.ignorar("devolver", [self.fila("Nuevo.java")["id"]], True)
         self.nuevo("Nuevo.java", "p.dos")                    # mismo nombre, otro package
         self.analizar()
         self.assertEqual(self.estados()["Nuevo.java"], "crear")
 
     def test_lo_que_no_es_un_problema_no_se_ignora(self):
         self.analizar()
-        self.assertEqual(self.puente.ignorar([self.fila("A.java")["id"]], True)["cambiadas"], 0)
+        self.assertEqual(self.puente.ignorar("devolver", [self.fila("A.java")["id"]], True)["cambiadas"], 0)
         self.assertEqual(self.puente._cfg.ignorados, [])
 
     def test_quitar_desde_ajustes(self):
         self.nuevo("Nuevo.java")
         self.analizar()
-        self.puente.ignorar([self.fila("Nuevo.java")["id"]], True)
+        self.puente.ignorar("devolver", [self.fila("Nuevo.java")["id"]], True)
         ajustes = self.puente.ajustes()
         self.assertEqual([e["nombre"] for e in ajustes["ignorados"]], ["Nuevo.java"])
         self.hacer("cambiar_ajuste", "ignorado_quitado", ajustes["ignorados"][0]["indice"])
         self.assertEqual(self.estados()["Nuevo.java"], "crear")
-        self.puente.ignorar([self.fila("Nuevo.java")["id"]], True)
+        self.puente.ignorar("devolver", [self.fila("Nuevo.java")["id"]], True)
         self.hacer("cambiar_ajuste", "ignorados_vaciados", True)
         self.assertEqual((self.puente._cfg.ignorados, self.estados()["Nuevo.java"]), ([], "crear"))
