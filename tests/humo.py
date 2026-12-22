@@ -33,7 +33,7 @@ from extractj.version import IDENTIDAD_WINDOWS, NOMBRE_APP, VERSION  # noqa: E40
 WM_CLOSE, WM_GETICON = 0x0010, 0x007F
 PEDIDO = "package com.ejemplo.pedidos;\n\n// Año nuevo\npublic class Pedido {\n}\n"
 ESPERA_S = 60
-TOPE_S = 240                         # si algo se cuelga, se corta con una captura
+TOPE_S = 300                         # si algo se cuelga, se corta con una captura
 fallos = []
 
 
@@ -128,8 +128,9 @@ def comprobar_logo(hwnd):
 
 # ------------------------------------------------------------------- desde el código
 def preparar(carpeta):
-    """Un proyecto inventado, en Windows-1252 y con CRLF, extraído a CopiaJAVA; y un
-    fichero retocado con un editor que lo ha guardado en UTF-8 y con LF."""
+    """Un proyecto inventado, en Windows-1252 y con CRLF, extraído a CopiaJAVA y a la
+    Constante; un fichero retocado con un editor que lo ha guardado en UTF-8 y con LF, y
+    otro que ha cambiado en el origen."""
     paquete = os.path.join(carpeta, "tienda", "src", "com", "ejemplo", "pedidos")
     os.makedirs(paquete)
     ficheros = []
@@ -138,7 +139,10 @@ def preparar(carpeta):
         with open(ficheros[-1], "w", encoding="cp1252", newline="") as f:
             f.write("package com.ejemplo.pedidos;\r\n\r\n// Año\r\npublic class %s {\r\n}\r\n" % nombre)
     copia = os.path.join(carpeta, "CopiaJAVA")
-    extraer_en_limpio(ficheros, copia, [], None, False, None, lambda *_: None, lambda *_: None)
+    for destino in (copia, os.path.join(carpeta, "ConstanteJAVA")):
+        extraer_en_limpio(ficheros, destino, [], None, False, None, lambda *_: None, lambda *_: None)
+    with open(ficheros[-1], "a", encoding="cp1252", newline="") as f:
+        f.write("// otra línea\r\n")
     with open(os.path.join(copia, "Pedido.java"), "w", encoding="utf-8", newline="") as f:
         f.write(PEDIDO)
     with open(os.path.join(rutas.directorio_programa(), rutas.FICHERO_CONFIG), "w",
@@ -250,12 +254,58 @@ def comprobar_workspaces(js, capturas, carpeta):
     capturar(capturas, "codigo_workspace_borrado")
 
 
+FRANJA = 'document.querySelector(".extraer > .franja")'
+
+
+def comprobar_constante(js, capturas, cuantos, texto):
+    """La franja de la Constante, que avisa de los originales que han cambiado."""
+    js('irA("extraer")')
+    esperar(lambda: js(f"!{FRANJA}.hidden && {FRANJA}.textContent.includes({json.dumps(texto)})"),
+            "no sale la franja de la Constante")
+    comprobar(f"avisa de que la Constante se ha quedado vieja, con {cuantos}", True)
+    time.sleep(0.5)
+    capturar(capturas, f"codigo_constante_{cuantos}")
+
+
+def actualizar_constante(js, capturas):
+    """El enlace de la franja, y que se quita al poner al día la carpeta."""
+    js(FRANJA + '.querySelector("button").click()')
+    esperar(lambda: js("actual") == "actualizar" and not js("ocupado") and
+            js('document.querySelectorAll(".actualizar .renglon").length') == 3,
+            "la franja no lleva a Actualizar con la carpeta analizada")
+    time.sleep(1)
+    capturar(capturas, "codigo_constante_actualizar")
+    js('document.querySelector(".actualizar .pie .principal").click()')
+    for _ in range(2):              # la confirmación, si la hay, y el resultado
+        try:
+            esperar(lambda: js("hayDialogo()"), "sin diálogo", 5)
+        except TimeoutError:
+            break
+        js('document.querySelector("dialog .principal").click()')
+        time.sleep(1)
+    js('irA("extraer")')
+    comprobar("al ponerla al día, la franja se quita",
+              esperar(lambda: js(f"{FRANJA}.hidden"), "la franja no se quita"))
+
+
+def comprobar_devueltos(js, capturas):
+    """Al acabar de devolver se ve lo que ha cambiado en el original."""
+    esperar(lambda: js('document.querySelector(".devolver .titulos_dif").textContent'
+                       ' === t("dif_lados.devuelto_izq") + t("dif_lados.devuelto_der")'),
+            "no se compara el original de antes con el de ahora")
+    filas = js('[...document.querySelectorAll(".devolver .renglon")].map((r) => r.textContent).join("|")')
+    comprobar("salta a Devueltos, con lo devuelto", filas.startswith("Pedido.java") and "|" not in filas, filas)
+    time.sleep(1)
+    capturar(capturas, "codigo_devueltos")
+
+
 def guion(app, capturas, original, copia):
     """Lo que haría alguien delante de la ventana."""
     js = app._web.evaluate_js
     hwnd = esperar(lambda: ventanas(f"{NOMBRE_APP} {VERSION}"), "la ventana no sale")[0]
     comprobar("la ventana se abre con su título", True)
     comprobar_logo(hwnd)
+    comprobar_constante(js, capturas, 1, "1 fichero de ConstanteJAVA ha cambiado")
     for seccion in ("extraer", "actualizar", "historial", "ajustes"):
         js(f'irA("{seccion}")')
         time.sleep(1)
@@ -281,6 +331,9 @@ def guion(app, capturas, original, copia):
             comprobar(f"{donde}: lo devuelto, en Windows-1252 y con CRLF",
                       f.read() == PEDIDO.replace("\n", "\r\n").encode("cp1252"))
     comprobar("no se han acumulado diálogos", esperar(lambda: not js("hayDialogo()"), "diálogo") is True)
+    comprobar_devueltos(js, capturas)
+    comprobar_constante(js, capturas, 2, "2 ficheros de ConstanteJAVA han cambiado")
+    actualizar_constante(js, capturas)
     comprobar_workspaces(js, capturas, os.path.dirname(copia))
     cerrar(hwnd)
 
