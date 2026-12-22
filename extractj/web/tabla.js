@@ -219,12 +219,15 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
     elegida: () => filas[indice()] ?? null,
     elegir: (id) => elegir(filas.findIndex((f) => f.id === id)),
     /* `nuevas`: son otras filas, así que se empieza de cero. Si no, se conservan la
-       elegida y el sitio; con `seguir`, si la elegida se va, se elige la que ocupa su lugar. */
-    poner(otras, { nuevas = false, seguir = false } = {}) {
+       elegida y el sitio; con `seguir`, si la elegida se va, se elige la que ocupa su lugar.
+       `primera(fila)`: se elige, sola, la primera que lo cumpla. */
+    poner(otras, { nuevas = false, seguir = false, primera = null } = {}) {
       const i = indice();
       filas = otras;
       if (nuevas) { elegido = null; caja.scrollTop = 0; }
       else if (seguir && i >= 0 && indice() < 0 && filas.length) elegido = filas[Math.min(i, filas.length - 1)].id;
+      const buscada = primera && filas.find(primera);
+      if (buscada) { elegido = ancla = buscada.id; seleccion.clear(); }
       const vivas = new Set(filas.map((f) => f.id));
       seleccion = new Set([...seleccion].filter((id) => vivas.has(id) && !nuevas));
       if (indice() >= 0) seleccion.add(elegido);

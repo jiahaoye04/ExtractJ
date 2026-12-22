@@ -7,6 +7,7 @@ const PESTANAS = ["todos", "marcados", "pendientes", "hechos", "sin_cambios", "p
 function revisionDe(seccion, columnas, arriba, analizar) {
   let pestana = "todos", turno = 0, analisis = null, cola = Promise.resolve(), hayFilas = false;
   let alActivo = false;                   // devolver al workspace activo y no al de cada copia
+  let deDonde = null;                     // la pestaña que se miraba antes de saltar sola a la de lo hecho
 
   /* ------------------------------------------------------------------- pintar */
   const resumen = h("span", { className: "pista resumen" }), franja = h("div", { className: "franja", role: "status", hidden: true });
@@ -38,7 +39,8 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 
   const botonesPestana = PESTANAS.map((p) => [h("button", {}, t("pestana." + seccion + "_" + p), h("span", { className: "cuenta" })), p]);
   const pestanas = grupo(h("div", { className: "pestanas", "aria-label": t("revision.pestanas") }, botonesPestana.map(([b]) => b)), botonesPestana,
-    () => pestana, (p) => { pestana = p; pestanas.repasar(); refrescarTabla(); repasarIgnorar(); }, "tab");
+    () => pestana, (p) => { deDonde = null; ponerPestana(p); refrescarTabla(); }, "tab");
+  function ponerPestana(p) { pestana = p; pestanas.repasar(); repasarIgnorar(); }
 
   /* A qué workspace se devuelve: solo si hay copias que no son del activo. */
   const alSuyo = h("button"), alOtro = h("button"), segmentos = h("div", { className: "segmentos", "aria-label": t("workspace.devolver_a") }, alSuyo, alOtro);
@@ -90,7 +92,8 @@ function revisionDe(seccion, columnas, arriba, analizar) {
       : analisis ? h("p", { className: "pista" }, t("revision.analizando"))
         : h("div", {}, h("p", {}, t("revision_sin_analizar." + seccion)), h("p", { className: "pista" }, t("revision_sin_analizar_pista." + seccion)))),
   });
-  const panel = panelDiferencias(seccion, async (abierto) => { await ponerInterfaz({ diferencias_abierto: abierto }); repasarPanel(); });
+  const panel = panelDiferencias(seccion, async (abierto) => { await ponerInterfaz({ diferencias_abierto: abierto }); repasarPanel(); },
+    () => seccion === "devolver" && pestana === "hechos");
 
   function pintarResumen(r) {
     resumen.textContent = r.texto;
@@ -109,8 +112,20 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   async function refrescarTabla(como = {}) {
     const mio = ++turno, r = await pedir("ver_revision", seccion, pestana);
     if (mio !== turno) return;            // ya se ha pedido otra cosa
+    if (deDonde && !r.cuentas.hechos) {   // se ha vuelto a analizar o se ha deshecho: aquí ya no hay nada
+      ponerPestana(deDonde);
+      deDonde = null;
+      return refrescarTabla(como);
+    }
     pintarResumen(r);
     T.poner(r.filas, como);
+  }
+
+  /* Tras devolver, a ver qué ha cambiado: el primero de los que se acaban de devolver. */
+  async function verDevueltas(ids) {
+    if (pestana !== "hechos") { deDonde = pestana; ponerPestana("hechos"); }
+    const esta = new Set(ids);
+    await refrescarTabla({ primera: (f) => esta.has(f.id) });
   }
 
   /* Las marcas se mandan por orden: cada llamada a Python va en su hilo. */
@@ -175,19 +190,24 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     await cola;
     const foco = document.activeElement;
     bloquear(true, VISTAS[seccion].raiz);
-    let r = null;
+    let r = null, devueltas = [];
     try {
       r = await lanzar("aplicar", [seccion], (p) => {
         if (p.texto) estado.textContent = p.texto;
         if (p.n != null) barra.poner(p.n, p.total);
-        if (p.hecho) { barra.poner(null); estado.textContent = ""; refrescarTabla(); }
+        if (p.hecho) {
+          barra.poner(null);
+          estado.textContent = "";
+          devueltas = p.devueltas ?? [];
+          if (devueltas.length) verDevueltas(devueltas); else refrescarTabla();
+        }
       }).fin;
     } finally { bloquear(false, VISTAS[seccion].raiz); }
-    foco?.focus();
+    if (devueltas.length) T.caja.focus(); else foco?.focus();       // para recorrerlas con las flechas
     barra.poner(null);
     estado.textContent = "";
     ponerGrupos(r?.grupos);
-    refrescarTabla();
+    if (devueltas.length) verDevueltas(devueltas); else refrescarTabla();
   }
 
   const V = VISTAS[seccion] = {

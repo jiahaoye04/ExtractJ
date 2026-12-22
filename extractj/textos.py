@@ -567,7 +567,10 @@ ES = {
         "clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
     ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
-    "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
+    "explicacion.devuelto": (
+        "Devuelto en esta sesión: abajo, lo que ha cambiado en el original. Se puede deshacer desde "
+        "el historial."
+    ),
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
     "explicacion.error": "No se ha podido leer la copia o el original.",
@@ -894,6 +897,13 @@ ES = {
         "El workspace del que salió ya no existe: no hay original con el que comparar.\n"
         "Elige el original con doble clic o, si se sabe de qué proyecto era, pasa arriba a «el activo»."
     ),
+    "dif.sin_respaldo": (
+        "La copia de seguridad de esta devolución ya no está: se borró por antigüedad o porque "
+        "había demasiadas.\nSin ella no se sabe cómo era el original antes."
+    ),
+    "dif.creado_vacio": "Fichero nuevo, sin contenido",
+    "dif.pliegue": "··· {n} líneas iguales ···",
+    "dif.pliegue_ayuda": "Ver estas líneas",
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
     "dif.ignorar": "Ignorar espacios y finales de línea",
@@ -914,6 +924,10 @@ ES = {
     ),
     "dif_lados.devolver_izq": "Original",
     "dif_lados.devolver_der": "Copia",
+    "dif_lados.devuelto_izq": "Antes",
+    "dif_lados.devuelto_der": "Ahora",
+    "dif_lados.creado_izq": "Antes (no existía)",
+    "dif_lados.creado_der": "Ahora",
     "dif_lados.actualizar_izq": "Original (lo que va a entrar)",
     "dif_lados.actualizar_der": "Copia (lo que se va a sobrescribir)",
     "dif_lados.tuyo_izq": "Como se extrajo",

@@ -4,7 +4,7 @@ import unittest
 from extractj.diferencias import (
     TEXTO_BINARIO, TEXTO_IDENTICOS, TEXTO_SOLO_CODIFICACION, TEXTO_SOLO_ESPACIOS,
     bloques_de_filas, comparar_fuentes, construir_filas, contar_cambios, partir_lineas,
-    trozos_cambiados,
+    pliegues_de_filas, trozos_cambiados,
 )
 from tests.comun import CasoTemporal, escribir, leer
 
@@ -29,6 +29,22 @@ class Filas(unittest.TestCase):
         self.assertIsNone(filas[1][4])
         self.assertEqual(contar_cambios(filas), (1, 1))
         self.assertEqual(bloques_de_filas(filas), [1, 3])
+
+    def test_pliegues(self):
+        def pliegues(patron):
+            """«=» es una fila igual; lo demás, cambios."""
+            return pliegues_de_filas([("igual" if c == "=" else "cambiada",) for c in patron])
+        # Tres de contexto a cada lado; por los extremos se pliega hasta el final
+        self.assertEqual(pliegues("=" * 10 + "x" + "=" * 10), [(0, 7), (14, 21)])
+        self.assertEqual(pliegues("x" + "=" * 8 + "xx"), [(4, 6)])
+        # Una sola línea ocuparía lo mismo plegada, y sin hueco no hay nada que plegar
+        self.assertEqual(pliegues("x" + "=" * 7 + "x"), [])
+        self.assertEqual(pliegues("====x===="), [])
+        self.assertEqual(pliegues("x=x==x"), [])
+        self.assertEqual(pliegues("xxx"), [])
+        self.assertEqual(pliegues(""), [])
+        # Sin cambios (solo la codificación), todo en uno
+        self.assertEqual(pliegues("=" * 5), [(0, 5)])
 
     def test_resaltado_dentro_de_la_linea(self):
         filas = construir_filas("int total = 10;\n", "int total = 250;\n")

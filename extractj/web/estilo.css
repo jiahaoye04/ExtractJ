@@ -335,6 +335,8 @@ input.fecha { width: 104px; }
 .borrada { background: var(--dif_borrada); } .borrada mark { background: var(--dif_borrada_trozo); }
 .anadida { background: var(--dif_anadida); } .anadida mark { background: var(--dif_anadida_trozo); }
 .cambiada { background: var(--dif_cambiada); } .cambiada mark { background: var(--dif_cambiada_trozo); }
+.pliegue { position: absolute; left: 0; right: 0; padding: 0; border: 0; background: var(--boton); color: var(--texto_tenue); font: inherit; text-align: center; outline-offset: -2px; }
+.pliegue:hover { background: var(--boton_activo); color: var(--texto); }
 .renglon_dif .hueco { background: var(--dif_hueco); }
 .renglon_dif .numero:is(.borrada, .anadida, .cambiada) { color: var(--texto); }
 .barra_x { flex: none; overflow-x: scroll; overflow-y: hidden; height: 12px; }

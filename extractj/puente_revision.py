@@ -12,7 +12,9 @@ from extractj.aplicar import (
     actualizar_ficheros, copia_seguridad, copias_editadas, devolver_ficheros, entrada_actualizacion,
     guardar_versiones, preparar_escritura, registrar_devolucion, separar_movidas,
 )
-from extractj.diferencias import bloques_de_filas, comparar_fuentes, contar_cambios
+from extractj.diferencias import (
+    bloques_de_filas, comparar_fuentes, contar_cambios, pliegues_de_filas,
+)
 from extractj.git import raiz_git, rama_git
 from extractj.historial import tipo_historial
 from extractj.registro import (
@@ -271,13 +273,15 @@ class PuenteRevision:
                           self._cfg.respetar_formato)
 
     # ------------------------------------------------------------ diferencias
-    def diferencias(self, tarea, seccion, quien, modo, forzar, vista):
-        """Compara la copia y el original de una fila. `vista` es la clave de lo que ya
-        se está viendo: si es lo mismo no se repite, y no se pierde el punto de lectura."""
+    def diferencias(self, tarea, seccion, quien, modo, forzar, vista, compacto=False):
+        """Compara la copia y el original de una fila o, si ya se ha devuelto, el original
+        de antes con el de ahora. `vista` es la clave de lo que ya se está viendo: si es lo
+        mismo no se repite, y no se pierde el punto de lectura. Con `compacto`, dice
+        también qué líneas iguales se pueden plegar."""
         self._lanzar(tarea, lambda t: self._comparar(
-            self._revisiones[seccion], quien, modo, forzar, vista))
+            self._revisiones[seccion], quien, modo, forzar, vista, bool(compacto)))
 
-    def _comparar(self, revision, quien, modo, forzar, vista):
+    def _comparar(self, revision, quien, modo, forzar, vista, compacto):
         with self._cerrojo:
             fila = dict(revision.por_id.get(quien) or {})
             ignorar = self._cfg.interfaz["ignorar_espacios"]
@@ -288,18 +292,26 @@ class PuenteRevision:
             return {"clave": "", "mensaje": motivo}
 
         original, copia, base, modos = fila["origen"], fila["local"], None, None
-        if fila["estado"] == "conflicto":
+        lados = revision.clave
+        if fila["estado"] == "devuelto":
+            # Copia y original ya son iguales: lo que se quiere ver es qué ha cambiado
+            original, copia = fila["respaldo"], original
+            lados = "devuelto" if original else "creado"
+            if original and not os.path.isfile(original):
+                return {"clave": "", "mensaje": tx("dif.sin_respaldo")}
+        elif fila["estado"] == "conflicto":
             with self._critica:              # nadie está cambiando el fichero de textos base
                 base = leer_base(fila["carpeta"], fila["nombre"], fila.get("base"))
             modos = {"base": base is not None}
         if base is None:
             modo = "actual"
-        clave = repr((original, firma_fichero(original), copia, firma_fichero(copia), modo, ignorar))
+        clave = repr((original, firma_fichero(original), copia, firma_fichero(copia), modo, ignorar,
+                      compacto))
         comun = {"clave": clave, "modo": modo, "modos": modos}
         if clave == vista and not forzar:
             return {**comun, "igual": True}
 
-        izquierda, derecha = {"actual": (original, copia), "tuyo": (base, copia),
+        izquierda, derecha = {"actual": (original or b"", copia), "tuyo": (base, copia),
                               "original": (base, original)}[modo]
         resultado = comparar_fuentes(izquierda, derecha, ignorar, forzar)
         if "filas" not in resultado:
@@ -309,10 +321,13 @@ class PuenteRevision:
         entra = revision.clave == "actualizar" and modo == "actual"
         bloques = bloques_de_filas(resultado["filas"])
         mas, menos = contar_cambios(resultado["filas"])[::-1 if entra else 1]
-        lados = "dif_lados." + (revision.clave if modo == "actual" else modo)
+        if lados == "creado" and not resultado["filas"]:
+            resultado["nota"] = tx("dif.creado_vacio")
+        lados = "dif_lados." + (lados if modo == "actual" else modo)
         return {
             **comun, "renglones": [_ver_renglon(f) for f in resultado["filas"]],
             "bloques": bloques, "entra_izquierda": entra,
+            "pliegues": pliegues_de_filas(resultado["filas"]) if compacto else [],
             "titulos": [tx(lados + lado) for lado in ("_izq", "_der")],
             "resumen": resultado["nota"] or plural("dif.resumen", len(bloques), mas=mas, menos=menos),
         }
@@ -601,7 +616,8 @@ class PuenteRevision:
 
     # ------------------------------------------------------ aplicar: actualizar
     def aplicar(self, tarea, seccion):
-        """Devuelve o actualiza lo marcado. El resultado lleva `grupos` si cambian."""
+        """Devuelve o actualiza lo marcado. El resultado lleva `grupos` si cambian. Al
+        devolver, el progreso de `hecho` dice cuáles han sido."""
         self._lanzar(tarea, getattr(self, "_aplicar_" + seccion))
 
     def _aplicar_actualizar(self, tarea):
@@ -727,6 +743,9 @@ class PuenteRevision:
                             sorted({f["carpeta"] for f in tocadas}, key=str.lower),
                             [(f["origen"], f["nombre"]) for f in tocadas], copia["carpeta"])
                     for fila in devueltas:
+                        # Cómo era el original, para enseñar qué ha cambiado: '' si no estaba
+                        fila["respaldo"] = "" if fila["creado"] else os.path.join(
+                            copia["carpeta"], fila["guardado_como"])
                         fila.update(estado="devuelto", marcado=False, h_origen=fila["h_nueva"],
                                     base=fila["h_nueva"], candidatos=[fila["origen"]],
                                     destino=None, destinos=[], faltan=[], suelto=False)
@@ -770,7 +789,7 @@ class PuenteRevision:
             partes.append(tx("devolver.fallidos", ficheros=lista_corta(fallidos)))
         if errores_registro:
             partes.append(tx("devolver.error_registro", carpetas="\n".join(errores_registro)))
-        tarea.progreso(hecho=True)
+        tarea.progreso(hecho=True, devueltas=[f["id"] for f in devueltas])
         tarea.avisar(plural("devolver.hecho", len(devueltas)), "\n\n".join(partes),
                      "aviso" if movidas or fallidos or errores_registro else "hecho")
         return {"grupos": self._grupos()}

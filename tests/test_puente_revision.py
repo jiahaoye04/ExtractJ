@@ -264,6 +264,63 @@ class Devolver(CasoRevision):
         sin = self.dif("A.java", "tuyo")
         self.assertEqual((sin["modos"], sin["modo"]), ({"base": False}, "actual"))
 
+    def devolver(self, *respuestas):
+        self.respuestas = [*respuestas, "aceptar"]
+        self.eventos.clear()
+        self.hacer("aplicar", "devolver")
+        return next(e["devueltas"] for e in self.eventos if e.get("hecho"))
+
+    def test_lo_devuelto_se_compara_con_como_era_el_original(self):
+        lineas = ["linea %d" % n for n in range(30)]
+        escribir(self.original("A.java"), "\r\n".join(lineas).encode())
+        shutil.rmtree(self.copia)
+        self.extraer()
+        lineas[15] = "otra cosa"
+        escribir(os.path.join(self.copia, "A.java"), "\n".join(lineas))     # y con otros saltos
+        self.analizar()
+        self.assertEqual(self.dif("A.java")["pliegues"], [])
+        quien = self.fila("A.java")["id"]
+        self.assertEqual(self.devolver(), [quien])
+        self.assertEqual([f["id"] for f in self.vista("hechos")["filas"]], [quien])
+
+        r = self.dif("A.java")
+        self.assertEqual((r["titulos"], r["resumen"]), (["Antes", "Ahora"], "+1 −1 · 1 bloque"))
+        self.assertEqual(r["renglones"][15][2:5], ["linea 15", "otra cosa", "cambiada"])
+        self.assertEqual(r["pliegues"], [])
+        compacto = self.hacer("diferencias", "devolver", quien, "actual", False, r["clave"], True)
+        self.assertEqual(compacto["pliegues"], [(0, 12), (19, 30)])
+        # Lo que se vea es lo que hay ahora en el original
+        escribir(self.original("A.java"), "\r\n".join(lineas + ["y esto"]).encode())
+        self.assertEqual(self.dif("A.java")["resumen"], "+2 −1 · 2 bloques")
+        # Sin la copia de seguridad se dice, y no se enseña un diff vacío
+        shutil.rmtree(self.puente._cfg.historial[0]["copia_seguridad"])
+        r = self.dif("A.java")
+        self.assertIn("copia de seguridad", r["mensaje"])
+        self.assertNotIn("renglones", r)
+
+    def test_lo_creado_al_devolver_se_ve_entero_como_nuevo(self):
+        for nombre, texto in (("A", "package p;\nclass A {}\n"), ("B", "")):
+            escribir(os.path.join(self.copia, nombre + ".java"), texto)
+            os.remove(self.original(nombre + ".java"))
+        self.analizar()
+        for nombre in ("A.java", "B.java"):
+            self.puente.marcar("devolver", self.fila(nombre)["id"], True)
+        self.assertEqual(len(self.devolver("crear")), 2)
+        r = self.dif("A.java")
+        self.assertEqual((r["titulos"][0], r["resumen"]), ("Antes (no existía)", "+2 −0 · 1 bloque"))
+        self.assertEqual({x[4] for x in r["renglones"]}, {"anadida"})
+        self.assertIn("sin contenido", self.dif("B.java")["resumen"])
+
+    def test_deshecho_vuelve_a_compararse_con_la_copia(self):
+        escribir(os.path.join(self.copia, "A.java"), "package p;\nmia\n")
+        self.analizar()
+        self.devolver()
+        quien = self.puente.ver_historial({})["filas"][0]["id"]
+        self.respuestas = ["si", "aceptar"]
+        self.assertTrue(self.hacer("deshacer", quien))
+        self.assertEqual(self.vista("hechos")["filas"], [])
+        self.assertEqual(self.dif("A.java")["titulos"], ["Original", "Copia"])
+
     def test_binarios_y_grandes(self):
         escribir(os.path.join(self.copia, "A.java"), b"\0\1")
         escribir(os.path.join(self.copia, "B.java"), "x\n" * (1024 * 1024 + 10))
