@@ -257,13 +257,27 @@ class Devolver(CasoPuente):
             return atomica(ruta)
         with mock.patch.object(aplicar, "escritura_atomica", falla):
             self.assertTrue(self.devolver("aceptar"))
-        self.assertIn("su copia sigue con el formato que tenía", self.dialogos[0]["texto"])
+        self.assertIn("su copia sigue como estaba", self.dialogos[0]["texto"])
         self.assertEqual(leer(self.original("A")), "// año 2\r\n".encode("cp1252"))
         self.assertEqual(leer(self.copiado("A")), "// año 2\n".encode())
         self.assertEqual(self.analizar(), {"A": "solo_formato"})
         self.assertTrue(self.deshacer("si", "aceptar"))
         self.assertEqual(leer(self.original("A")), "// año\r\n".encode("cp1252"))
         self.assertEqual(leer(self.copiado("A")), "// año 2\n".encode())
+
+    def test_lo_guardado_en_la_copia_mientras_se_devuelve_no_se_pisa(self):
+        self.extraer(A=b"a\r\n")
+        escribir(self.copiado("A"), b"b\n")
+        self.analizar()
+        de_verdad = aplicar._escribir_original
+
+        def y_mientras(fila):
+            de_verdad(fila)
+            escribir(self.copiado("A"), b"c\n")
+        with mock.patch.object(aplicar, "_escribir_original", y_mientras):
+            self.assertTrue(self.devolver("aceptar"))
+        self.assertEqual((leer(self.original("A")), leer(self.copiado("A"))), (b"b\r\n", b"c\n"))
+        self.assertEqual(self.analizar(), {"A": "cambiado"})
 
     def test_dos_copias_con_el_mismo_nombre(self):
         self.extraer(A=b"a\r\n")

@@ -709,7 +709,8 @@ class PuenteRevision:
                         + (["…"] if len(no_caben) > 3 else []))))
         if not afectadas:
             return marcadas
-        resto = [f for f in marcadas if f not in afectadas]
+        fuera = {f["id"] for f in afectadas}
+        resto = [f for f in marcadas if f["id"] not in fuera]
         botones = [("utf8", tx("devolver.en_utf8"))]
         if resto:
             botones.append(("resto", plural("devolver.solo_resto", len(resto))))

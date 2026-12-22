@@ -156,8 +156,9 @@ def preparar_escritura(filas, respetar):
 
 def copia_seguridad(filas, almacen):
     """Copia los originales que se van a sobrescribir, y las copias que van a cambiar de
-    formato. Las filas vienen de preparar_escritura. Devuelve (copia, None) o (None, error). El marcador se escribe ya aqui, con todo pendiente: si algo se
-    corta a medias, la carpeta queda firmada y la limpieza la puede borrar."""
+    formato. Las filas vienen de preparar_escritura. Devuelve (copia, None) o (None, error).
+    El marcador se escribe ya aqui, con todo pendiente: si algo se corta a medias, la
+    carpeta queda firmada y la limpieza la puede borrar."""
     ahora = datetime.now()
     carpeta, usados, usados_copias = "", set(), set()
     try:
@@ -257,10 +258,12 @@ def _escribir_original(fila):
 
 def _igualar_copia(fila):
     """La copia, con los mismos bytes que se han escrito en el original. False si no se
-    puede (abierta en otro programa...): sigue como estaba, y al analizar saldra como que
-    solo cambia el formato."""
+    puede (abierta en otro programa...) o si se ha guardado algo en ella mientras tanto:
+    sigue como estaba, y al analizar saldra lo que toque."""
     if fila["escribir"] is None:
         return True
+    if huella_fichero(fila["local"]) != fila["h_local"]:
+        return False
     try:
         with escritura_atomica(fila["local"]) as f:
             f.write(fila["escribir"])

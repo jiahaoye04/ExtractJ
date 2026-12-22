@@ -673,8 +673,8 @@ ES = {
     ),
     "devolver.hecho_utf8": "Ahora el original está en UTF-8:\n{ficheros}",
     "devolver.sin_igualar": (
-        "Devueltos, pero su copia sigue con el formato que tenía porque no se ha podido "
-        "escribir en ella:\n{ficheros}"
+        "Devueltos, pero su copia sigue como estaba porque no se ha podido escribir en ella o "
+        "ha cambiado mientras tanto:\n{ficheros}"
     ),
     "devolver.creados.uno": "Se ha creado 1 fichero que no estaba en el origen.",
     "devolver.creados.varios": "Se han creado {n} ficheros que no estaban en el origen.",
