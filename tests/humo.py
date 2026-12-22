@@ -1,0 +1,206 @@
+"""
+Prueba de humo, solo en Windows: abre ExtractJ de verdad con datos temporales, comprueba
+que arranca, guarda capturas y lo cierra. La lanza la Action «Pruebas»; no es de unittest
+porque necesita una ventana.
+
+    python tests/humo.py capturas                            # desde el código
+    python tests/humo.py capturas dist/ExtractJ/ExtractJ.exe # el .exe, recién compilado
+
+Las capturas son de toda la pantalla: no la lances en un equipo que se esté usando.
+"""
+
+import ctypes
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from ctypes import wintypes
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, RAIZ)
+
+from PIL import ImageGrab  # noqa: E402
+
+from extractj import rutas, ventana, winapi  # noqa: E402
+from extractj.extraccion import extraer_en_limpio  # noqa: E402
+from extractj.version import NOMBRE_APP, VERSION  # noqa: E402
+
+WM_CLOSE = 0x0010
+ESPERA_S = 60
+TOPE_S = 240                         # si algo se cuelga, se corta con una captura
+fallos = []
+
+
+def comprobar(que, bien, detalle=""):
+    print(("  bien  " if bien else "  MAL   ") + que + (f" ({detalle})" if detalle else ""), flush=True)
+    if not bien:
+        fallos.append(que)
+
+
+def esperar(condicion, que, segundos=ESPERA_S):
+    """El valor de `condicion()` en cuanto lo tenga."""
+    limite = time.monotonic() + segundos
+    while time.monotonic() < limite:
+        valor = condicion()
+        if valor:
+            return valor
+        time.sleep(0.2)
+    raise TimeoutError(que)
+
+
+def ventanas(titulo, proceso=None):
+    """Las ventanas visibles con ese título, y de ese proceso si se indica."""
+    user32, halladas = ctypes.WinDLL("user32"), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def una(hwnd, _):
+        texto, pid = ctypes.create_unicode_buffer(200), wintypes.DWORD()
+        user32.GetWindowTextW(wintypes.HWND(hwnd), texto, 200)
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+        if texto.value == titulo and user32.IsWindowVisible(wintypes.HWND(hwnd)) \
+                and proceso in (None, pid.value):
+            halladas.append(hwnd)
+        return True
+
+    user32.EnumWindows(una, 0)
+    return halladas
+
+
+def capturar(carpeta, nombre):
+    ImageGrab.grab().save(os.path.join(carpeta, nombre + ".png"))
+
+
+def cerrar(hwnd):
+    ctypes.WinDLL("user32").PostMessageW(wintypes.HWND(hwnd), WM_CLOSE, 0, 0)
+
+
+# ------------------------------------------------------------------- desde el código
+def preparar(carpeta):
+    """Un proyecto inventado, extraído a CopiaJAVA y con un fichero retocado."""
+    paquete = os.path.join(carpeta, "tienda", "src", "com", "ejemplo", "pedidos")
+    os.makedirs(paquete)
+    ficheros = []
+    for nombre in ("Pedido", "Factura", "Cliente"):
+        ficheros.append(os.path.join(paquete, nombre + ".java"))
+        with open(ficheros[-1], "w", encoding="utf-8", newline="") as f:
+            f.write("package com.ejemplo.pedidos;\r\n\r\npublic class %s {\r\n}\r\n" % nombre)
+    copia = os.path.join(carpeta, "CopiaJAVA")
+    extraer_en_limpio(ficheros, copia, [], None, False, None, lambda *_: None, lambda *_: None)
+    with open(os.path.join(copia, "Pedido.java"), "ab") as f:
+        f.write("// Año nuevo\r\n".encode())
+    with open(os.path.join(rutas.directorio_programa(), rutas.FICHERO_CONFIG), "w",
+              encoding="utf-8") as f:
+        json.dump({"version": 7, "tema": "claro", "destino": carpeta, "extension": ".java"}, f)
+    return ficheros[0], copia
+
+
+def guion(app, capturas, original, copia):
+    """Lo que haría alguien delante de la ventana."""
+    js = app._web.evaluate_js
+    hwnd = esperar(lambda: ventanas(f"{NOMBRE_APP} {VERSION}"), "la ventana no sale")[0]
+    comprobar("la ventana se abre con su título", True)
+    for seccion in ("extraer", "actualizar", "historial", "ajustes"):
+        js(f'irA("{seccion}")')
+        time.sleep(1)
+        comprobar(f"se ve la sección {seccion}", js("actual") == seccion)
+        capturar(capturas, "codigo_" + seccion)
+
+    js('irA("devolver", {carpetas: [%s]})' % json.dumps(copia))
+    esperar(lambda: js('document.querySelectorAll(".devolver .renglon").length') == 3, "sin analizar")
+    time.sleep(1)
+    capturar(capturas, "codigo_devolver")
+    js('document.querySelector(".devolver .pie .principal").click()')
+    esperar(lambda: js("hayDialogo()"), "no acaba de devolver")
+    capturar(capturas, "codigo_devuelto")
+    js('document.querySelector("dialog .principal").click()')
+    with open(original, "rb") as f:
+        escrito = f.read()
+    comprobar("devolver escribe en el original", escrito.endswith("// Año nuevo\r\n".encode()))
+    comprobar("no se han acumulado diálogos", esperar(lambda: not js("hayDialogo()"), "diálogo") is True)
+    cerrar(hwnd)
+
+
+def desde_el_codigo(capturas):
+    carpeta = os.path.realpath(tempfile.mkdtemp(prefix="extractj_humo_"))
+    programa = os.path.join(carpeta, "programa")
+    os.makedirs(programa)
+    rutas.usar_carpeta(programa)
+    original, copia = preparar(carpeta)
+
+    apps, salir = [], os._exit
+
+    class Vigilada(ventana.Ventana):
+        def __init__(self):
+            super().__init__()
+            apps.append(self)
+
+    def acabar(codigo):
+        """ventana.main() acaba con os._exit: antes, se mira cómo ha ido."""
+        comprobar("acaba bien", codigo == 0, f"código {codigo}")
+        with open(os.path.join(programa, rutas.FICHERO_CONFIG), encoding="utf-8") as f:
+            comprobar("al cerrar guarda dónde estaba la ventana", bool(json.load(f)["interfaz"]["ventana"]))
+        shutil.rmtree(carpeta, ignore_errors=True)
+        print(f"{len(fallos)} fallos", flush=True)
+        salir(1 if fallos else 0)
+
+    def correr():
+        try:
+            esperar(lambda: apps and apps[0]._web and apps[0]._hwnd, "la página no se pinta")
+            guion(apps[0], capturas, original, copia)
+        except Exception as error:
+            traceback.print_exc()
+            comprobar("el guion llega al final", False, repr(error))
+            capturar(capturas, "codigo_fallo")
+            salir(1)
+
+    def cortar():
+        capturar(capturas, "codigo_colgado")
+        print("se ha quedado colgado", flush=True)
+        salir(2)
+
+    ventana.Ventana, os._exit = Vigilada, acabar
+    threading.Thread(target=correr, daemon=True).start()
+    reloj = threading.Timer(TOPE_S, cortar)
+    reloj.daemon = True
+    reloj.start()
+    ventana.main()
+
+
+# --------------------------------------------------------------------------- el .exe
+def el_exe(capturas, exe):
+    exe = os.path.abspath(exe)
+    config = os.path.join(os.path.dirname(exe), rutas.FICHERO_CONFIG)
+    if os.path.exists(config):
+        sys.exit("Ese ExtractJ.exe ya se ha usado: tiene su config.json. No se toca.")
+    proceso = subprocess.Popen([exe])
+    try:
+        hwnd = esperar(lambda: ventanas(f"{NOMBRE_APP} {VERSION}", proceso.pid),
+                       "la ventana no sale")[0]
+        comprobar("ExtractJ.exe se abre", True)
+        time.sleep(3)
+        capturar(capturas, "exe")
+        cerrar(hwnd)
+        comprobar("ExtractJ.exe se cierra bien", proceso.wait(ESPERA_S) == 0)
+        comprobar("guarda su config.json al lado", os.path.exists(config))
+    except (TimeoutError, subprocess.TimeoutExpired) as error:
+        capturar(capturas, "exe_fallo")
+        comprobar("ExtractJ.exe responde", False, repr(error))
+        proceso.kill()
+    finally:
+        if os.path.exists(config):
+            os.remove(config)
+    sys.exit(1 if fallos else 0)
+
+
+if __name__ == "__main__":
+    os.makedirs(sys.argv[1], exist_ok=True)
+    winapi.activar_dpi_por_monitor()         # antes de medir o capturar nada
+    if len(sys.argv) > 2:
+        el_exe(sys.argv[1], sys.argv[2])
+    else:
+        desde_el_codigo(os.path.abspath(sys.argv[1]))
