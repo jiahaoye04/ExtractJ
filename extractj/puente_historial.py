@@ -15,6 +15,7 @@ from extractj.registro import leer_contenido_guardado
 from extractj.revision import SUBCARPETA_ANTES_DESHACER, evaluar_devolucion, poner_solo_formato
 from extractj.rutas import formatear_tamano, normalizar_ruta
 from extractj.textos import lista_corta, plural, tx
+from extractj.workspaces import Traslado
 
 
 class PuenteHistorial:
@@ -165,14 +166,27 @@ class PuenteHistorial:
     def _repasar_devueltos(self, restaurados):
         """En Devolver siguen las filas del último análisis: lo restaurado vuelve a
         estar pendiente."""
-        previas = {normalizar_ruta(f["original"]): f.get("huella_previa") for f in restaurados}
+        def clave(carpeta, nombre):
+            return normalizar_ruta(carpeta or ""), (nombre or "").lower()
+        originales = {normalizar_ruta(f["original"]) for f in restaurados}
+        copias = {clave(f.get("carpeta_copia"), f.get("nombre_copia")): f for f in restaurados}
+        traslado = Traslado(self._ws, self._al_activo)
         for fila in self._revisiones["devolver"].filas:
-            clave = normalizar_ruta(fila["origen"]) if fila["origen"] else ""
-            if clave in previas:
-                nueva = evaluar_devolucion({**fila, "base": previas[clave]})
-                poner_solo_formato([nueva], self._cfg.respetar_formato)
-                with self._cerrojo:
-                    fila.update(nueva)
+            if not fila["origen"] or normalizar_ruta(fila["origen"]) not in originales:
+                continue
+            nueva, fichero = dict(fila), copias.get(clave(fila["carpeta"], fila["nombre"]))
+            if fichero:                      # su copia, y no otra del mismo original
+                previo = fichero.get("previo") or {}
+                nueva["base"] = previo.get("huella") if "previo" in fichero \
+                    else fichero.get("huella_previa")
+                if "previo" in fichero:
+                    nueva.update(de_raiz=previo.get("raiz", ""), rama=previo.get("rama", ""))
+                if previo:
+                    nueva["origen"], nueva["raiz"] = traslado.llevar(
+                        os.path.normpath(previo["original"]), previo["raiz"])
+            poner_solo_formato([evaluar_devolucion(nueva)], self._cfg.respetar_formato)
+            with self._cerrojo:
+                fila.update(nueva)
 
     # ------------------------------------------------------------- ver ficheros
     def ver_ficheros(self, de, quien):

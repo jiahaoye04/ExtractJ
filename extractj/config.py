@@ -7,16 +7,17 @@ from datetime import datetime
 
 from extractj.filtros import MODOS_FILTRO, filtros_vacios, normalizar_filtros
 from extractj.grupos import (
-    AQUI, DENTRO, clave_completa, clave_reciente, clave_rutas, copiar_entrada, donde_de,
-    modo_destino, resumen_extensiones, resumen_originales, resumen_rutas,
+    AQUI, DENTRO, clave_absoluta, clave_completa, clave_reciente, clave_rutas, copiar_entrada,
+    donde_de, modo_destino, resumen_extensiones, resumen_originales, resumen_rutas, sitio_de,
 )
 from extractj.nombres import formatear_extensiones, normalizar_extension, parsear_extensiones
 from extractj.registro import borrar_carpeta_guardada, escritura_atomica
 from extractj.revision import PREFIJO_CONSTANTE
 from extractj.rutas import FICHERO_CONFIG, almacen_por_defecto, directorio_programa, normalizar_ruta
 from extractj.temas import TEMAS_APP, normalizar_semillas
+from extractj.workspaces import normalizar_activos, normalizar_workspaces
 
-VERSION_CONFIG = 7
+VERSION_CONFIG = 8
 MAX_HISTORIAL = 200
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
 RECIENTES_POR_DEFECTO = 3
@@ -134,6 +135,11 @@ class Configuracion:
     dentro», como todos los de antes. En la raiz, "modo_destino" y "destino_aqui" son los
     de la ultima vez; "destino" sigue siendo el ultimo de «Crear carpeta dentro», del que
     cuelga la Constante.
+
+    Formato 8: "workspaces" y "workspaces_activos" (ver workspaces.py), y en cada ruta de
+    un grupo que este en uno, "proyecto" y "relativa". La "ruta" se conserva como ultima
+    conocida: con ella abre el config una version anterior. El 7 no los trae: se ponen al
+    detectar los workspaces, y dos favoritos que resulten ser el mismo se quedan los dos.
     """
 
     def __init__(self):
@@ -160,6 +166,8 @@ class Configuracion:
         self.carpetas_devolver = []
         self.carpetas_actualizar = None      # None = aun no se ha entrado: la Constante
         self.ignorados = []
+        self.workspaces = []
+        self.workspaces_activos = {}
         self.favoritos = []
         self.recientes = []
         self.historial = []
@@ -233,6 +241,8 @@ class Configuracion:
         self.carpetas_devolver = normalizar_carpetas(datos.get("carpetas_devolver")) or []
         self.carpetas_actualizar = normalizar_carpetas(datos.get("carpetas_actualizar"))
         self.ignorados = normalizar_ignorados(datos.get("ignorados"))
+        self.workspaces = normalizar_workspaces(datos.get("workspaces"))
+        self.workspaces_activos = normalizar_activos(datos.get("workspaces_activos"))
 
         ext_defecto = self.extension or ".java"
         self.favoritos = self._migrar_grupos(datos.get("favoritos", []),
@@ -281,6 +291,8 @@ class Configuracion:
             "carpetas_devolver": self.carpetas_devolver,
             "carpetas_actualizar": self.carpetas_actualizar,
             "ignorados": self.ignorados,
+            "workspaces": self.workspaces,
+            "workspaces_activos": self.workspaces_activos,
             "favoritos": self.favoritos,
             "recientes": self.recientes,
             "historial": self.historial,
@@ -325,7 +337,8 @@ class Configuracion:
                         formatear_extensiones(entrada.get("extensiones") or []))
                     rutas.append({"ruta": entrada["ruta"], "extensiones": exts,
                                   "filtros": normalizar_filtros(entrada.get("filtros")),
-                                  "subcarpetas": bool(entrada.get("subcarpetas", True))})
+                                  "subcarpetas": bool(entrada.get("subcarpetas", True)),
+                                  **sitio_de(entrada)})
                 if not rutas:
                     continue
                 carpeta = elemento.get("nombre_carpeta")
@@ -366,11 +379,12 @@ class Configuracion:
     def _fusionar_favoritos_repetidos(self):
         """Tras migrar del formato 1 puede haber varios favoritos con la misma
         ruta (uno por extension). Se unen en uno solo, sumando extensiones y
-        conservando el nombre y los filtros del primero."""
+        conservando el nombre y los filtros del primero. Se miran las rutas completas:
+        la misma carpeta en dos workspaces son dos favoritos, y no se pierde ninguno."""
         fusionados = []
         indice = {}
         for grupo in self.favoritos:
-            clave = clave_rutas(grupo["rutas"])
+            clave = clave_absoluta(grupo["rutas"])
             if not clave:
                 continue
             if clave in indice:
@@ -406,17 +420,23 @@ class Configuracion:
 
     # -- favoritos ----------------------------------------------------------
     #
-    # La identidad de un favorito es el CONJUNTO DE RUTAS. Guardar un grupo
-    # cuyas rutas ya existen sobrescribe el viejo por completo: extensiones y
-    # filtros pasan a ser los nuevos, no se acumulan. Una ruta de mas o de
-    # menos ya es otro favorito distinto.
+    # La identidad de un favorito es el CONJUNTO DE RUTAS, y la misma carpeta en
+    # otro workspace es la misma. Guardar un grupo cuyas rutas ya existen
+    # sobrescribe el viejo por completo: extensiones y filtros pasan a ser los
+    # nuevos, no se acumulan. Una ruta de mas o de menos ya es otro favorito
+    # distinto. Un config anterior al 8 puede traer el mismo de dos workspaces:
+    # entonces, el que tenga las mismas rutas completas.
+
+    @staticmethod
+    def _el_mas_parecido(iguales, rutas):
+        clave = clave_absoluta(rutas)
+        return next((g for g in iguales if clave_absoluta(g["rutas"]) == clave),
+                    iguales[0] if iguales else None)
 
     def buscar_favorito(self, rutas):
         clave = clave_rutas(rutas)
-        for grupo in self.favoritos:
-            if clave_rutas(grupo["rutas"]) == clave:
-                return grupo
-        return None
+        return self._el_mas_parecido(
+            [g for g in self.favoritos if clave_rutas(g["rutas"]) == clave], rutas)
 
     def favorito_exacto(self, grupo):
         """El favorito en el que coinciden rutas, extensiones, filtros y donde se
@@ -424,25 +444,34 @@ class Configuracion:
         clave = clave_completa(grupo)
         if not clave:
             return None
-        return next((g for g in self.favoritos if clave_completa(g) == clave), None)
+        return self._el_mas_parecido(
+            [g for g in self.favoritos if clave_completa(g) == clave], grupo["rutas"])
 
     def guardar_favorito(self, grupo, nombre):
         """Alta o sobrescritura. Devuelve el grupo guardado."""
-        clave = clave_rutas(grupo["rutas"])
+        viejo = self.buscar_favorito(grupo["rutas"])
         nuevo = {"nombre": nombre, **donde_de(grupo),
                  "rutas": [copiar_entrada(r) for r in grupo["rutas"]]}
-
-        for indice, grupo in enumerate(self.favoritos):
-            if clave_rutas(grupo["rutas"]) == clave:
-                self.favoritos[indice] = nuevo   # el viejo desaparece entero
-                return nuevo
-
-        self.favoritos.append(nuevo)
+        if viejo is None:
+            self.favoritos.append(nuevo)
+        else:                                # el viejo desaparece entero
+            self.favoritos = [nuevo if g is viejo else g for g in self.favoritos]
         return nuevo
 
     def quitar_favorito(self, favorito):
         """Solo ese, por identidad."""
         self.favoritos = [g for g in self.favoritos if g is not favorito]
+
+    def anotar_grupos(self, anotar):
+        """Pone al dia el proyecto y la relativa de cada ruta, con Workspaces.anotar. True
+        si cambia algo. La carpeta de una actualizacion es de copias, no de origen."""
+        cambia = False
+        for grupo in self.favoritos + self.recientes:
+            if grupo.get("tipo") != "actualizacion":
+                anotadas = anotar(grupo["rutas"])
+                cambia = cambia or anotadas != grupo["rutas"]
+                grupo["rutas"] = anotadas
+        return cambia
 
     # -- recientes ----------------------------------------------------------
 
@@ -520,7 +549,7 @@ class Configuracion:
         tiene derecho a copia (por ejemplo, el contador esta en 0), la copia
         se borra en el acto."""
         antes = self._carpetas_guardadas() | {info["carpeta"]}
-        clave = (tipo, clave_rutas(rutas))
+        clave = (tipo, clave_absoluta(rutas))
         for indice, grupo in enumerate(self.recientes):
             if clave_reciente(grupo) == clave and indice < self.max_guardados:
                 grupo["guardado"] = info

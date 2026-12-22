@@ -6,13 +6,14 @@ from datetime import datetime
 
 from extractj import winapi
 from extractj.extraccion import (
-    buscar_ficheros, error_almacen, error_destino, extraer_en_limpio, extraer_sin_vaciar,
+    buscar_ficheros, carpeta_libre, error_almacen, error_destino, extraer_en_limpio,
+    extraer_sin_vaciar,
     planificar_encima, resumen_extraccion,
 )
 from extractj.filtros import filtros_activos, formatear_numero, leer_filtros, normalizar_filtros
 from extractj.formulario import (
-    carpeta_final, cargar_grupo, carpeta_escrita, falta_destino, filtro_global, grupo_escrito,
-    limpiar_ruta, linea_vacia, recoger_lineas, resumen_linea,
+    cargar_grupo, carpeta_escrita, falta_destino, filtro_global, limpiar_ruta, linea_vacia,
+    recoger_lineas, resumen_linea,
 )
 from extractj.grupos import (
     AQUI, clave_reciente, detalle_grupo, info_grupo, modo_destino, resumen_rutas, titulo_grupo,
@@ -77,20 +78,23 @@ class PuenteExtraer:
         with self._cerrojo:
             self._formulario = formulario
             self._apuntar_formulario()       # la Constante sale del destino escrito
-            grupo = grupo_escrito(formulario)
+            grupo = self._grupo_escrito(formulario)
             rutas = grupo["rutas"]
+            origenes = [r["ruta"] for r in rutas]
             return {
-                "lineas": [resumen_linea(l) for l in formulario["lineas"]],
+                "lineas": [{**resumen_linea(l), "nota": self._nota_de_linea(l)}
+                           for l in formulario["lineas"]],
                 "favorito": bool(self._cfg.favorito_exacto(grupo)),
-                "automatico": tx("extraer.automatico_es", nombre=nombre_carpeta_destino(rutas))
-                if rutas else tx("extraer.automatico"),
+                "automatico": tx("extraer.automatico_es", nombre=nombre_carpeta_destino(
+                    rutas, "", self._ws.sufijo(origenes))) if rutas else tx("extraer.automatico"),
                 "destino": self._ver_destino(formulario, rutas),
+                "detectar": self._sin_ensenar or self._ws.desconocidas(origenes),
             }
 
     def _ver_destino(self, formulario, rutas):
         """La ruta final y qué va a pasar con ella, o por qué no vale. `error` es del
         nombre de carpeta; `mal`, de la de Destino."""
-        carpeta, error = carpeta_final(formulario, rutas)
+        carpeta, error = self._carpeta_final(formulario, rutas)
         if error:
             return {"error": error}
         if modo_destino(formulario) != AQUI and not rutas:
@@ -102,6 +106,8 @@ class PuenteExtraer:
             aviso = "extraer.se_creara_todo"
         elif not os.path.isdir(carpeta):
             aviso = "extraer.se_creara"
+        elif self._copias_de_otro(carpeta, rutas):
+            aviso = "extraer.de_otro_workspace"
         else:
             aviso = "extraer.encima" if self._se_extrae_encima(carpeta) else "extraer.se_vaciara"
         return {"aviso": tx(aviso), "carpeta": carpeta}
@@ -113,6 +119,10 @@ class PuenteExtraer:
         if self._propiedad_vista[0] != clave:
             self._propiedad_vista = (clave, es_preexistente(carpeta))
         return self._propiedad_vista[1]
+
+    def _copias_de_otro(self, carpeta, rutas):
+        """Las raíces de otro workspace del mismo proyecto con copias en esa carpeta."""
+        return self._ws.ajenas(self._raices_de_copias(carpeta), [r["ruta"] for r in rutas])
 
     def aplicar_global(self, extension, escritas):
         """Escribe la extensión global en todas las líneas. En cada una se quita lo
@@ -138,7 +148,7 @@ class PuenteExtraer:
         with self._cerrojo:
             favoritos = [{
                 "id": identificador(g), "nombre": g.get("nombre") or titulo_grupo(g["rutas"]),
-                "info": info_grupo(g), "detalle": detalle_grupo(g),
+                **self._leer_grupo(self._resuelto(g)),
             } for g in self._cfg.favoritos]
             recientes, vistas = [], set()
             for grupo in self._cfg.recientes:
@@ -153,6 +163,10 @@ class PuenteExtraer:
                 recientes.append(ficha)
             return {"favoritos": favoritos, "recientes": recientes}
 
+    def _leer_grupo(self, grupo):
+        workspace = self._ws.sufijo([r["ruta"] for r in grupo["rutas"]])
+        return {"info": info_grupo(grupo, workspace), "detalle": detalle_grupo(grupo, workspace)}
+
     def _ficha_reciente(self, grupo):
         rutas, guardado = grupo["rutas"], grupo.get("guardado")
         ficha = {"id": identificador(grupo), "tipo": grupo.get("tipo") or "extraccion"}
@@ -162,9 +176,12 @@ class PuenteExtraer:
                          info=carpeta, detalle=tx("extraer.actualizacion_ayuda", carpeta=carpeta),
                          actualizar=carpeta)
         else:
-            ficha.update(titulo=titulo_grupo(rutas), info=info_grupo(grupo),
-                         detalle=detalle_grupo(grupo),
+            ficha.update(titulo=titulo_grupo(rutas), **self._leer_grupo(grupo),
                          favorito=bool(self._cfg.favorito_exacto(grupo)))
+            workspaces = self._ws.nombres_de([r["ruta"] for r in rutas])
+            if workspaces:
+                ficha["info"] = enumerar(workspaces) + "  ·  " + ficha["info"]
+                ficha["detalle"] += "\n" + tx("grupo.workspace", workspace=enumerar(workspaces))
         if guardado:
             ficha["guardado"] = tx("extraer.ver_viejas" if ficha["tipo"] == "actualizacion"
                                    else "extraer.ver_ficheros", n=guardado.get("total", 0))
@@ -187,15 +204,20 @@ class PuenteExtraer:
         return ""
 
     def cargar_grupo(self, cual, quien, formulario):
-        """El formulario con un favorito o reciente cargado. None si ya no está."""
+        """El formulario con un favorito o reciente cargado, con sus carpetas en el
+        workspace activo. None si ya no está."""
+        self._asegurar_workspaces()
         with self._cerrojo:
             grupo = buscar_grupo(getattr(self._cfg, "recientes" if cual == "recientes" else "favoritos"),
                             quien)
-            return grupo and cargar_grupo(formulario, grupo, self._cfg.sustituir_al_cargar,
-                                          self._cfg.destino)
+            return grupo and cargar_grupo(formulario, self._resuelto(grupo),
+                                          self._cfg.sustituir_al_cargar, self._cfg.destino)
 
     def alternar_favorito(self, tarea, formulario):
-        self._lanzar(tarea, lambda t: self._alternar_favorito(t, grupo_escrito(formulario)))
+        def trabajo(t):
+            self._detectar(self._rutas_del_formulario(formulario))
+            return self._alternar_favorito(t, self._grupo_escrito(formulario))
+        self._lanzar(tarea, trabajo)
 
     def alternar_favorito_reciente(self, tarea, quien):
         def trabajo(t):
@@ -217,7 +239,8 @@ class PuenteExtraer:
             error = tx("favorito.sin_carpetas")
         else:
             error = "" if modo_destino(grupo) == AQUI else error_nombre_carpeta(
-                nombre_carpeta_destino(rutas, grupo["nombre_carpeta"]))
+                nombre_carpeta_destino(rutas, grupo["nombre_carpeta"],
+                                       self._ws.sufijo([r["ruta"] for r in rutas])))
             error = error or next((tx("favorito.no_existe", ruta=r["ruta"]) for r in rutas
                                    if not os.path.isdir(r["ruta"])), "")
         if error:
@@ -309,7 +332,9 @@ class PuenteExtraer:
         falta, error_base = falta_destino(formulario)
         if error or error_base:
             return self._no_se_puede(tarea, error or error_base)
-        destino, error = carpeta_final(formulario, rutas)
+        self._detectar([r["ruta"] for r in rutas])
+        rutas = self._ws.anotar(rutas)
+        destino, error = self._carpeta_final(formulario, rutas)
         if error:
             return self._no_se_puede(tarea, error, campo="nombre")
 
@@ -333,6 +358,10 @@ class PuenteExtraer:
         if falta and not tarea.confirmar(tx("extraer.crear_destino"), tx(
                 "extraer.crear_destino_texto", destino=destino), tx("extraer.crear_destino_boton")):
             return {"estado": tx("extraer.cancelado")}
+
+        destino, salida = self._no_mezclar(tarea, destino, rutas, almacen)
+        if salida:
+            return salida
 
         # Tres casos: la carpeta no existe, la creó ExtractJ (se vacía) o ya existía
         # (se copia encima, sin borrar nada).
@@ -404,6 +433,29 @@ class PuenteExtraer:
     def _no_se_puede(tarea, error, **extra):
         tarea.avisar(tx("extraer.no_se_puede"), error, "error")
         return {"estado": tx("extraer.revisa"), **extra}
+
+    def _no_mezclar(self, tarea, destino, rutas, almacen):
+        """(destino, None), o (None, resultado) si no se sigue. Si ahí hay copias de otro
+        workspace, vaciar la carpeta las perdería y copiar encima las mezclaría: se propone
+        otra al lado."""
+        self._detectar(self._raices_de_copias(destino))
+        ajenas = self._copias_de_otro(destino, rutas)
+        if not ajenas:
+            return destino, None
+        otra = carpeta_libre(
+            "%s-%s" % (destino, self._ws.sufijo_propio([r["ruta"] for r in rutas])),
+            lambda carpeta: not self._copias_de_otro(carpeta, rutas))
+        opciones = [("esta", tx("workspace.usar_esta")), ("cancelar", tx("comun.cancelar"))]
+        if not error_destino(otra, rutas, almacen):
+            opciones.insert(0, ("otra", tx("workspace.usar_otra", nombre=nombre_carpeta(otra))))
+        eleccion = tarea.elegir(
+            tx("workspace.mezcla"), tx(
+                "workspace.mezcla_texto", destino=destino,
+                workspaces=enumerar([self._ws.nombre_de_raiz(r) for r in ajenas])),
+            opciones, "otra" if len(opciones) == 3 else "cancelar")
+        if eleccion in ("otra", "esta"):
+            return otra if eleccion == "otra" else destino, None
+        return None, {"estado": tx("extraer.cancelado")}
 
     def _preparar_encima(self, tarea, ficheros, destino, rutas, almacen):
         """(plan, None) con todas las colisiones decididas, o (None, resultado) si no

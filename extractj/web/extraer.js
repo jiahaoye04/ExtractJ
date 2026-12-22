@@ -18,7 +18,9 @@ async function revisarFormulario() {
     if (!resumen) return;
     resumen.textContent = l.texto;
     resumen.classList.toggle("con_filtros", l.con_filtros);
+    resumen.nextSibling.textContent = l.nota;
   });
+  if (r.detectar) detectarWorkspaces();   // una carpeta de un repositorio nuevo
   X.favorito.replaceChildren(icono(r.favorito ? "estrella_llena" : "estrella"), t(r.favorito ? "extraer.favorito_puesto" : "extraer.favorito_guardar"));
   X.favorito.classList.toggle("puesto", r.favorito);
   ponerAyuda(X.favorito, t(r.favorito ? "extraer.favorito_puesto_ayuda" : "extraer.favorito_ayuda"));
@@ -53,7 +55,7 @@ function pintarLineas() {
       }, "fino"),
       h("div", { className: "debajo" },
         casilla(t("extraer.subcarpetas"), l.subcarpetas, (v) => { l.subcarpetas = v; cambioFormulario(); }),
-        h("span", { className: "resumen pista" })));
+        h("span", { className: "resumen pista" }), h("span", { className: "nota_workspace" })));
   }));
   X.cuantas.textContent = F.lineas.length > 1 ? F.lineas.length : "";
   cambioFormulario(0);

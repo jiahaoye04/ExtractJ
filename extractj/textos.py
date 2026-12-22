@@ -60,6 +60,57 @@ ES = {
     "seccion_ayuda.historial": "Todo lo que se ha hecho, con Deshacer (Ctrl+H)",
     "seccion_ayuda.ajustes": "Apariencia, copias guardadas y búsqueda de originales",
 
+    # ------------------------------------------------------------- workspaces
+    "workspace.selector": "Workspace",
+    "workspace.selector_ayuda": (
+        "Workspace activo: {nombre} ({rama})\n{raiz}\n\n"
+        "Pulsa para trabajar en otro. Los favoritos y lo escrito en Extraer pasan a él."
+    ),
+    "workspace.sin_rama": "sin rama",
+    "workspace.ajustes": "Ajustes de workspaces…",
+    "workspace.ya_no_existe": "Este workspace ya no está en el disco:\n\n{raiz}",
+    "workspace_linea.no_existe": "No existe en {workspace}",
+    "workspace_linea.otro": "Es de {workspace}, no del activo",
+    "workspace.mezcla": "La carpeta tiene copias de otro workspace",
+    "workspace.mezcla_texto": (
+        "En esta carpeta hay copias de {workspaces}:\n{destino}\n\n"
+        "Si extraes ahí, se pierden o se mezclan con las de este workspace."
+    ),
+    "workspace.usar_otra": "Usar «{nombre}»",
+    "workspace.usar_esta": "Usar esta de todos modos",
+    "workspace.aviso_actualizar": "Estas copias salieron de {antes}; se actualizarán desde {ahora}.",
+    "workspace.aviso_borrado": (
+        "El workspace «{workspace}» ya no existe: sus copias no tienen adónde volver."
+    ),
+    "workspace.pasar_al_activo": "Devolver a {workspace}",
+    "workspace.devolver_a": "Devolver a:",
+    "workspace.al_suyo": "su workspace ({workspace})",
+    "workspace.al_activo": "el activo ({workspace})",
+    "workspace.devolver_a_ayuda": (
+        "Cada copia vuelve al workspace del que salió. Con el activo, se compara todo de nuevo "
+        "antes de escribir. No se recuerda para otra vez."
+    ),
+    "workspace.boton_devolver": "Devolver {n} a {workspace}",
+    "workspace.devolver": "¿Devolver a {workspace}?",
+    "workspace.devolver_boton": "Devolver a {workspace}",
+    "workspace.devolver_texto.uno": (
+        "Vas a devolver 1 fichero a {ahora}, aunque salió de {antes}.\n\n"
+        "Desde ahora, esa copia será de {ahora}. Se puede deshacer desde el historial."
+    ),
+    "workspace.devolver_texto.varios": (
+        "Vas a devolver {n} ficheros a {ahora}, aunque salieron de {antes}.\n\n"
+        "Desde ahora, esas copias serán de {ahora}. Se puede deshacer desde el historial."
+    ),
+    "workspace.no_es_git": "Esa carpeta no está en ningún repositorio de git:\n\n{ruta}",
+    "workspace.repetido": "Ya está en la lista: {workspace}.",
+    "workspace.sin_proyecto": (
+        "Todavía no se conoce ningún otro proyecto al que añadirlo.\n\nExtractJ los encuentra solo "
+        "a partir de los favoritos, los recientes y las carpetas donde se buscan originales."
+    ),
+    "workspace.a_cual": "¿De qué proyecto es?",
+    "workspace.a_cual_texto": "Elige el proyecto al que se añade:\n{raiz}",
+    "workspace.nombre_repetido": "Ya hay un workspace de este proyecto que se llama «{nombre}».",
+
     # ---------------------------------------------------- nombres y extensiones
     "nombre.prohibidos": "El nombre de carpeta no puede llevar  {caracteres}",
     "nombre.no_validos": "El nombre de carpeta lleva caracteres no válidos",
@@ -113,6 +164,7 @@ ES = {
     "grupo.solo_nivel": "solo este nivel",
     "grupo.en": "en {carpeta}",
     "grupo.carpeta": "Carpeta de extracción: {carpeta}",
+    "grupo.workspace": "Workspace: {workspace}",
 
     # ---------------------------------------------------------------- extraer
     "extraer.extension": "Extensión global",
@@ -179,7 +231,8 @@ ES = {
     "extraer.nombre_ayuda": (
         "Nombre de la carpeta que se crea dentro de Destino.\n"
         "Vacío = automático. {EXT} se cambia por JAVA, MIXTO, TODO…\n"
-        "Ejemplo: Constante{EXT} → ConstanteJAVA\n"
+        "{WS} se cambia por el workspace; en el principal se queda vacía.\n"
+        "Ejemplo: Revision{EXT}-{WS} → RevisionJAVA-feature\n"
         "Si Destino ya se llama así, se usa Destino y no se crea otra dentro."
     ),
     "extraer.automatico": "automático",
@@ -188,6 +241,7 @@ ES = {
     "extraer.se_creara_todo": "No existe: se creará, si das permiso:",
     "extraer.encima": "Ya existe: se copiará encima, sin borrar nada:",
     "extraer.se_vaciara": "Ya existe y se vaciará antes de copiar:",
+    "extraer.de_otro_workspace": "Tiene copias de otro workspace: se te preguntará:",
     "extraer.abrir": "Abrir la carpeta al terminar",
     "extraer.boton": "Extraer ficheros",
     "extraer.boton_ayuda": "Copiar los ficheros al destino (Ctrl+Enter)",
@@ -411,6 +465,20 @@ ES = {
         "conserva los suyos."
     ),
     "ajustes.busqueda": "Búsqueda de originales",
+    "ajustes.workspaces": "Workspaces",
+    "ajustes.workspaces_fila": "Carpetas en las que trabajas con el mismo repositorio",
+    "ajustes.workspaces_pista": (
+        "Los worktrees de git salen solos. Un clon aparte se añade aquí. Con más de uno, el activo "
+        "se elige arriba del menú."
+    ),
+    "ajustes.workspace_anadir": "Añadir workspace…",
+    "ajustes.workspaces_vacio": "Ningún repositorio con más de un workspace.",
+    "ajustes.workspace_nombre": "Nombre de {nombre}",
+    "ajustes.workspace_nombre_ayuda": (
+        "Es el que se lee en el menú y el que lleva detrás su carpeta de copias. Vacío, el de "
+        "la carpeta."
+    ),
+    "ajustes.workspace_quitar": "Quitar de este proyecto",
     "ajustes.ignorados": "Ficheros ignorados",
     "ajustes.ignorados_fila": "Ignorados al devolver al origen",
     "ajustes.ignorados_pista": (
@@ -424,7 +492,8 @@ ES = {
     "ajustes.raices": "Dónde buscar los originales",
     "ajustes.raices_pista": (
         "Las usan Actualizar carpeta y Devolver al origen cuando una carpeta no trae registro. "
-        "Para Java, la carpeta src de cada proyecto."
+        "Para Java, la carpeta src de cada proyecto. Basta con la de un workspace: se usa la "
+        "misma carpeta del activo."
     ),
     "ajustes.raices_vacio": "Ninguna todavía: sin ellas, Actualizar carpeta no puede buscar.",
     "ajustes.raiz_anadir": "Añadir carpeta…",
@@ -466,6 +535,7 @@ ES = {
     "estado.crear": "No está en el origen",
     "estado.ignorado": "Ignorado",
     "estado.solo_formato": "Solo cambia el formato",
+    "estado.sin_workspace": "Su workspace ya no existe",
     "estado.varios": "Varios candidatos",
     "estado.no_encontrado": "No encontrado",
     "estado.error": "Error al leer",
@@ -491,6 +561,10 @@ ES = {
         "El texto es el mismo: solo cambian la codificación o los saltos de línea, y se respetan "
         "los del original. No hay nada que devolver."
     ),
+    "explicacion.sin_workspace": (
+        "Su worktree se ha borrado, así que no se puede devolver allí. Puedes devolverlo al "
+        "workspace activo, o elegir el original con doble clic."
+    ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": "Devuelto en esta sesión. Se puede deshacer desde el historial.",
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
@@ -502,6 +576,7 @@ ES = {
     "origen.crear.uno": "Se creará (falta 1 carpeta): {ruta}",
     "origen.crear.varios": "Se creará (faltan {n} carpetas): {ruta}",
     "origen.no_registrado": "Sin original: doble clic para elegir su carpeta",
+    "origen.sin_workspace": "Su workspace se ha borrado: doble clic para indicarlo a mano",
     "origen.no_encontrado": "Doble clic para indicarlo a mano",
     "via.registro": "Registro",
     "via.package": "Package",
@@ -777,6 +852,10 @@ ES = {
     "dif.crear_carpetas.uno": "Antes hay que crear esta carpeta:\n{carpetas}",
     "dif.crear_carpetas.varios": "Antes hay que crear estas {n} carpetas:\n{carpetas}",
     "dif.ignorado": "Ignorado: no se compara ni se devuelve.",
+    "dif.sin_workspace": (
+        "El workspace del que salió ya no existe: no hay original con el que comparar.\n"
+        "Devuélvelo al activo o elige el original con doble clic."
+    ),
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
     "dif.ignorar": "Ignorar espacios y finales de línea",

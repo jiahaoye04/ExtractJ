@@ -33,14 +33,14 @@ function ensenar(nombre, datos) {
     }
     actual = nombre;
     vista.raiz.hidden = false;
-    document.querySelectorAll("#menu button").forEach((b) => (b.dataset.seccion === nombre ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+    document.querySelectorAll("#menu [data-seccion]").forEach((b) => (b.dataset.seccion === nombre ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
   }
   vista.volver.hidden = !anteriores.length;
   vista.entrar?.(datos);
 }
 
 function montarMenu() {
-  $("#menu").append(...SECCIONES.filter((s) => VISTAS[s]).flatMap((s) => [
+  $("#menu").append(selectorWorkspace(), ...SECCIONES.filter((s) => VISTAS[s]).flatMap((s) => [
     s === "ajustes" && h("div", { className: "resorte" }),
     h("button", { "data-seccion": s, "aria-label": t("seccion." + s), ayuda: t("seccion_ayuda." + s), onclick: () => irA(s) }, icono(s), h("span", {}, t("seccion." + s))),
   ].filter(Boolean)), h("div", { className: "version" }, t("app.version", { version: D.version })));
@@ -80,12 +80,16 @@ setInterval(async () => {
   const a = await pedir("aspecto");
   if (a.tema === "sistema" && aspecto.tema === "sistema" && JSON.stringify(a.tokens) !== JSON.stringify(aspecto.tokens)) aplicarAspecto(a);
 }, 3000);
-window.addEventListener("focus", () => { if (actual === "extraer") { revisarRecientes(); cambioFormulario(); } });
+window.addEventListener("focus", () => {
+  if (actual === "extraer") { revisarRecientes(); cambioFormulario(); }
+  if (!ocupado) detectarWorkspaces();
+});
 
 window.addEventListener("pywebviewready", () => {
   aplicarAspecto(aspecto);
   montarMenu();
   irA("extraer");
+  detectarWorkspaces();
   setTimeout(() => pedir("lista"), 0);    // requestAnimationFrame no corre con la ventana oculta
   setTimeout(() => pedir("limpiar"), 1500);
 });

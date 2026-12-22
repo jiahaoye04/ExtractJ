@@ -19,7 +19,7 @@ RECURSOS = os.path.join(PAQUETE, "recursos")
 ICONO = os.path.join(RECURSOS, "extractj.ico")
 LOGO = os.path.join(RECURSOS, "logo_32.png")
 GUIONES = ("base.js", "dialogos.js", "tabla.js", "extraer.js", "diferencias.js", "revision.js",
-           "historial.js", "ajustes.js", "inicio.js")
+           "historial.js", "workspaces.js", "ajustes.js", "inicio.js")
 ANCHO, ALTO = 1180, 800              # a 96 ppp
 ANCHO_MIN, ALTO_MIN = 760, 520
 # Para probar sin molestar a quien usa el equipo: con EXTRACTJ_MONITOR=secundario (o

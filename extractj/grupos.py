@@ -28,25 +28,46 @@ def donde_de(grupo):
 def clave_reciente(grupo):
     """Identidad de una fila de Recientes: el tipo y el conjunto de carpetas.
 
-    Una extraccion y una actualizacion de la misma carpeta son filas distintas.
+    Una extraccion y una actualizacion de la misma carpeta son filas distintas. Y la
+    misma carpeta en dos workspaces, tambien: cada una tiene sus copias guardadas.
     """
-    return (grupo.get("tipo") or "extraccion", clave_rutas(grupo["rutas"]))
+    return (grupo.get("tipo") or "extraccion", clave_absoluta(grupo["rutas"]))
 
 
 def copiar_entrada(entrada):
     """Copia profunda de una ruta de un grupo, para no compartir listas."""
-    return {"ruta": entrada["ruta"],
-            "extensiones": list(entrada.get("extensiones", [])),
-            "filtros": normalizar_filtros(entrada.get("filtros")),
-            "subcarpetas": bool(entrada.get("subcarpetas", True))}
+    copia = {"ruta": entrada["ruta"],
+             "extensiones": list(entrada.get("extensiones", [])),
+             "filtros": normalizar_filtros(entrada.get("filtros")),
+             "subcarpetas": bool(entrada.get("subcarpetas", True))}
+    copia.update(sitio_de(entrada))
+    return copia
+
+
+def sitio_de(entrada):
+    """{"proyecto", "relativa"} de una ruta que esta en un workspace, o {}."""
+    proyecto, relativa = entrada.get("proyecto"), entrada.get("relativa")
+    if isinstance(proyecto, str) and proyecto and isinstance(relativa, str):
+        return {"proyecto": proyecto, "relativa": relativa}
+    return {}
+
+
+def _clave_entrada(entrada):
+    """La misma carpeta en cualquier workspace de su proyecto es la misma."""
+    sitio = sitio_de(entrada)
+    if sitio:
+        return sitio["proyecto"] + ":" + os.path.normcase(sitio["relativa"].replace("/", os.sep))
+    return normalizar_ruta(entrada["ruta"])
 
 
 def clave_rutas(rutas):
-    """Identidad de un grupo: el CONJUNTO de rutas, sin mirar nada mas.
+    """Identidad de un grupo: el CONJUNTO de rutas, sin mirar nada mas. Decide si
+    guardar un favorito es una alta o una sobrescritura."""
+    return frozenset(_clave_entrada(r) for r in rutas if r.get("ruta"))
 
-    Decide si guardar un favorito es una alta o una sobrescritura, y si un
-    reciente nuevo sustituye a uno viejo.
-    """
+
+def clave_absoluta(rutas):
+    """Como clave_rutas, pero con las rutas completas: distingue los workspaces."""
     return frozenset(normalizar_ruta(r["ruta"]) for r in rutas if r.get("ruta"))
 
 
@@ -57,7 +78,7 @@ def clave_completa(grupo):
     for entrada in grupo["rutas"]:
         if not entrada.get("ruta"):
             continue
-        piezas.append((normalizar_ruta(entrada["ruta"]),
+        piezas.append((_clave_entrada(entrada),
                        tuple(sorted(entrada.get("extensiones", []))),
                        clave_filtros(entrada.get("filtros")),
                        bool(entrada.get("subcarpetas", True))))
@@ -113,17 +134,17 @@ def resumen_extensiones(rutas):
     return texto
 
 
-def carpeta_grupo(grupo):
+def carpeta_grupo(grupo, workspace=""):
     """La carpeta de extraccion, para leerla: el nombre propio o la ruta entera. '' si es
-    la automatica."""
+    la automatica. 'workspace' es lo que vale {WS}."""
     donde = donde_de(grupo)
     if modo_destino(grupo) == AQUI:
         return donde["destino"]
     return donde["nombre_carpeta"] and nombre_carpeta_destino(
-        grupo["rutas"], donde["nombre_carpeta"])
+        grupo["rutas"], donde["nombre_carpeta"], workspace)
 
 
-def detalle_grupo(grupo):
+def detalle_grupo(grupo, workspace=""):
     """Texto largo con TODAS las rutas, para la ayuda emergente."""
     rutas, lineas = grupo["rutas"], []
     for numero, entrada in enumerate(rutas, start=1):
@@ -136,7 +157,7 @@ def detalle_grupo(grupo):
         if not entrada.get("subcarpetas", True):
             texto += "  ·  " + tx("grupo.solo_nivel")
         lineas.append(texto)
-    carpeta = carpeta_grupo(grupo)
+    carpeta = carpeta_grupo(grupo, workspace)
     if carpeta:
         lineas.append(tx("grupo.carpeta", carpeta=carpeta))
     return "\n".join(lineas)
@@ -148,7 +169,7 @@ def titulo_grupo(rutas):
     return texto + " (+%d)" % (len(rutas) - 1) if len(rutas) > 1 else texto
 
 
-def info_grupo(grupo):
+def info_grupo(grupo, workspace=""):
     """'.java .jsp  ·  3 carpetas  ·  con filtros', bajo el nombre de un grupo."""
     rutas = grupo["rutas"]
     piezas = [resumen_extensiones(rutas),
@@ -157,7 +178,7 @@ def info_grupo(grupo):
         piezas.append(tx("grupo.con_filtros"))
     if any(not r.get("subcarpetas", True) for r in rutas):
         piezas.append(tx("grupo.sin_subcarpetas"))
-    carpeta = carpeta_grupo(grupo)
+    carpeta = carpeta_grupo(grupo, workspace)
     if carpeta:
         piezas.append(tx("grupo.en", carpeta=nombre_carpeta(carpeta)))
     return "  ·  ".join(piezas)

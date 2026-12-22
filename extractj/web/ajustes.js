@@ -4,6 +4,7 @@ async function ponerAjuste(clave, valor) {
   const r = await lanzar("cambiar_ajuste", [clave, valor]).fin;
   if (!r) return "";
   A = r.ajustes;
+  ponerWorkspaces(r.workspaces);
   ponerGrupos(r.grupos);
   refrescar();
   return r.error;
@@ -143,6 +144,7 @@ VISTAS.ajustes = {
         fila(t("ajustes.maximo"), t("ajustes.maximo_pista"), numeroAjuste("devoluciones_max", 1, () => A.tope_devoluciones, t("ajustes.maximo"), t("ajustes.unidad_copias"))))),
       apartado("ignorados", t("ajustes.ignorados"), tarjeta(ignoradosAjuste())),
       apartado("busqueda", t("ajustes.busqueda"), tarjeta(raicesAjuste())),
+      apartado("workspaces", t("ajustes.workspaces"), tarjeta(workspacesAjuste())),
       apartado("constante", t("ajustes.constante"), tarjeta(
         h("div", { className: "bloque pista" }, t("ajustes.constante_pista")),
         nombreConstante(),

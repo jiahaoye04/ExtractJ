@@ -17,18 +17,21 @@ from extractj.puente_ajustes import PuenteAjustes
 from extractj.puente_extraer import PuenteExtraer
 from extractj.puente_historial import PuenteHistorial
 from extractj.puente_revision import PuenteRevision
+from extractj.puente_workspaces import PuenteWorkspaces
 from extractj.revision import limpiar_devoluciones
 from extractj.tareas import Tareas
 from extractj.textos import ES, tx
 from extractj.version import NOMBRE_APP, VERSION
 
 
-class Puente(PuenteExtraer, PuenteRevision, PuenteHistorial, PuenteAjustes, Tareas):
+class Puente(PuenteExtraer, PuenteRevision, PuenteHistorial, PuenteAjustes, PuenteWorkspaces,
+             Tareas):
 
     def __init__(self, emitir, ventana=None):
         Tareas.__init__(self, emitir)
         self._cfg = Configuracion()
         self._ventana = ventana              # lo que hace falta de la ventana: ventana.Ventana
+        self._preparar_workspaces()
         self._preparar_extraer()
         self._preparar_revision()
         self._preparar_historial()
@@ -43,6 +46,7 @@ class Puente(PuenteExtraer, PuenteRevision, PuenteHistorial, PuenteAjustes, Tare
             "tipos_historial": TIPOS_HISTORIAL,
             "aspecto": self.aspecto(), "ajustes": self._ajustes(), "grupos": self._grupos(),
             "formulario": self._formulario, "interfaz": self._cfg.interfaz,
+            "workspaces": self._ver_workspaces(),
         }
 
     def lista(self):

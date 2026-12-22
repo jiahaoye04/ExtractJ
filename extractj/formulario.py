@@ -61,22 +61,29 @@ def grupo_escrito(formulario):
         "destino": base_destino(formulario)})}
 
 
-def carpeta_final(formulario, rutas):
+def carpeta_final(formulario, rutas, workspace="", otros=()):
     """(carpeta, error): dónde se extrae. La única función que lo decide.
 
     Con «Crear carpeta dentro», si la elegida ya se llama como la que se iba a crear, se
     usa la elegida: nunca sale abc\\abc. El error es del nombre de carpeta; entonces no
     hay carpeta.
+
+    'workspace' es lo que se añade al nombre, y 'otros', lo que añadirían los demás del
+    proyecto: si la elegida es la de otro workspace, la de este va a su lado, no dentro.
     """
     base = base_destino(formulario)
     if modo_destino(formulario) == AQUI:
         return base, ""
-    nombre = nombre_carpeta_destino(rutas, carpeta_escrita(formulario))
+    escrito = carpeta_escrita(formulario)
+    nombre = nombre_carpeta_destino(rutas, escrito, workspace)
     error = error_nombre_carpeta(nombre)
     if error:
         return "", error
     if nombre_carpeta(base).lower() == nombre.lower():
         return base, ""
+    if any(nombre_carpeta(base).lower() == nombre_carpeta_destino(rutas, escrito, otro).lower()
+           for otro in otros):
+        base = os.path.dirname(base)
     return os.path.join(base, nombre), ""
 
 
@@ -185,7 +192,9 @@ def cargar_grupo(formulario, grupo, sustituir, destino_dentro=""):
 
     previas = list(lineas)
     for entrada in map(copiar_entrada, grupo.get("rutas", [])):
-        nueva = {**entrada, "extensiones": formatear_extensiones(entrada["extensiones"])}
+        nueva = {**linea_vacia(), "ruta": entrada["ruta"], "filtros": entrada["filtros"],
+                 "extensiones": formatear_extensiones(entrada["extensiones"]),
+                 "subcarpetas": entrada["subcarpetas"]}
         gemela = next((l for l in previas if limpiar_ruta(l["ruta"])
                        and normalizar_ruta(limpiar_ruta(l["ruta"]))
                        == normalizar_ruta(entrada["ruta"])), None)

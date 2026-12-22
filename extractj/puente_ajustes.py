@@ -90,7 +90,8 @@ class PuenteAjustes:
         error = getattr(self, "_poner_" + clave)(tarea, valor) or ""
         self._guardar()
         with self._cerrojo:
-            return {"ajustes": self._ajustes(), "grupos": self._grupos(), "error": error}
+            return {"ajustes": self._ajustes(), "grupos": self._grupos(),
+                    "workspaces": self._ver_workspaces(), "error": error}
 
     def _poner_abrir_al_terminar(self, _tarea, valor):
         self._cfg.abrir_al_terminar = bool(valor)

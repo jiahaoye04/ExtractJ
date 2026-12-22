@@ -12,8 +12,9 @@ import zipfile
 import zlib
 from datetime import datetime
 
+from extractj.git import raiz_de_original
 from extractj.nombres import es_nombre_automatico
-from extractj.rutas import nombre_carpeta
+from extractj.rutas import esta_dentro, nombre_carpeta
 
 # Fichero que ExtractJ deja dentro de cada copia guardada. Ademas de listar el
 # contenido, es la firma que autoriza a borrarla: sin el, el borrado
@@ -102,6 +103,8 @@ def leer_registro_completo(carpeta):
                     si ha cambiado la copia, el original o los dos. El formato 1
                     (de la 2.1) no la trae: se lee con huellas vacias.
     ramas        = {nombre del fichero: rama de git del original en ese momento}
+    raices       = {nombre del fichero: raiz del repositorio o worktree del original}.
+                   Hasta el formato 3 no va: raices_de_registro la deduce.
     preexistente = True si la carpeta no la creo ExtractJ, False si la creo, None
                    si el registro es anterior a la 3.0 y no lo dice.
     """
@@ -113,13 +116,30 @@ def leer_registro_completo(carpeta):
     if not isinstance(datos, dict) or datos.get("programa") != FIRMA_PROGRAMA:
         return None
     registro = {}
-    for clave in ("origenes", "huellas", "ramas"):
+    for clave in ("origenes", "huellas", "ramas", "raices"):
         bruto = datos.get(clave)
         registro[clave] = {str(k): str(v) for k, v in bruto.items() if k and v} \
             if isinstance(bruto, dict) else {}
     preexistente = datos.get("carpeta_preexistente")
     registro["preexistente"] = preexistente if isinstance(preexistente, bool) else None
     return registro
+
+
+def registro_vacio():
+    return {"origenes": {}, "huellas": {}, "ramas": {}, "raices": {}, "preexistente": None}
+
+
+def raices_de_registro(registro):
+    """{nombre: raiz} de los que vienen de un repositorio. Lo que no este apuntado se
+    deduce subiendo desde el original."""
+    cache, raices = {}, {}
+    for nombre, original in registro["origenes"].items():
+        raiz = registro["raices"].get(nombre)
+        if not raiz or not esta_dentro(original, raiz):
+            raiz = raiz_de_original(original, registro["ramas"].get(nombre, ""), cache)
+        if raiz:
+            raices[nombre] = raiz
+    return raices
 
 
 def leer_registro(carpeta):
@@ -152,15 +172,16 @@ def es_preexistente(carpeta):
 
 
 def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
-                               preexistente=None):
-    """Escribe el registro. Lo que no se indica se conserva: las huellas y las
-    ramas de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
+                               preexistente=None, raices=None):
+    """Escribe el registro. Lo que no se indica se conserva: las huellas, las ramas
+    y las raices de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
     if preexistente is None:
         preexistente = es_preexistente(carpeta)
-    if huellas is None or ramas is None:
-        previo = leer_registro_completo(carpeta) or {"huellas": {}, "ramas": {}}
+    if huellas is None or ramas is None or raices is None:
+        previo = leer_registro_completo(carpeta) or registro_vacio()
         huellas = previo["huellas"] if huellas is None else huellas
         ramas = previo["ramas"] if ramas is None else ramas
+        raices = previo["raices"] if raices is None else raices
 
     def ordenado(valores):
         return dict(sorted(((k, v) for k, v in valores.items() if k in origenes and v),
@@ -168,12 +189,13 @@ def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
 
     datos = json.dumps({
         "programa": FIRMA_PROGRAMA,
-        "version": 3,
+        "version": 4,
         "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
         "carpeta_preexistente": bool(preexistente),
         "origenes": ordenado(origenes),
         "huellas": ordenado(huellas),
         "ramas": ordenado(ramas),
+        "raices": ordenado(raices),
     }, indent=2, ensure_ascii=False)
     with escritura_atomica(os.path.join(carpeta, REGISTRO_ORIGENES)) as f:
         f.write(datos.encode("utf-8"))
@@ -323,18 +345,32 @@ def leer_texto_pequeno(ruta):
     return datos
 
 
-def leer_base(carpeta, nombre, huella):
+def abrir_bases(carpeta):
+    """El fichero de textos base, para leer muchos con leer_base sin abrirlo cada vez, o
+    None. Hay que cerrarlo."""
+    try:
+        return zipfile.ZipFile(os.path.join(carpeta, FICHERO_BASE))
+    except (OSError, zipfile.BadZipFile):
+        return None
+
+
+def leer_base(carpeta, nombre, huella, abiertas=None):
     """Los bytes del texto base de un fichero, o None si no hay.
 
     Solo vale si coincide con la huella del registro: si la carpeta la ha
     tocado despues una version anterior a la 3.0, el registro avanza y la base
     no, y comparar con una base vieja enganaria."""
+    bases = abiertas or abrir_bases(carpeta)
+    if bases is None:
+        return None
     try:
-        with zipfile.ZipFile(os.path.join(carpeta, FICHERO_BASE)) as z:
-            datos = z.read(nombre)
+        datos = bases.read(nombre)
     except (OSError, KeyError, zipfile.BadZipFile, zlib.error, RuntimeError,
             NotImplementedError, EOFError):
         return None
+    finally:
+        if not abiertas:
+            bases.close()
     return datos if hashlib.sha1(datos).hexdigest() == huella else None
 
 

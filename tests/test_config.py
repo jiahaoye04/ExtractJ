@@ -69,7 +69,7 @@ class Migracion(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 7)
+        self.assertEqual(datos["version"], 8)
         self.assertNotIn("tamanos", datos["interfaz"])
         self.assertIsNone(datos["interfaz"]["ventana"])
         self.assertEqual(datos["tema_propio"], temas.SEMILLAS_DE_FABRICA)
@@ -96,7 +96,7 @@ class Migracion(CasoTemporal):
         Configuracion().guardar()
         self.assertEqual(comun.leer(os.path.join(comun.PROGRAMA, "config.estropeado.json")),
                          b'{"favoritos": [')
-        self.assertEqual(self.leer_config()["version"], 7)
+        self.assertEqual(self.leer_config()["version"], 8)
 
     def test_v4_se_abre_sin_perder_nada(self):
         self.poner_config(CONFIG_V4)
@@ -120,7 +120,7 @@ class Migracion(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 7)
+        self.assertEqual(datos["version"], 8)
         self.assertEqual(datos["interfaz"], interfaz_por_defecto())
         self.assertEqual(datos["favoritos"][0]["nombre_carpeta"], "")
 
