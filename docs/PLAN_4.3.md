@@ -2,7 +2,7 @@
 
 > Documento de trabajo para **Claude Code**, acordado con el autor el 22 de
 > diciembre de 2026. Va **después** de publicar la 4.2.0, en el mismo hilo y con la
-> misma forma de trabajo (§1 de `docs/PLAN_4.2.md`). Si la 4.2.0 ha cambiado algo de
+> misma forma de trabajo (§1 de `docs/PLAN_4.2.md`, en el historial de git). Si la 4.2.0 ha cambiado algo de
 > lo que se da por hecho aquí, manda el código.
 >
 > Al terminar, lo útil pasa a `docs/NOTAS_TECNICAS.md` y este fichero se borra.
