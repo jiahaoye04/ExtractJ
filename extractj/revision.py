@@ -11,7 +11,7 @@ from extractj.extraccion import CARPETA_SUSTITUIDOS
 from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
     borrar_carpeta_guardada, es_preexistente, ficheros_de_carpeta, firma_fichero, huella_fichero,
-    leer_con_formato, leer_contenido_guardado, leer_registro, leer_registro_completo, registro_vacio,
+    leer_con_formato, leer_contenido_guardado, leer_registro_completo, registro_vacio,
     solo_cambia_el_formato,
 )
 from extractj.rutas import acortar, nombre_carpeta, normalizar_ruta
@@ -49,13 +49,14 @@ ESTADOS = {
 # que falten). 'ignorado', un problema que el usuario ha decidido no ver mas.
 # 'solo_formato', mismo texto con otra codificacion u otros saltos de linea.
 # 'sin_workspace', su worktree se ha borrado: alli no se puede crear nada. 'creado' es lo
-# devuelto que no estaba en el origen.
+# devuelto que no estaba en el origen. 'no_elegida', una copia que se descarto al devolver
+# otra al mismo original: no avisa de nada, pero nunca se borra.
 ESTADOS_DEVOLVER = {
     "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho", "creado": "hecho",
     "conflicto": "aviso", "sin_referencia": "aviso", "origen_nuevo": "normal",
     "crear": "aviso", "no_registrado": "aviso", "varios": "aviso",
     "no_encontrado": "error", "error": "error", "ignorado": "normal",
-    "solo_formato": "normal", "sin_workspace": "error",
+    "solo_formato": "normal", "sin_workspace": "error", "no_elegida": "normal",
 }
 MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 
@@ -63,7 +64,7 @@ MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 # que pide una decision; abajo, lo que no tiene nada que hacer.
 ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "sin_workspace", "crear", "varios",
                  "no_registrado", "no_encontrado", "error", "devuelto", "creado",
-                 "actualizado", "origen_nuevo", "solo_formato", "ignorado", "igual"]
+                 "actualizado", "no_elegida", "origen_nuevo", "solo_formato", "ignorado", "igual"]
 
 # Pestanas de las tablas: (clave, estados). None = no depende del estado: 'todos'
 # son todos y 'marcados', los que tienen la casilla puesta.
@@ -76,7 +77,7 @@ GRUPOS_DEVOLVER = [
     ("marcados", None),
     ("pendientes", ("cambiado", "conflicto", "sin_referencia")),
     ("hechos", ("devuelto", "creado")),
-    ("sin_cambios", ("igual", "origen_nuevo", "solo_formato", "ignorado")),
+    ("sin_cambios", ("igual", "origen_nuevo", "solo_formato", "ignorado", "no_elegida")),
     ("problemas", PROBLEMAS_DEVOLVER),
 ]
 GRUPOS_ACTUALIZAR = [
@@ -441,7 +442,11 @@ def evaluar_devolucion(fila):
 def sitio_de_devolucion(fila):
     """Con que se compara si dos copias van al mismo sitio del origen. Por la ruta real:
     se puede llegar por un enlace o por una unidad de subst."""
-    return normalizar_ruta(os.path.realpath(fila["origen"] or fila["destino"]))
+    return _sitio(fila["origen"] or fila["destino"])
+
+
+def _sitio(ruta):
+    return normalizar_ruta(os.path.realpath(ruta))
 
 
 def copias_que_chocan(filas, respetar):
@@ -464,12 +469,13 @@ def copias_que_chocan(filas, respetar):
 
 def poner_choques(filas, respetar):
     """Apunta en 'choca' las copias distintas que van al mismo original, y las desmarca:
-    solo vale una, y cual lo dice el usuario. Lo que ya estaba apuntado conserva su marca,
+    solo vale una, y cual lo dice el usuario. Es el sitio al que van, y las del mismo forman
+    un grupo; '' si no choca con ninguna. Lo que ya estaba apuntado conserva su marca,
     y lo que deja de chocar sin que el usuario la haya tocado, la recupera."""
-    chocan = {id(f) for suyas in copias_que_chocan(
+    chocan = {id(f): sitio_de_devolucion(f) for suyas in copias_que_chocan(
         [f for f in filas if f["estado"] in MARCABLES_DEVOLVER], respetar) for f in suyas}
     for fila in filas:
-        choca = id(fila) in chocan
+        choca = chocan.get(id(fila), "")
         if choca and not fila.get("choca"):
             fila["desmarcada"], fila["marcado"] = fila["marcado"], False
         elif not choca and fila.pop("desmarcada", False):
@@ -478,14 +484,68 @@ def poner_choques(filas, respetar):
     return filas
 
 
-def aviso_choques(filas):
-    """Texto de la franja de Devolver con las copias que van al mismo original, o ''."""
-    sitios = {}
+def grupos_que_chocan(filas):
+    """{sitio: [fila, fila...]} de las copias entre las que hay que elegir."""
+    grupos = {}
     for fila in filas:
         if fila.get("choca"):
-            sitios.setdefault(sitio_de_devolucion(fila), []).append(fila)
-    fichero = next((f["nombre"] for suyas in sitios.values() for f in suyas), "")
-    return plural("devolver.chocan_aviso", len(sitios), fichero=fichero) if sitios else ""
+            grupos.setdefault(fila["choca"], []).append(fila)
+    return grupos
+
+
+def sin_elegir(filas):
+    """Los grupos de copias al mismo original en los que no hay ninguna marcada."""
+    return [suyas for suyas in grupos_que_chocan(filas).values()
+            if not any(f["marcado"] for f in suyas)]
+
+
+def nombre_de_grupo(filas):
+    """El fichero al que van: el nombre de las copias puede no ser el mismo."""
+    return os.path.basename(filas[0]["origen"] or filas[0]["destino"])
+
+
+def nombres_de_copias(filas):
+    """Como se llama a cada copia de un grupo: por su carpeta o, si no basta, por su ruta."""
+    for nombres in ([nombre_carpeta(f["carpeta"]) for f in filas], [f["carpeta"] for f in filas]):
+        if len({n.lower() for n in nombres}) == len(filas):
+            return nombres
+    return [f["local"] for f in filas]
+
+
+def juntar_grupos(filas):
+    """Las filas, ya ordenadas, con las de cada grupo seguidas: donde cae la primera."""
+    grupos, juntas = grupos_que_chocan(filas), []
+    for fila in filas:
+        juntas += grupos.pop(fila["choca"], []) if fila.get("choca") else [fila]
+    return juntas
+
+
+def aviso_choques(filas):
+    """Texto de la franja de Devolver con los grupos en los que falta elegir, o ''."""
+    grupos = sin_elegir(filas)
+    return plural("devolver.chocan_aviso", len(grupos), fichero=nombre_de_grupo(grupos[0])) \
+        if grupos else ""
+
+
+def poner_no_elegidas(filas):
+    """Las copias que se descartaron al devolver otra al mismo original no tienen nada que
+    pedir, mientras no se vuelvan a editar. Si ese original ya no existe, si: puede que sea
+    lo unico que queda."""
+    registros = {}
+    for fila in filas:
+        if fila["estado"] not in ("cambiado", "conflicto", "sin_referencia"):
+            continue
+        carpeta = fila["carpeta"]
+        if carpeta not in registros:
+            registros[carpeta] = (leer_registro_completo(carpeta) or registro_vacio())["no_elegidas"]
+        if _sigue_sin_elegir(registros[carpeta].get(fila["nombre"]), fila["h_local"], fila["origen"]):
+            fila["estado"], fila["marcado"] = "no_elegida", False
+    return filas
+
+
+def _sigue_sin_elegir(apuntada, huella, original):
+    return bool(apuntada) and apuntada["huella"] == huella \
+        and _sitio(apuntada["original"]) == _sitio(original)
 
 
 def poner_solo_formato(filas, respetar, cancelar=None):
@@ -494,7 +554,7 @@ def poner_solo_formato(filas, respetar, cancelar=None):
     for fila in filas:
         comprobar_cancelado(cancelar)
         if respetar and fila["estado"] in ("cambiado", "conflicto", "sin_referencia",
-                                           "origen_nuevo"):
+                                           "origen_nuevo", "no_elegida"):
             if solo_cambia_el_formato(fila["local"], fila["origen"]):
                 fila["estado"], fila["marcado"] = "solo_formato", False
         elif not respetar and fila["estado"] == "solo_formato":
@@ -731,17 +791,24 @@ def originales_cambiados(carpeta, traslado=None, sabidas=None, cancelar=None):
     return cambiados
 
 
-def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):
+def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True, no_elegidas=True):
     """Lo que se perderia al borrar una carpeta de copias.
 
     Devuelve (cambiados, nuevos): ficheros del registro cuya copia ya no es
     como se extrajo (y tampoco igual al original, o igual salvo el formato si se
-    respeta), y ficheros que no vienen de la extraccion. Sin registro con huellas no se puede saber: (0, 0).
+    respeta), y ficheros que no vienen de la extraccion. Sin registro con huellas no se
+    puede saber: (0, 0).
+
+    Una copia no elegida es trabajo que no esta en el origen, asi que cuenta entre los
+    cambiados, salvo con 'no_elegidas' a False: para lo que solo avisa de lo pendiente.
     """
-    registro = leer_registro(carpeta)
-    if not registro or not registro[1]:
+    registro = leer_registro_completo(carpeta) or registro_vacio()
+    origenes, huellas, apartadas = registro["origenes"], registro["huellas"], registro["no_elegidas"]
+    if not huellas and not apartadas:
         return 0, 0
-    origenes, huellas = registro
+    # En una carpeta que creo ExtractJ, lo que esta en el registro sin huella lo ha puesto el
+    # usuario: se le eligio el original a mano y sigue sin devolverse.
+    sin_huella_es_suyo = no_elegidas and bool(huellas) and not es_preexistente(carpeta)
     cambiados, nuevos = 0, 0
     try:
         nombres = ficheros_de_carpeta(carpeta)
@@ -749,16 +816,17 @@ def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True):
         return 0, 0
     for nombre in nombres:
         comprobar_cancelado(cancelar)
-        if nombre not in origenes:
-            nuevos += 1
+        apartada = apartadas.get(nombre)
+        origen = origenes.get(nombre) or (apartada and apartada["original"])
+        if not origen:
+            nuevos += bool(huellas)
             continue
-        base = huellas.get(nombre)
-        if not base:
+        base, local = huellas.get(nombre), os.path.join(carpeta, nombre)
+        if not base and not (no_elegidas and apartada or sin_huella_es_suyo):
             continue
-        local = os.path.join(carpeta, nombre)
-        if huella_fichero(local) == base:
+        huella = huella_fichero(local)
+        if huella == base or not no_elegidas and _sigue_sin_elegir(apartada, huella, origen):
             continue
-        origen = origenes[nombre]
         try:
             if os.path.isfile(origen) and (
                     filecmp.cmp(local, origen, shallow=False)

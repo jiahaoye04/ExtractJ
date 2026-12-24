@@ -431,7 +431,7 @@ class Extraer(CasoWorkspaces):
                          ["CopiaJAVA", "CopiaJAVA-proyecto-feature"])
         self.assertEqual({n: leer(os.path.join(una, n)) for n in os.listdir(una)}, antes)
         registro = self.registro(otra)
-        self.assertEqual(registro["version"], 4)
+        self.assertEqual(registro["version"], 5)
         self.assertEqual(registro["raices"], dict.fromkeys(("A.java", "B.java"), self.feature))
 
     def test_con_la_carpeta_del_otro_elegida_va_a_su_lado(self):
@@ -720,6 +720,11 @@ class Devolver(CasoWorkspaces):
             self.puente.marcar("devolver", fila["id"],
                                fila["fichero"] == "A.java" and fila["carpeta"] in carpetas)
 
+    def marcar_todas_por_dentro(self):
+        """Desde la pantalla no se puede: es para la última defensa."""
+        for fila in self.puente._revisiones["devolver"].filas:
+            fila["marcado"] = fila["nombre"] == "A.java"
+
     def test_dos_copias_distintas_no_caben_en_el_mismo_original(self):
         copias = self.dos_copias()
         nombres = [os.path.basename(c) for c in copias]
@@ -732,7 +737,9 @@ class Devolver(CasoWorkspaces):
         self.puente.marcar_visibles("devolver", "todos", True)       # «Marcar cambiados» tampoco
         self.assertEqual(self.ver()["marcados"], 0)
 
-        self.marcar_en(*nombres)             # marcadas a mano las dos: no se devuelve ninguna
+        self.marcar_en(*nombres)             # solo se queda la última
+        self.assertEqual(self.marcadas(), [(nombres[0], False), (nombres[1], True)])
+        self.marcar_todas_por_dentro()       # y si llegaran a estar las dos, no va ninguna
         self.respuestas[:] = ["aceptar"]
         self.assertIsNone(self.hacer("aplicar", "devolver"))
         for copia in copias:
@@ -743,13 +750,12 @@ class Devolver(CasoWorkspaces):
         self.respuestas[:] = ["si", "aceptar"]
         self.hacer("aplicar", "devolver")
         self.assertEqual(self.lee(self.feature, "A"), "de la primera")
-        # La otra sigue pendiente, y ya se sabe que su original ha cambiado
         self.assertEqual({f["carpeta"]: f["estado"] for f in self.ver()["filas"]
-                          if f["fichero"] == "A.java"}, dict(zip(nombres, ("devuelto", "conflicto"))))
+                          if f["fichero"] == "A.java"}, dict(zip(nombres, ("devuelto", "no_elegida"))))
         self.assertEqual(self.ver()["franja"], "")
         self.analizar(*copias)
         self.assertEqual({f["estado"] for f in self.ver()["filas"] if f["fichero"] == "A.java"},
-                         {"igual", "conflicto"})
+                         {"igual", "no_elegida"})
         for copia, cambiados in zip(copias, (0, 1)):
             self.assertEqual(cambios_sin_devolver(copia), (cambiados, 0))
         # Y al deshacer vuelven a chocar... pero solo contra el activo
@@ -758,13 +764,27 @@ class Devolver(CasoWorkspaces):
         self.analizar(*copias, al_activo=True)
         self.assertEqual(self.marcadas(), [(n, False) for n in nombres])
 
+    def test_no_elegida_solo_para_ese_original(self):
+        """La de main se descarta en el activo; en el suyo sigue siendo un cambio por devolver."""
+        copias = self.dos_copias()
+        nombres = [os.path.basename(c) for c in copias]
+        self.cambiar(self.feature)
+        self.analizar(*copias, al_activo=True)
+        self.marcar_en(nombres[1])
+        self.respuestas[:] = ["aceptar"]
+        self.hacer("aplicar", "devolver")
+        for al_activo, estado in ((True, "no_elegida"), (False, "cambiado")):
+            self.analizar(*copias, al_activo=al_activo)
+            self.assertEqual({f["carpeta"]: f["estado"] for f in self.ver()["filas"]
+                              if f["fichero"] == "A.java"}, dict(zip(nombres, (estado, "igual"))))
+
     def test_dos_copias_distintas_que_se_iban_a_crear(self):
         copias = self.dos_copias()
         nombres = [os.path.basename(c) for c in copias]
         os.remove(os.path.join(self.feature, SRC, "A.java"))
         self.cambiar(self.feature)
         self.assertIn("A.java", self.analizar(*copias, al_activo=True)["franja"])
-        self.marcar_en(*nombres)
+        self.marcar_todas_por_dentro()
         self.respuestas[:] = ["aceptar"]
         self.assertIsNone(self.hacer("aplicar", "devolver"))
         self.assertFalse(os.path.exists(os.path.join(self.feature, SRC, "A.java")))
@@ -772,18 +792,16 @@ class Devolver(CasoWorkspaces):
         self.respuestas[:] = ["crear", "aceptar"]
         self.hacer("aplicar", "devolver")
         self.assertEqual(self.lee(self.feature, "A"), "de la segunda")
-        self.assertEqual(self.marcadas(), [(nombres[0], False), (nombres[1], None)])
-        self.assertEqual({f["estado"] for f in self.ver()["filas"] if f["fichero"] == "A.java"},
-                         {"conflicto", "creado"})
+        self.assertEqual({f["carpeta"]: f["estado"] for f in self.ver()["filas"]
+                          if f["fichero"] == "A.java"}, dict(zip(nombres, ("no_elegida", "creado"))))
 
     def test_las_demas_se_pueden_devolver_aunque_choquen_dos(self):
         copias = self.dos_copias()
         self.cambiar_copia(copias[0], "B", "nuevo")
         self.cambiar(self.feature)
         self.assertEqual(self.analizar(*copias, al_activo=True)["marcados"], 1)
-        for fila in self.ver()["filas"]:
-            if fila["fichero"] == "A.java":
-                self.puente.marcar("devolver", fila["id"], True)
+        for fila in self.puente._revisiones["devolver"].filas:       # por dentro, las dos
+            fila["marcado"] = fila["marcado"] or fila["nombre"] == "A.java"
         self.respuestas[:] = ["resto", "si", "aceptar"]
         self.hacer("aplicar", "devolver")
         self.assertEqual([self.lee(self.feature, n) for n in "AB"], ["de los dos", "nuevo"])

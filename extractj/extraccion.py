@@ -253,6 +253,7 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None, borradas=
         nombre = item["nombre"]
         origenes[nombre], huellas[nombre] = item["origen"], item["huella"]
         ramas[nombre], raices[nombre] = item["rama"], item["raiz"]
+        registro["no_elegidas"].pop(nombre, None)        # esta copia ya es otra
         bases[nombre] = os.path.join(destino, nombre)
     for item in resultado["mantenidos"]:
         # No se ha tocado, asi que lo que hubiera apuntado sigue valiendo. Si no
@@ -261,7 +262,7 @@ def extraer_encima(plan, destino, almacen, cancelar=None, avisar=None, borradas=
             origenes[item["nombre"]], raices[item["nombre"]] = item["origen"], item["raiz"]
     try:
         escribir_registro_origenes(destino, origenes, huellas, ramas, preexistente=True,
-                                   raices=raices)
+                                   raices=raices, no_elegidas=registro["no_elegidas"])
         actualizar_base(destino, bases)
     except OSError as error:
         resultado["error_registro"] = str(error)

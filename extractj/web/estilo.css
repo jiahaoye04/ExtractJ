@@ -209,7 +209,8 @@ dialog footer .boton { min-width: 96px; }
 
 /* ------------------------------------------------------- tablas y menús */
 .tabla { position: relative; display: flex; min-height: 0; background: var(--superficie); border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; transition: background-color .25s, border-color .25s; }
-.filas { flex: 1; min-width: 0; overflow: auto; }
+/* (el recorte: al 125 % asomaba, encima de la cabecera, un píxel de la fila de debajo) */
+.filas { flex: 1; min-width: 0; overflow: auto; clip-path: inset(1px 0 0); }
 .filas:focus-visible { outline: 0; }
 .tabla:has(> .filas:focus-visible) { outline: 2px solid var(--acento); }
 .cabeza_tabla, .renglon { display: grid; grid-template-columns: var(--columnas); min-width: var(--ancho); }
@@ -241,7 +242,6 @@ dialog footer .boton { min-width: 96px; }
 .estrecha .suelo { min-width: 0; }
 .estrecha .cabeza_tabla { grid-template-columns: 1fr; height: 30px; }
 .estrecha .celda.casilla_fila { padding-left: 12px; }
-.estrecha .titulo_grupo { grid-template-columns: 1fr; }
 .en_dos { padding-left: 4px; line-height: 19px; }
 .en_dos > div { display: flex; gap: 10px; min-width: 0; }
 .en_dos .nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -249,6 +249,14 @@ dialog footer .boton { min-width: 96px; }
 .en_dos .abajo { gap: 5px; }
 .en_dos .abajo > span:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .en_dos .de_carpeta { flex: none; max-width: 45%; margin-left: auto; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; }
+/* Las copias que van al mismo original: un título y, debajo, metidas hacia dentro. */
+.renglon.titulo_grupo { grid-template-columns: 1fr; background: none; }
+.titulo_grupo .celda { padding-left: 12px; }
+.titulo_grupo .celda:not(.en_dos) { display: flex; gap: 10px; }
+.titulo_grupo .nombre { flex: none; max-width: 70%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.titulo_grupo .elige { flex: none; color: var(--estado_aviso); }
+.titulo_grupo span.pista { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.estrecha .renglon.en_grupo { left: 14px; }
 .celda.centro { text-align: center; } .celda.derecha, .cabeza_columna.derecha { text-align: right; justify-content: flex-end; }
 .renglon.cambiado .celda_estado { color: var(--estado_cambiado); } .renglon.hecho .celda_estado { color: var(--estado_hecho); }
 .renglon.aviso .celda_estado { color: var(--estado_aviso); } .renglon.error .celda_estado { color: var(--error); }

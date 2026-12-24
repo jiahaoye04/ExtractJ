@@ -7,9 +7,10 @@ salvo que se pida el activo (`_al_activo`): dura lo que el análisis y no se rec
 
 import itertools
 import os
+from datetime import datetime
 
 from extractj.aplicar import (
-    actualizar_ficheros, copia_seguridad, copias_editadas, devolver_ficheros, entrada_actualizacion,
+    actualizar_ficheros, apartar_no_elegidas, copia_seguridad, copias_editadas, devolver_ficheros, entrada_actualizacion,
     guardar_versiones, preparar_escritura, registrar_devolucion, separar_movidas,
 )
 from extractj.diferencias import (
@@ -18,7 +19,7 @@ from extractj.diferencias import (
 from extractj.git import raiz_git, rama_git
 from extractj.historial import tipo_historial
 from extractj.registro import (
-    borrar_carpeta_guardada, firma_fichero, leer_base, leer_con_formato, leer_registro,
+    apuntar_no_elegidas, borrar_carpeta_guardada, firma_fichero, leer_base, leer_con_formato, leer_registro,
     leer_registro_origenes,
 )
 from extractj.revision import (
@@ -26,8 +27,8 @@ from extractj.revision import (
     PROBLEMAS, analizar_carpeta, analizar_devolucion, aviso_borrados, aviso_choques,
     aviso_ramas, aviso_workspaces, cambia_de_workspace, carpetas_que_faltan, coincide_ignorado,
     contar_grupos, copias_que_chocan, en_otra_rama, evaluar_devolucion, fila_en_grupo,
-    limpiar_devoluciones, ordenar_filas, poner_choques, poner_ignorados, poner_solo_formato,
-    resolver_fila, ruta_ignorado, sitio_de_devolucion,
+    grupos_que_chocan, juntar_grupos, limpiar_devoluciones, nombre_de_grupo, nombres_de_copias,
+    ordenar_filas, poner_choques, poner_ignorados, poner_no_elegidas, poner_solo_formato, resolver_fila, ruta_ignorado, sin_elegir, sitio_de_devolucion,
 )
 from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
@@ -100,6 +101,27 @@ class Revision:
             if en_otra_rama(fila) else "",
             "choca": tx("explicacion.choca") if fila.get("choca") else "",
         }
+
+    def ver_filas(self, filas):
+        """Las filas ya ordenadas, para la página. Las copias que van al mismo original,
+        juntas, y cada una dice de qué grupo es y cómo distinguirla de las demás."""
+        vistas = [self.ver_fila(f) for f in juntar_grupos(filas)]
+        por_id = {v["id"]: v for v in vistas}
+        for suyas in grupos_que_chocan(self.filas).values():
+            n, fichero = len(suyas), nombre_de_grupo(suyas)
+            for fila, nombre in zip(suyas, nombres_de_copias(suyas)):
+                if fila["id"] in por_id:
+                    por_id[fila["id"]]["grupo"] = {
+                        "id": suyas[0]["id"], "titulo": tx("grupo.titulo", fichero=fichero, n=n),
+                        "copia": nombre, "fecha": _fecha(fila["local"])}
+        return vistas
+
+
+def _fecha(ruta):
+    try:
+        return datetime.fromtimestamp(os.path.getmtime(ruta)).strftime("%d/%m/%Y %H:%M")
+    except (OSError, ValueError, OverflowError):
+        return ""
 
 
 def _posibles(fila):
@@ -191,6 +213,7 @@ class PuenteRevision:
             avisos.append(aviso_workspaces(r.filas, nombre))
         else:
             avisos += [aviso_borrados(r.filas, nombre), aviso_choques(r.filas)]
+            resumen["sin_elegir"] = len(sin_elegir(r.filas))
             resumen.update(self._interruptor(r))
         return {**resumen, "franja": "\n".join(filter(None, avisos))}
 
@@ -232,14 +255,18 @@ class PuenteRevision:
         """Las filas de una pestaña, ya ordenadas, y los contadores de todas."""
         with self._cerrojo:
             r, orden = self._revisiones[seccion], self._cfg.interfaz["orden"][seccion]
-            return {**self._resumir(r), "filas": [r.ver_fila(f) for f in ordenar_filas(
-                r.visibles(pestana), orden["columna"], orden["inverso"])]}
+            return {**self._resumir(r), "filas": r.ver_filas(ordenar_filas(
+                r.visibles(pestana), orden["columna"], orden["inverso"]))}
 
     def marcar(self, seccion, quien, valor):
+        """De las copias que van al mismo original solo vale una: marcar una quita las demás."""
         with self._cerrojo:
             r = self._revisiones[seccion]
             fila = r.por_id.get(quien)
             if fila and fila["estado"] in r.marcables:
+                if valor and fila.get("choca"):
+                    for otra in grupos_que_chocan(r.filas)[fila["choca"]]:
+                        otra["marcado"] = False
                 fila["marcado"], fila["desmarcada"] = bool(valor), False
             return self._resumir(r)
 
@@ -281,8 +308,28 @@ class PuenteRevision:
         """Tras cambiar el ajuste de respetar el formato del original."""
         with self._cerrojo:
             filas = self._revisiones["devolver"].filas
-            poner_choques(poner_solo_formato(filas, self._cfg.respetar_formato),
+            poner_choques(poner_no_elegidas(poner_solo_formato(filas, self._cfg.respetar_formato)),
                           self._cfg.respetar_formato)
+
+    def tener_en_cuenta(self, quienes):
+        """Las copias no elegidas vuelven a contar como las demás. Devuelve el resumen, con
+        `error` si alguna no se ha podido quitar de la lista."""
+        with self._cerrojo:
+            r, por_carpeta, errores = self._revisiones["devolver"], {}, []
+            if not r.aplicando:
+                for fila in (r.por_id[q] for q in quienes if q in r.por_id):
+                    if fila["estado"] == "no_elegida":
+                        por_carpeta.setdefault(fila["carpeta"], []).append(fila)
+            for carpeta, filas in por_carpeta.items():
+                try:
+                    apuntar_no_elegidas(carpeta, {f["nombre"]: None for f in filas})
+                except OSError as error:
+                    errores.append("%s (%s)" % (carpeta, error))
+                    continue
+                for fila in filas:
+                    poner_solo_formato([evaluar_devolucion(fila)], self._cfg.respetar_formato)
+            poner_choques(r.filas, self._cfg.respetar_formato)
+            return {**self._resumir(r), "error": "\n".join(errores)}
 
     # ------------------------------------------------------------ diferencias
     def diferencias(self, tarea, seccion, quien, modo, forzar, vista, compacto=False):
@@ -297,11 +344,14 @@ class PuenteRevision:
         with self._cerrojo:
             fila = dict(revision.por_id.get(quien) or {})
             ignorar = self._cfg.interfaz["ignorar_espacios"]
+            otras, propia = self._otras_copias(revision, fila)
         if not fila:
             return {}
-        motivo = _sin_comparar(revision.clave, fila)
+        otra = otras.get(modo)
+        comun = {"copias": [[m, o["boton"], o["ayuda"]] for m, o in otras.items()]}
+        motivo = "" if otra else _sin_comparar(revision.clave, fila)
         if motivo:
-            return {"clave": "", "mensaje": motivo}
+            return {**comun, "clave": "", "modo": "actual", "mensaje": motivo}
 
         original, copia, base, modos = fila["origen"], fila["local"], None, None
         lados = revision.clave
@@ -315,16 +365,18 @@ class PuenteRevision:
             with self._critica:              # nadie está cambiando el fichero de textos base
                 base = leer_base(fila["carpeta"], fila["nombre"], fila.get("base"))
             modos = {"base": base is not None}
-        if base is None:
+        if otra:
+            original = otra["local"]
+        elif base is None or modo not in ("tuyo", "original"):
             modo = "actual"
         clave = repr((original, firma_fichero(original), copia, firma_fichero(copia), modo, ignorar,
                       compacto))
-        comun = {"clave": clave, "modo": modo, "modos": modos}
+        comun.update(clave=clave, modo=modo, modos=modos)
         if clave == vista and not forzar:
             return {**comun, "igual": True}
 
-        izquierda, derecha = {"actual": (original or b"", copia), "tuyo": (base, copia),
-                              "original": (base, original)}[modo]
+        izquierda, derecha = {"tuyo": (base, copia), "original": (base, original)}.get(
+            modo, (original or b"", copia))
         resultado = comparar_fuentes(izquierda, derecha, ignorar, forzar)
         if "filas" not in resultado:
             return {**comun, **resultado}
@@ -336,13 +388,32 @@ class PuenteRevision:
         if lados == "creado" and not resultado["filas"]:
             resultado["nota"] = tx("dif.creado_vacio")
         lados = "dif_lados." + (lados if modo == "actual" else modo)
+        titulos = [otra["titulo"], propia] if otra else [tx(lados + lado) for lado in ("_izq", "_der")]
         return {
             **comun, "renglones": [_ver_renglon(f) for f in resultado["filas"]],
             "bloques": bloques, "entra_izquierda": entra,
             "pliegues": pliegues_de_filas(resultado["filas"]) if compacto else [],
-            "titulos": [tx(lados + lado) for lado in ("_izq", "_der")],
+            "titulos": titulos,
             "resumen": resultado["nota"] or plural("dif.resumen", len(bloques), mas=mas, menos=menos),
         }
+
+    @staticmethod
+    def _otras_copias(revision, fila):
+        """Con qué otras copias del mismo original se puede comparar esta, {modo: {local,
+        boton, ayuda, titulo}}, y el título de la suya. Sin cerrojo no se puede llamar."""
+        if not fila.get("choca"):
+            return {}, ""
+        suyas, otras, propia = grupos_que_chocan(revision.filas)[fila["choca"]], {}, ""
+        for f, nombre in zip(suyas, nombres_de_copias(suyas)):
+            if f["id"] == fila["id"]:
+                propia = tx("dif_copia.esta", carpeta=nombre)
+                continue
+            otras["copia:%d" % f["id"]] = {
+                "local": f["local"], "ayuda": tx("dif_copia.ayuda", ruta=f["local"]),
+                "titulo": tx("dif_copia.otra", carpeta=nombre),
+                "boton": tx("dif_copia.boton") if len(suyas) == 2
+                else tx("dif_copia.boton_varias", carpeta=nombre)}
+        return otras, propia
 
     # -------------------------------------------------------- elegir original
     def elegir_original(self, tarea, seccion, quien):
@@ -423,7 +494,7 @@ class PuenteRevision:
         """La fila con ese original, ya comparada. No toca la de la tabla. Con otro original,
         si chocaba con otra copia hay que volver a mirarlo desde cero."""
         nueva = {**fila, "origen": os.path.normpath(elegido), "destinos": [],
-                 "choca": False, "desmarcada": False,
+                 "choca": "", "desmarcada": False,
                  "raiz": raiz_git(os.path.dirname(elegido))}
         nueva.pop("perdido", None)
         nueva.pop("antes", None)
@@ -449,6 +520,11 @@ class PuenteRevision:
                 f["estado"] in problemas and coincide_ignorado(e, f, revision.clave)
                 for par in pares for f in par)]
             for fila, nueva in pares:
+                if fila["estado"] == "no_elegida":       # se ha vuelto a pensar
+                    try:
+                        apuntar_no_elegidas(fila["carpeta"], {fila["nombre"]: None})
+                    except OSError:
+                        pass
                 fila.pop("perdido", None)
                 fila.pop("antes", None)
                 fila.update(nueva)
@@ -640,8 +716,8 @@ class PuenteRevision:
                 propias = () if al_activo else self._raices_de_copias(carpeta)
                 filas += analizar_devolucion(carpeta, self._raices(propias), excluir, avisar,
                                              cancelar, traslado)
-            return poner_choques(poner_solo_formato(filas, self._cfg.respetar_formato, cancelar),
-                                 self._cfg.respetar_formato)
+            filas = poner_no_elegidas(poner_solo_formato(filas, self._cfg.respetar_formato, cancelar))
+            return poner_choques(filas, self._cfg.respetar_formato)
         n = self._analizar(tarea, self._revisiones["devolver"], trabajo, carpetas, al_activo)
         if not n:
             tarea.avisar(tx("analisis.vacio"), tx("devolver.vacias"))
@@ -808,6 +884,13 @@ class PuenteRevision:
         if not marcadas:
             return None
         self._parar_revision()
+        with self._cerrojo:
+            sin_decidir = sin_elegir(r.filas)
+            grupos = grupos_que_chocan(r.filas)
+            for fila in marcadas:            # las que se descartan al elegir esta
+                fila["otras"] = [{"local": f["local"], "carpeta": f["carpeta"], "nombre": f["nombre"],
+                                  "huella": f["h_local"]}
+                                 for f in grupos.get(fila.get("choca"), []) if f is not fila]
         with self._sin_interrumpir():
             # Si algo se ha movido desde el análisis, ese fichero se salta. Y sin copia
             # de seguridad no se toca nada: poder deshacer es parte de la función.
@@ -820,7 +903,8 @@ class PuenteRevision:
             if copia:
                 devueltas, fallidos = devolver_ficheros(copia, lambda i, nombre: tarea.avanzar(
                     i, len(validas), tx("extraer.copiando", nombre=nombre)))
-                errores_registro = registrar_devolucion(r.filas, devueltas, borradas)
+                errores_registro = registrar_devolucion(r.filas, devueltas, borradas) \
+                    + apartar_no_elegidas(devueltas)
                 tocadas = [f for f in validas if f["aplicado"]]
                 with self._cerrojo:
                     if tocadas:
@@ -870,6 +954,9 @@ class PuenteRevision:
         if tocadas:
             partes.append(tx("devolver.se_puede_deshacer", n=cfg.devoluciones_max,
                              dias=plural("dias", cfg.devoluciones_dias)))
+        if sin_decidir:
+            partes.append(plural("devolver.sin_elegir", len(sin_decidir), ficheros=lista_corta(
+                ["· " + nombre_de_grupo(suyas) for suyas in sin_decidir])))
         if movidas:
             partes.append(tx("devolver.movidos", ficheros=lista_corta([f["nombre"] for f in movidas])))
         if fallidos:
@@ -882,7 +969,8 @@ class PuenteRevision:
         return {"grupos": self._grupos()}
 
     def _repasar_vecinas(self, filas, devueltas):
-        """Las demás copias de lo que se acaba de devolver: su original ya es otro."""
+        """Las demás copias de lo que se acaba de devolver: su original ya es otro, o se han
+        descartado al elegir la que se ha devuelto."""
         hechas, sitios = {id(f) for f in devueltas}, {sitio_de_devolucion(f) for f in devueltas}
         for fila in filas:
             if id(fila) in hechas or not (fila["origen"] or fila.get("destino")) \
@@ -894,7 +982,8 @@ class PuenteRevision:
                 continue
             fila["origen"] = fila["origen"] or fila["destino"]
             fila["candidatos"] = [fila["origen"]]
-            poner_solo_formato([evaluar_devolucion(fila)], self._cfg.respetar_formato)
+            poner_no_elegidas(poner_solo_formato(
+                [evaluar_devolucion(fila)], self._cfg.respetar_formato))
         poner_choques(filas, self._cfg.respetar_formato)
 
     def _confirmar_choques(self, tarea, marcadas):

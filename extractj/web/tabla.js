@@ -101,9 +101,9 @@ const noCabe = (e) => [e, ...e.querySelectorAll("span")].some((x) => x.scrollWid
    Mayús+flechas y Ctrl+A. La elegida es la última tocada; `seleccionadas()`, todas.
    Con `estrecha(fila)`, si no llega a `anchoColumnas()` cada fila va en dos renglones, con
    lo que esa devuelva, `ayuda(fila)` al pasar por encima y el orden en un menú.
-   Una fila con `titulo` encabeza a las de debajo: ni se elige ni se marca. */
+   Una fila con `titulo` (lo que se ve lo da `titulo(fila, en dos renglones)`) encabeza a las de debajo: ni se elige ni se marca. */
 let numeroTabla = 0;
-function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, menu, orden, alOrdenar, alVacio, estrecha, ayuda, anchoColumnas, multiple = false }) {
+function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, menu, orden, alOrdenar, alVacio, estrecha, titulo, ayuda, anchoColumnas, multiple = false }) {
   const yo = "tabla" + ++numeroTabla, anchos = columnas.map((c) => c.ancho);
   let enDos = false, ALTO = 32;
   const minimo = (c) => (c.titulo && !c.entera ? Math.round(c.ancho * 0.62) : c.ancho), minimos = columnas.map(minimo);
@@ -125,7 +125,7 @@ function tabla({ nombre, columnas, celda, clase, alElegir, alAbrir, alMarcar, me
 
   function pintarFila(i) {
     const f = filas[i];
-    if (f.titulo) return h("div", { className: "renglon titulo_grupo", role: "row", "aria-rowindex": i + 2 }, h("div", { className: "celda", role: "gridcell" }, enDos ? estrecha(f) : f.titulo));
+    if (f.titulo) return h("div", { className: "renglon titulo_grupo", role: "row", "aria-rowindex": i + 2 }, h("div", { className: enDos ? "celda en_dos" : "celda", role: "gridcell" }, titulo(f, enDos)));
     const de = enDos ? columnas.filter((c) => c.clave === "marcado") : columnas;
     return h("div", { className: "renglon " + (clase?.(f) ?? ""), role: "row", id: yo + "_" + f.id, "aria-selected": seleccion.has(f.id), "aria-rowindex": i + 2, "data-i": i },
       de.map((c) => {

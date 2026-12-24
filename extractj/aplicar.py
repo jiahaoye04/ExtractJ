@@ -12,7 +12,8 @@ from extractj.extraccion import carpeta_nueva, ficha
 from extractj.filtros import filtros_vacios
 from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
-    FIRMA_PROGRAMA, MARCADOR_GUARDADO, abrir_bases, actualizar_base, borrar_carpeta,
+    FIRMA_PROGRAMA, MARCADOR_GUARDADO, abrir_bases, actualizar_base, apuntar_no_elegidas,
+    borrar_carpeta,
     escribir_registro_origenes, escritura_atomica, huella_fichero, leer_base, leer_con_formato,
     leer_registro, leer_registro_completo, raices_de_registro, registro_vacio,
 )
@@ -66,15 +67,20 @@ def guardar_versiones(carpeta, filas, almacen):
 
 def copias_editadas(filas):
     """Las que ya no son como la ultima vez que coincidieron con su original: llevan
-    cambios sin devolver, y al actualizarlas se perderian. Se mira ahora, no al analizar. Una
-    copia que ya no esta no tiene nada que perder."""
+    cambios sin devolver, y al actualizarlas se perderian. Una copia no elegida tambien: ese
+    trabajo no esta en el origen. Se mira ahora, no al analizar. Una copia que ya no esta no
+    tiene nada que perder."""
     registros = {}
-    for fila in filas:
-        if fila["carpeta"] not in registros:
-            registros[fila["carpeta"]] = (leer_registro(fila["carpeta"]) or ({}, {}))[1]
-    return [f for f in filas if registros[f["carpeta"]].get(f["nombre"])
-            and os.path.lexists(f["local"])
-            and huella_fichero(f["local"]) != registros[f["carpeta"]][f["nombre"]]]
+
+    def editada(fila):
+        carpeta, nombre = fila["carpeta"], fila["nombre"]
+        if carpeta not in registros:
+            registros[carpeta] = leer_registro_completo(carpeta) or registro_vacio()
+        base = registros[carpeta]["huellas"].get(nombre)
+        return os.path.lexists(fila["local"]) and (
+            nombre in registros[carpeta]["no_elegidas"]
+            or bool(base) and huella_fichero(fila["local"]) != base)
+    return [f for f in filas if editada(f)]
 
 
 def actualizar_ficheros(carpeta, filas, marcadas, avisar=None, borradas=()):
@@ -121,7 +127,7 @@ def _poner_al_dia(carpeta, filas, hechas, borradas=()):
     registro = leer_registro_completo(carpeta) or registro_vacio()
     origenes, huellas, ramas = registro["origenes"], registro["huellas"], registro["ramas"]
     raices = raices_de_registro(registro, borradas)
-    bases, cache, cache_raices = {}, {}, {}
+    bases, cache, cache_raices, no_elegidas = {}, {}, {}, registro["no_elegidas"]
     for fila in filas:
         origenes[fila["nombre"]] = fila["origen"]
         fila["raiz"] = fila["de_raiz"] = raices[fila["nombre"]] = \
@@ -129,10 +135,12 @@ def _poner_al_dia(carpeta, filas, hechas, borradas=()):
     for fila, huella in hechas:
         huellas[fila["nombre"]] = huella
         bases[fila["nombre"]] = fila["origen"]
+        no_elegidas.pop(fila["nombre"], None)
         fila["rama"] = fila["rama_actual"] = ramas[fila["nombre"]] = \
             rama_git(os.path.dirname(fila["origen"]), cache)
     try:
-        escribir_registro_origenes(carpeta, origenes, huellas, ramas, raices=raices)
+        escribir_registro_origenes(carpeta, origenes, huellas, ramas, raices=raices,
+                                   no_elegidas=no_elegidas)
         actualizar_base(carpeta, bases)
     except OSError as error:
         return str(error)
@@ -246,7 +254,8 @@ def _ficha_devuelta(carpeta, f):
     """Lo que apunta el marcador de cada fichero. 'previo' es lo que decia el registro, y
     'raiz', el workspace en el que se escribe. Uno creado no tiene copia: se apuntan las
     carpetas que se crearon. 'copia_previa' es como era la copia, en _copias, si al
-    devolver ha tomado el formato del original. 'huella_previa' y 'registrado' solo los
+    devolver ha tomado el formato del original. 'otras_copias', las que se descartan al
+    elegir esta: al deshacer, vuelven a contar. 'huella_previa' y 'registrado' solo los
     lee ya una version anterior a la 4.2."""
     ficha = {
         "nombre": f["guardado_como"],
@@ -266,6 +275,8 @@ def _ficha_devuelta(carpeta, f):
                      registrado=bool(f.get("perdido")))
     if f["copia_previa"]:
         ficha["copia_previa"] = f["copia_previa"]
+    if f.get("otras"):
+        ficha["otras_copias"] = [{"carpeta": o["carpeta"], "nombre": o["nombre"]} for o in f["otras"]]
     return ficha
 
 
@@ -377,7 +388,7 @@ def registrar_devolucion(filas, devueltas, borradas=()):
         por_carpeta.setdefault(fila["carpeta"], []).append(fila)
     errores = []
     for carpeta, suyas in por_carpeta.items():
-        if not any(id(f) in hechas for f in suyas) and leer_registro(carpeta) is None:
+        if not any(id(f) in hechas for f in suyas) and not (leer_registro(carpeta) or ({},))[0]:
             continue                     # sin registro y sin cambios: no se crea nada
         con_origen = [f for f in _que_se_apuntan(suyas, hechas) if f["estado"] != "no_registrado"]
         error = _poner_al_dia(carpeta, con_origen, [
@@ -386,6 +397,44 @@ def registrar_devolucion(filas, devueltas, borradas=()):
         if error:
             errores.append("%s (%s)" % (carpeta, error))
     return errores
+
+
+def apartar_no_elegidas(devueltas):
+    """Apunta en su registro las copias que se han descartado al elegir la que se acaba de
+    devolver ('otras', como estaban al analizar). Las que se han editado despues, no: esos
+    cambios no los ha visto nadie. Las que han quedado igual que el original, tampoco.
+    Devuelve los errores."""
+    por_carpeta = {}
+    for fila in devueltas:
+        for otra in fila.get("otras") or []:
+            huella = huella_fichero(otra["local"])
+            if huella and huella == otra["huella"] and huella != fila["h_nueva"]:
+                por_carpeta.setdefault(otra["carpeta"], {})[otra["nombre"]] = {
+                    "huella": huella, "original": fila["origen"]}
+    errores = []
+    for carpeta, suyas in por_carpeta.items():
+        try:
+            apuntar_no_elegidas(carpeta, suyas)
+        except OSError as error:
+            errores.append("%s (%s)" % (carpeta, error))
+    return errores
+
+
+def _recuperar_no_elegidas(restaurados):
+    """Lo que descarto una devolucion deshecha vuelve a contar. Si despues se descarto por
+    otro original, eso no se toca."""
+    por_carpeta = {}
+    for fichero in restaurados:
+        for otra in fichero.get("otras_copias") or []:
+            registro = leer_registro_completo(otra["carpeta"]) or registro_vacio()
+            apuntada = registro["no_elegidas"].get(otra["nombre"])
+            if apuntada and normalizar_ruta(apuntada["original"]) == normalizar_ruta(fichero["original"]):
+                por_carpeta.setdefault(otra["carpeta"], {})[otra["nombre"]] = None
+    for carpeta, suyas in por_carpeta.items():
+        try:
+            apuntar_no_elegidas(carpeta, suyas)
+        except OSError:
+            pass                         # sigue en Sin cambios, y se puede recuperar a mano
 
 
 # -- deshacer --------------------------------------------------------------------
@@ -503,4 +552,5 @@ def restaurar_originales(carpeta, ficheros):
             actualizar_base(carpeta_copia, bases)
         except OSError:
             pass
+    _recuperar_no_elegidas(restaurados)
     return restaurados, fallidos

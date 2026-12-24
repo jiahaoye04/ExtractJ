@@ -51,6 +51,13 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     pintarResumen(await pedir("ignorar", seccion, filas.map((f) => f.id), valor));
     await refrescarTabla({ seguir: true });
   }
+  /* Las copias que se descartaron al devolver otra vuelven a contar. */
+  async function tenerEnCuenta(filas) {
+    await cola;
+    const r = await pedir("tener_en_cuenta", filas.map((f) => f.id));
+    await refrescarTabla({ seguir: true });
+    if (r.error) avisar(t("comun.no_se_puede"), r.error);
+  }
   const ignorarSeleccion = () => ignorar(...queIgnorar());
 
   const botonesPestana = PESTANAS.map((p) => [h("button", {}, t("pestana." + seccion + "_" + p), h("span", { className: "cuenta" })), p]);
@@ -72,23 +79,43 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     alOtro.textContent = t("workspace.al_activo", { workspace: i.activo });
   }
 
+  /* Las copias que van al mismo original, juntas bajo un título que dice si falta elegir. Si
+     solo se ve una (en «Marcados»), va como las demás. */
+  function conTitulos(filas) {
+    const veces = {}, titulos = {};
+    for (const f of filas) if (f.grupo) veces[f.grupo.id] = (veces[f.grupo.id] ?? 0) + 1;
+    return filas.flatMap((f) => {
+      if (!(veces[f.grupo?.id] > 1)) return [f];
+      f.enGrupo = true;
+      if (titulos[f.grupo.id]) { titulos[f.grupo.id].suyas.push(f); return [f]; }
+      return [titulos[f.grupo.id] = { id: "titulo" + f.grupo.id, titulo: f.grupo.titulo, suyas: [f] }, f];
+    });
+  }
+  const tituloGrupo = (g, enDos) => {
+    const [f] = g.suyas, elegida = g.suyas.find((x) => x.marcado);
+    const linea = [h("span", { className: "nombre" }, g.titulo), h("span", { className: elegida ? "pista" : "elige" }, elegida ? t("grupo.elegida", { copia: elegida.grupo.copia }) : t("grupo.elige"))];
+    return enDos ? [h("div", { className: "arriba" }, linea), h("div", { className: "abajo pista" }, dondeVa(f))] : linea;
+  };
+
+  const carpetaDe = (ruta) => ruta.slice(0, Math.max(0, ruta.search(/[\\/][^\\/]*$/)));
+  const dondeVa = (f) => (f.original ? rutaPorElFinal(carpetaDe(f.original))
+    : f.se_crea ? [h("span", { className: "fijo" }, t("origen.se_crea")), rutaPorElFinal(carpetaDe(f.se_crea))] : h("span", {}, f.texto_origen));
+
   /* Una fila en dos renglones: nombre y estado; debajo, la carpeta del original y, si hay
      copias de más de una, la suya. Lo demás, al pasar por encima. */
   let variasCarpetas = false;
-  const carpetaDe = (ruta) => ruta.slice(0, Math.max(0, ruta.search(/[\\/][^\\/]*$/)));
   const dosRenglones = (f) => [
-    h("div", { className: "arriba" }, h("span", { className: "nombre" }, f.fichero), h("span", { className: "celda_estado" }, t("estado." + f.estado))),
-    h("div", { className: "abajo pista" }, f.original ? rutaPorElFinal(carpetaDe(f.original))
-      : f.se_crea ? [h("span", { className: "fijo" }, t("origen.se_crea")), rutaPorElFinal(carpetaDe(f.se_crea))] : h("span", {}, f.texto_origen),
-    variasCarpetas && h("span", { className: "de_carpeta" }, f.carpeta)),
+    h("div", { className: "arriba" }, h("span", { className: "nombre" }, f.enGrupo ? f.grupo.copia : f.fichero), h("span", { className: "celda_estado" }, t("estado." + f.estado))),
+    h("div", { className: "abajo pista" }, f.enGrupo ? h("span", {}, t("grupo.editada", { fecha: f.grupo.fecha })) : dondeVa(f),
+    variasCarpetas && !f.enGrupo && h("span", { className: "de_carpeta" }, f.carpeta)),
   ];
   const ayudaFila = (f) => [f.fichero, f.original || f.texto_origen, t("revision.copia_en", { ruta: f.copia }),
     f.via && t("revision.encontrado_por", { via: f.via })].filter(Boolean).join("\n");
 
   const T = tabla({
-    nombre: t("revision.previa"), columnas, multiple: true, estrecha: dosRenglones, ayuda: ayudaFila, anchoColumnas: () => ANCHO_COLUMNAS[cual()],
-    celda: (f, c) => (c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
-    clase: (f) => f.tono + (f.original ? "" : " sin_original"),
+    nombre: t("revision.previa"), columnas, multiple: true, estrecha: dosRenglones, titulo: tituloGrupo, ayuda: ayudaFila, anchoColumnas: () => ANCHO_COLUMNAS[cual()],
+    celda: (f, c) => (f.enGrupo && c === "fichero" ? f.grupo.fecha : f.enGrupo && c === "carpeta" ? f.grupo.copia : c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
+    clase: (f) => f.tono + (f.original ? "" : " sin_original") + (f.enGrupo ? " en_grupo" : ""),
     orden: () => D.interfaz.orden[seccion],
     async alOrdenar(columna) {
       const o = D.interfaz.orden[seccion];
@@ -96,8 +123,10 @@ function revisionDe(seccion, columnas, arriba, analizar) {
       refrescarTabla();
     },
     alMarcar(f, valor) {
+      const g = f.enGrupo && T.filas().find((x) => x.suyas?.includes(f));
+      if (valor && g) g.suyas.forEach((x) => { x.marcado = false; });      // de cada grupo, una
       f.marcado = valor;
-      T.repintar(f);
+      (g ? [g, ...g.suyas] : [f]).forEach(T.repintar);
       enCola(async () => { pintarResumen(await pedir("marcar", seccion, f.id, valor)); if (pestana === "marcados") await refrescarTabla({ seguir: true }); });
     },
     alElegir() {
@@ -112,10 +141,11 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     },
     alAbrir: () => elegirOriginal(),
     async menu(f, sel) {
-      const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado);
+      const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado), descartadas = sel.filter((x) => x.estado === "no_elegida");
       return [...await opcionesRutas(f.copia, f.original), null,
         [plural("menu.ignorar", Math.max(1, ign.length)), ign.length > 0 && (() => ignorar(ign, true))],
-        [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))]];
+        [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))],
+        ...(descartadas.length ? [[plural("menu.tener_en_cuenta", descartadas.length), () => tenerEnCuenta(descartadas)]] : [])];
     },
     alVacio: () => (hayFilas ? h("p", { className: "pista" }, t("revision.nada_en_pestana"))
       : analisis ? h("p", { className: "pista" }, t("revision.analizando"))
@@ -149,7 +179,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     }
     pintarResumen(r);
     variasCarpetas = new Set(r.filas.map((f) => f.carpeta_copia)).size > 1;
-    T.poner(r.filas, como);
+    T.poner(conTitulos(r.filas), como);
   }
 
   /* Tras devolver, a ver qué ha cambiado: el primero de los que se acaban de devolver. */

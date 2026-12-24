@@ -546,6 +546,7 @@ ES = {
     "estado.no_registrado": "No registrado",
     "estado.crear": "No está en el origen",
     "estado.ignorado": "Ignorado",
+    "estado.no_elegida": "No elegida",
     "estado.solo_formato": "Solo cambia el formato",
     "estado.sin_workspace": "Su workspace ya no existe",
     "estado.varios": "Varios candidatos",
@@ -569,6 +570,10 @@ ES = {
         "(con las carpetas que falten, si das permiso). Doble clic para elegir otro sitio."
     ),
     "explicacion.ignorado": "Ignorado: no sale en Problemas. Clic derecho para dejar de ignorarlo.",
+    "explicacion.no_elegida": (
+        "Se devolvió otra copia de este fichero. Esta sigue aquí, tal como estaba, y si la editas "
+        "vuelve a contar. También con clic derecho, «Volver a tener en cuenta»."
+    ),
     "explicacion.solo_formato": (
         "El texto es el mismo: solo cambian la codificación o los saltos de línea, y se respetan "
         "los del original. No hay nada que devolver."
@@ -592,6 +597,10 @@ ES = {
     "explicacion.choca": (
         "Hay otra copia distinta que va al mismo original: solo se puede devolver una."
     ),
+    "grupo.titulo": "{fichero} · {n} copias",
+    "grupo.editada": "Editada el {fecha}",
+    "grupo.elige": "elige una",
+    "grupo.elegida": "se devuelve la de {copia}",
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
     "origen.varios": "{n} posibles: doble clic para elegir",
     "origen.crear_sin_carpetas": "Se creará: {ruta}",
@@ -701,6 +710,8 @@ ES = {
     "menu.copiar_original": "Copiar la ruta del original",
     "menu.ignorar.uno": "Ignorar",
     "menu.ignorar.varios": "Ignorar {n} ficheros",
+    "menu.tener_en_cuenta.uno": "Volver a tener en cuenta",
+    "menu.tener_en_cuenta.varios": "Volver a tener en cuenta {n} copias",
     "menu.dejar_de_ignorar.uno": "Dejar de ignorar",
     "menu.dejar_de_ignorar.varios": "Dejar de ignorar {n} ficheros",
 
@@ -791,13 +802,15 @@ ES = {
         "cada: marca la buena y desmarca las demás.\n\n{ficheros}"
     ),
     "devolver.chocan_linea": "· {nombre}\n{carpetas}",
-    "devolver.chocan_aviso.uno": (
-        "Hay varias copias distintas de {fichero} que van al mismo original: marca solo la que "
-        "quieras devolver."
-    ),
+    "devolver.chocan_aviso.uno": "Hay varias copias distintas de {fichero}: elige cuál se devuelve.",
     "devolver.chocan_aviso.varios": (
-        "De {n} ficheros hay varias copias distintas que van al mismo original: marca solo una de "
-        "cada."
+        "Hay varias copias distintas de {n} ficheros: elige cuál se devuelve de cada uno."
+    ),
+    "devolver.sin_elegir.uno": (
+        "De 1 fichero hay varias copias y no has elegido ninguna. Sigue pendiente:\n{ficheros}"
+    ),
+    "devolver.sin_elegir.varios": (
+        "De {n} ficheros hay varias copias y no has elegido ninguna. Siguen pendientes:\n{ficheros}"
     ),
     "devolver.nada": "No se ha devuelto nada",
     "devolver.movidos_todos": "Los ficheros han cambiado desde el análisis. Vuelve a analizar.",
@@ -961,6 +974,12 @@ ES = {
     "dif.plegar": "Plegar las diferencias",
     "dif.desplegar": "Ver las diferencias",
     "dif.que_comparar": "Qué se compara",
+    "dif_copia.original": "Con el original",
+    "dif_copia.boton": "Con la otra copia",
+    "dif_copia.boton_varias": "Con {carpeta}",
+    "dif_copia.ayuda": "De la otra copia a esta. La otra:\n{ruta}",
+    "dif_copia.otra": "La copia de {carpeta}",
+    "dif_copia.esta": "Esta copia, la de {carpeta}",
     "dif_modo.actual": "Copia y original actual",
     "dif_modo.tuyo": "Lo que cambiaste tú",
     "dif_modo.original": "Lo que cambió el original",

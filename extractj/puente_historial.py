@@ -13,7 +13,8 @@ from extractj.historial import (
 from extractj.puente_extraer import buscar_grupo
 from extractj.registro import leer_contenido_guardado
 from extractj.revision import (
-    SUBCARPETA_ANTES_DESHACER, evaluar_devolucion, poner_choques, poner_solo_formato,
+    SUBCARPETA_ANTES_DESHACER, evaluar_devolucion, poner_choques, poner_no_elegidas,
+    poner_solo_formato,
 )
 from extractj.rutas import formatear_tamano, normalizar_ruta
 from extractj.textos import lista_corta, plural, tx
@@ -167,7 +168,7 @@ class PuenteHistorial:
 
     def _repasar_devueltos(self, restaurados):
         """En Devolver siguen las filas del último análisis: lo restaurado vuelve a
-        estar pendiente."""
+        estar pendiente, y las copias que se descartaron al devolverlo."""
         def clave(carpeta, nombre):
             return normalizar_ruta(carpeta or ""), (nombre or "").lower()
         originales = {normalizar_ruta(f["original"]) for f in restaurados}
@@ -186,7 +187,8 @@ class PuenteHistorial:
                 if previo:
                     nueva["origen"], nueva["raiz"] = traslado.llevar(
                         os.path.normpath(previo["original"]), previo["raiz"])
-            poner_solo_formato([evaluar_devolucion(nueva)], self._cfg.respetar_formato)
+            poner_no_elegidas(poner_solo_formato(
+                [evaluar_devolucion(nueva)], self._cfg.respetar_formato))
             with self._cerrojo:
                 fila.update(nueva)
         with self._cerrojo:

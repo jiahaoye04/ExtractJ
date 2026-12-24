@@ -34,9 +34,25 @@ function panelDiferencias(seccion, alPlegar, compacto = () => false) {
     () => D.interfaz.diferencias_vista, async (v) => { if (v === D.interfaz.diferencias_vista) return; D.interfaz.diferencias_vista = v; otros.forEach((p) => p.repasarVista()); await ponerInterfaz({ diferencias_vista: v }); });
   const ruta = h("span", { className: "pista ruta_dif" }), herramientas = h("div", { className: "herramientas" }, resumen, vista, ignorar, anterior, siguiente);
 
-  const botonesModo = MODOS_DIFERENCIAS.map((m) => [h("button", {}, t("dif_modo." + m)), m]);
-  const modos = grupo(h("div", { className: "segmentos", "aria-label": t("dif.que_comparar"), hidden: true }, botonesModo.map(([b]) => b)), botonesModo,
-    () => modo, (m) => { if (m === "actual" || R?.modos?.base) { modo = m; modos.repasar(); preparar(); } });
+  /* Con qué se compara: si han cambiado la copia y el original, cada lado por separado; si va
+     más de una copia al mismo original, las otras ([[modo, texto, ayuda]]). */
+  let conBase = false;
+  const modos = grupo(h("div", { className: "segmentos", "aria-label": t("dif.que_comparar"), hidden: true }), [],
+    () => modo, (m) => { if (!m.startsWith("copia") && m !== "actual" && !conBase) return; modo = m; modos.repasar(); preparar(); });
+  function ponerModos({ modos: deConflicto, copias = [] }) {
+    conBase = !!deConflicto?.base;
+    const suyos = deConflicto ? MODOS_DIFERENCIAS : copias.length ? ["actual"] : [];
+    const botones = [...suyos.map((m) => {
+      const vale = m === "actual" || conBase;
+      return [h("button", { "aria-disabled": !vale, ayuda: t(vale ? "dif_modo_ayuda." + m : "dif.sin_base") }, t(m === "actual" && copias.length ? "dif_copia.original" : "dif_modo." + m)), m];
+    }), ...copias.map(([m, texto, ayuda]) => [h("button", { ayuda }, texto), m])];
+    modos.hidden = !botones.length;
+    if (botones.map(([b, m]) => m + b.textContent + b.ariaDisabled).join() === modos.puestos) return modos.repasar();
+    const foco = modos.contains(document.activeElement);       // se acaba de pulsar uno: que no lo pierda
+    modos.puestos = botones.map(([b, m]) => m + b.textContent + b.ariaDisabled).join();
+    modos.cambiar(botones);
+    if (foco) modos.querySelector("[aria-checked=true]")?.focus();
+  }
 
   const titulos = h("div", { className: "titulos_dif pista" }), barra = h("div", { className: "barra_x", tabIndex: -1 }, h("div"));
   const caja = h("div", { className: "lineas", tabIndex: 0, role: "group", "aria-label": t("dif.titulo") });
@@ -228,19 +244,10 @@ function panelDiferencias(seccion, alPlegar, compacto = () => false) {
     tarea = null;
     if (r?.igual) { resumir(R?.resumen ?? ""); return; }
     clave = r?.clave ?? "";
-    if (!r?.renglones) {
-      modos.hidden = !r?.modos;
-      return decir(r?.mensaje ?? "", r?.forzar);
-    }
+    modo = r?.modo ?? modo;
+    ponerModos(r ?? {});
+    if (!r?.renglones) return decir(r?.mensaje ?? "", r?.forzar);
     R = r;
-    modo = r.modo;
-    modos.hidden = !r.modos;
-    modos.repasar();
-    botonesModo.forEach(([b, m]) => {
-      const vale = m === "actual" || !!r.modos?.base;
-      b.setAttribute("aria-disabled", !vale);
-      ponerAyuda(b, t(vale ? "dif_modo_ayuda." + m : "dif.sin_base"));
-    });
     pintar();
     resumir(r.resumen);
   }

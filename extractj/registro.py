@@ -106,6 +106,9 @@ def leer_registro_completo(carpeta):
     ramas        = {nombre del fichero: rama de git del original en ese momento}
     raices       = {nombre del fichero: raiz del repositorio o worktree del original}.
                    Hasta el formato 3 no va: raices_de_registro la deduce.
+    no_elegidas  = {nombre del fichero: {"huella", "original"}} de las copias que se
+                   descartaron al devolver otra al mismo original. Solo vale mientras la
+                   copia siga con esa huella. Hasta el formato 4 no va: ninguna.
     preexistente = True si la carpeta no la creo ExtractJ, False si la creo, None
                    si el registro es anterior a la 3.0 y no lo dice.
     """
@@ -121,13 +124,20 @@ def leer_registro_completo(carpeta):
         bruto = datos.get(clave)
         registro[clave] = {str(k): str(v) for k, v in bruto.items() if k and v} \
             if isinstance(bruto, dict) else {}
+    bruto = datos.get("no_elegidas")
+    registro["no_elegidas"] = {
+        str(k): {"huella": v["huella"], "original": v["original"]} for k, v in bruto.items()
+        if isinstance(v, dict) and all(v.get(c) and isinstance(v[c], str)
+                                       for c in ("huella", "original"))} \
+        if isinstance(bruto, dict) else {}
     preexistente = datos.get("carpeta_preexistente")
     registro["preexistente"] = preexistente if isinstance(preexistente, bool) else None
     return registro
 
 
 def registro_vacio():
-    return {"origenes": {}, "huellas": {}, "ramas": {}, "raices": {}, "preexistente": None}
+    return {"origenes": {}, "huellas": {}, "ramas": {}, "raices": {}, "no_elegidas": {},
+            "preexistente": None}
 
 
 def raices_de_registro(registro, borradas=()):
@@ -186,16 +196,18 @@ def es_preexistente(carpeta):
 
 
 def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
-                               preexistente=None, raices=None):
+                               preexistente=None, raices=None, no_elegidas=None):
     """Escribe el registro. Lo que no se indica se conserva: las huellas, las ramas
-    y las raices de los ficheros que siguen en 'origenes', y de quien es la carpeta."""
+    y las raices de los ficheros que siguen en 'origenes', las copias no elegidas y de
+    quien es la carpeta."""
     if preexistente is None:
         preexistente = es_preexistente(carpeta)
-    if huellas is None or ramas is None or raices is None:
+    if None in (huellas, ramas, raices, no_elegidas):
         previo = leer_registro_completo(carpeta) or registro_vacio()
         huellas = previo["huellas"] if huellas is None else huellas
         ramas = previo["ramas"] if ramas is None else ramas
         raices = previo["raices"] if raices is None else raices
+        no_elegidas = previo["no_elegidas"] if no_elegidas is None else no_elegidas
 
     def ordenado(valores):
         return dict(sorted(((k, v) for k, v in valores.items() if k in origenes and v),
@@ -203,16 +215,32 @@ def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
 
     datos = json.dumps({
         "programa": FIRMA_PROGRAMA,
-        "version": 4,
+        "version": 5,
         "actualizado": datetime.now().strftime("%d/%m/%Y %H:%M:%S"),
         "carpeta_preexistente": bool(preexistente),
         "origenes": ordenado(origenes),
         "huellas": ordenado(huellas),
         "ramas": ordenado(ramas),
         "raices": ordenado(raices),
+        "no_elegidas": dict(sorted(no_elegidas.items(), key=lambda par: par[0].lower())),
     }, indent=2, ensure_ascii=False)
     with escritura_atomica(os.path.join(carpeta, REGISTRO_ORIGENES)) as f:
         f.write(datos.encode("utf-8"))
+
+
+def apuntar_no_elegidas(carpeta, cambios):
+    """Pone en el registro de la carpeta las copias no elegidas, {nombre: {"huella",
+    "original"}}, o las quita, {nombre: None}. Lo demas se queda igual, salvo que en una
+    extraccion se apunta el original del que no lo tuviera: si no, no se sabria de cual se
+    descarto. Sin registro se crea uno, que no dice nada de los originales. Lanza OSError."""
+    registro = leer_registro_completo(carpeta) or registro_vacio()
+    origenes = registro["origenes"]
+    nuevas = {n: v for n, v in {**registro["no_elegidas"], **cambios}.items() if v}
+    if nuevas == registro["no_elegidas"]:
+        return
+    if origenes:
+        origenes = {**{n: v["original"] for n, v in nuevas.items()}, **origenes}
+    escribir_registro_origenes(carpeta, origenes, no_elegidas=nuevas)
 
 
 def huella_fichero(ruta):
