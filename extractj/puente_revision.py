@@ -10,8 +10,9 @@ import os
 from datetime import datetime
 
 from extractj.aplicar import (
-    actualizar_ficheros, apartar_no_elegidas, copia_seguridad, copias_editadas, devolver_ficheros, entrada_actualizacion,
-    guardar_versiones, preparar_escritura, registrar_devolucion, separar_movidas,
+    actualizar_ficheros, apartar_no_elegidas, copia_seguridad, copias_editadas, devolver_ficheros,
+    entrada_actualizacion, guardar_versiones, preparar_escritura, registrar_devolucion,
+    separar_movidas,
 )
 from extractj.diferencias import (
     bloques_de_filas, comparar_fuentes, contar_cambios, pliegues_de_filas,
@@ -19,8 +20,8 @@ from extractj.diferencias import (
 from extractj.git import raiz_git, rama_git
 from extractj.historial import tipo_historial
 from extractj.registro import (
-    apuntar_no_elegidas, borrar_carpeta_guardada, firma_fichero, leer_base, leer_con_formato, leer_registro,
-    leer_registro_origenes,
+    apuntar_no_elegidas, borrar_carpeta_guardada, firma_fichero, leer_base, leer_con_formato,
+    leer_registro, leer_registro_origenes,
 )
 from extractj.revision import (
     ESTADOS, ESTADOS_DEVOLVER, GRUPOS_ACTUALIZAR, GRUPOS_DEVOLVER, MARCABLES_DEVOLVER,
@@ -28,7 +29,8 @@ from extractj.revision import (
     aviso_ramas, aviso_workspaces, cambia_de_workspace, carpetas_que_faltan, coincide_ignorado,
     contar_grupos, copias_que_chocan, en_otra_rama, evaluar_devolucion, fila_en_grupo,
     grupos_que_chocan, juntar_grupos, limpiar_devoluciones, nombre_de_grupo, nombres_de_copias,
-    ordenar_filas, poner_choques, poner_ignorados, poner_no_elegidas, poner_solo_formato, resolver_fila, ruta_ignorado, sin_elegir, sitio_de_devolucion,
+    ordenar_filas, poner_choques, poner_ignorados, poner_no_elegidas,
+    poner_solo_formato, resolver_fila, ruta_ignorado, sin_elegir, sitio_de_devolucion,
 )
 from extractj.rutas import directorio_programa, nombre_carpeta, normalizar_ruta
 from extractj.tareas import comprobar_cancelado
@@ -400,7 +402,7 @@ class PuenteRevision:
     @staticmethod
     def _otras_copias(revision, fila):
         """Con qué otras copias del mismo original se puede comparar esta, {modo: {local,
-        boton, ayuda, titulo}}, y el título de la suya. Sin cerrojo no se puede llamar."""
+        boton, ayuda, titulo}}, y el título de la suya. Se llama con el cerrojo."""
         if not fila.get("choca"):
             return {}, ""
         suyas, otras, propia = grupos_que_chocan(revision.filas)[fila["choca"]], {}, ""

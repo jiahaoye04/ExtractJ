@@ -13,9 +13,8 @@ from extractj.filtros import filtros_vacios
 from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
     FIRMA_PROGRAMA, MARCADOR_GUARDADO, abrir_bases, actualizar_base, apuntar_no_elegidas,
-    borrar_carpeta,
-    escribir_registro_origenes, escritura_atomica, huella_fichero, leer_base, leer_con_formato,
-    leer_registro, leer_registro_completo, raices_de_registro, registro_vacio,
+    borrar_carpeta, escribir_registro_origenes, escritura_atomica, huella_fichero, leer_base,
+    leer_con_formato, leer_registro, leer_registro_completo, raices_de_registro, registro_vacio,
 )
 from extractj.revision import (
     CARPETA_DEVOLUCIONES, SUBCARPETA_ANTES_DESHACER, SUBCARPETA_BASES, SUBCARPETA_COPIAS,

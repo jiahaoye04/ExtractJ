@@ -5,7 +5,7 @@ import os
 
 from extractj.registro import REGISTRO_ORIGENES, leer_registro_completo
 from extractj.revision import cambios_sin_devolver
-from tests.comun import CasoPuente, escribir, leer
+from tests.comun import PROGRAMA, CasoPuente, escribir, leer
 
 
 class ElegirCopia(CasoPuente):
@@ -76,7 +76,8 @@ class ElegirCopia(CasoPuente):
         self.assertEqual([(f["fichero"], f["carpeta"]) for f in r["filas"][:3]],
                          [("A.java", "Una"), ("A.java", "Dos"), ("A.java", "Tres")])
         grupos = [f["grupo"] for f in r["filas"][:3]]
-        self.assertEqual({(g["id"], g["titulo"]) for g in grupos}, {(r["filas"][0]["id"], "A.java · 3 copias")})
+        self.assertEqual({(g["id"], g["titulo"]) for g in grupos},
+                         {(r["filas"][0]["id"], "A.java · 3 copias")})
         self.assertEqual([g["copia"] for g in grupos], ["Una", "Dos", "Tres"])
         for g in grupos:
             self.assertRegex(g["fecha"], r"^\d\d/\d\d/\d{4} \d\d:\d\d$")
@@ -342,6 +343,20 @@ class ElegirCopia(CasoPuente):
         self.assertEqual(self.no_elegidas("Una"), {})
         self.assertEqual(cambios_sin_devolver(self.ruta("Una")), (0, 0))
 
+    def test_al_extraer_encima_se_avisa_y_se_puede_mantener(self):
+        self.hacer("cambiar_ajuste", "raiz_nueva", self.src)
+        self.editar("Mano", "a mano")
+        self.analizar("Mano", "Dos")
+        self.devolver("Dos")
+        for decision, quedan in (("mantener", ["A.java"]), ("sustituir", [])):
+            self.respuestas = ["extraer", lambda d: [decision] * len(d["colisiones"]), "aceptar"]
+            self.hacer("extraer", self.formulario((self.src, ".java"), nombre_carpeta="Mano"))
+            self.assertEqual(list(self.no_elegidas("Mano")), quedan, decision)
+            self.assertEqual("a mano" in leer(self.ruta("Mano", "A.java")).decode(), bool(quedan))
+        self.assertIn("a mano", "".join(                             # y lo sustituido, guardado
+            leer(os.path.join(c, f)).decode() for c, _, fs in os.walk(PROGRAMA) for f in fs
+            if f == "A.java" and "_sustituidos" in c))
+
     def test_uno_nuevo_no_elegido_tambien_cuenta(self):
         """No venía de la extracción: el registro no tiene su huella, solo su original."""
         for copia in ("Una", "Dos"):
@@ -376,7 +391,8 @@ class ElegirCopia(CasoPuente):
 
     def test_un_registro_estropeado_no_descarta_nada(self):
         ruta = self.ruta("Una", REGISTRO_ORIGENES)
-        for malo in ([], "x", {"A.java": 3}, {"A.java": {"huella": "x"}}, {"A.java": {"huella": 1, "original": 2}}):
+        for malo in ([], "x", {"A.java": 3}, {"A.java": {"huella": "x"}},
+                     {"A.java": {"huella": 1, "original": 2}}):
             datos = json.loads(leer(ruta))
             datos["no_elegidas"] = malo
             escribir(ruta, json.dumps(datos))
