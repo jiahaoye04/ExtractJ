@@ -16,6 +16,46 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 ---
 
+## [4.4.0] — 2026-12-24 · «A dos columnas»
+
+[Notas de la versión completas →](docs/notas-de-version/4.4.0.md)
+
+### Añadido
+
+- **Diferencias «En línea»**: un solo texto, con lo borrado y, debajo, lo añadido. Con el
+  botón **En línea / Lado a lado** se cambia de una vista a otra, y se recuerda.
+- **Elegir entre varias copias del mismo fichero**: si van al mismo original, salen juntas
+  («Cupon.java · 2 copias, elige una»), cada una con su carpeta y su fecha. Elegir una quita
+  las demás, y el panel las compara con el original o entre ellas.
+- **Estado *No elegida***: al devolver la elegida, las otras pasan a *Sin cambios* y dejan de
+  avisar. **No se tocan ni se borran**, y si las editas vuelven a contar. Se recuperan con
+  clic derecho → *Volver a tener en cuenta*, o al deshacer la devolución.
+- **Estado *Creado***, para lo que no estaba en el origen y se ha creado al devolver. El
+  historial también dice cuántos son.
+
+### Cambiado
+
+- ⚠️ ***Devolver al origen* y *Actualizar carpeta* pasan a dos columnas**: la lista a la
+  izquierda y las diferencias a la derecha, a toda la altura. Con la ventana de serie se ven
+  10 ficheros y 26 líneas donde antes cabían 4 y 7. En una ventana estrecha siguen una encima
+  de la otra.
+- ⚠️ **Las diferencias se abren «En línea»**. Lado a lado está a un clic.
+- ⚠️ Cada fichero va en dos renglones, sin cabeceras: se ordena desde el menú *Por estado*.
+  Las columnas vuelven al ensanchar la lista.
+- Las carpetas son etiquetas en una sola línea, y se suman desde el menú **Añadir**.
+- *Devolver* sigue adelante aunque quede algún fichero con varias copias sin elegir, y lo
+  dice al terminar.
+- ⚠️ `config.json` pasa al formato 10 y el registro de cada carpeta de copias, al 5. Los de
+  antes se convierten solos. Si vuelves a la 4.3, las copias no elegidas salen otra vez como
+  pendientes.
+
+### Corregido
+
+- Al vaciar una carpeta de copias, no se avisaba de un fichero nuevo al que se le había
+  elegido original si aún no se había devuelto.
+- Con la pantalla ampliada (125 %, 150 %…), encima de la cabecera de la tabla asomaba un píxel
+  de la fila de debajo.
+
 ## [4.3.0] — 2026-12-22 · «Lo que has cambiado»
 
 [Notas de la versión completas →](docs/notas-de-version/4.3.0.md)
@@ -464,6 +504,7 @@ Primera versión: reescritura completa en Python del antiguo script `.bat`.
 - Barra de progreso, con la copia en segundo plano.
 - Nombres repetidos resueltos como `Nombre_1`, `Nombre_2`…
 
+[4.4.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.4.0
 [4.3.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.3.0
 [4.2.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.2.0
 [4.1.0]: https://github.com/jiahaoye04/ExtractJ/releases/tag/v4.1.0
