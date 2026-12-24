@@ -539,6 +539,7 @@ ES = {
     "estado.igual": "Igual",
     "estado.actualizado": "Actualizado",
     "estado.devuelto": "Devuelto",
+    "estado.creado": "Creado",
     "estado.conflicto": "Conflicto",
     "estado.sin_referencia": "Sin referencia",
     "estado.origen_nuevo": "Cambió el original",
@@ -578,8 +579,12 @@ ES = {
     ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": (
-        "Devuelto en esta sesión: abajo, lo que ha cambiado en el original. Se puede deshacer desde "
-        "el historial."
+        "Devuelto en esta sesión: las diferencias son lo que ha cambiado en el original. Se puede "
+        "deshacer desde el historial."
+    ),
+    "explicacion.creado": (
+        "No estaba en el origen y se ha creado al devolverlo, en esta sesión. Si lo deshaces desde "
+        "el historial, se borra de allí."
     ),
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
@@ -976,6 +981,8 @@ ES = {
     "historial.cuenta.varios": "{n} entradas",
     "historial.cuenta_filtro": "{n} de {total} entradas",
     "historial.y_mas": "+{n}",
+    "historial.creados.uno": "1 creado",
+    "historial.creados.varios": "{n} creados",
     "historial.vacio": "Todavía no hay nada en el historial.",
     "historial.vacio_pista": "Aquí se apunta cada extracción, actualización y devolución, y desde aquí se deshacen las devoluciones.",
     "historial.nada_filtro": "Ninguna entrada coincide con el filtro.",

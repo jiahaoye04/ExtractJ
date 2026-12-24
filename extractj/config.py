@@ -632,12 +632,13 @@ class Configuracion:
 
     # -- devoluciones ---------------------------------------------------------
 
-    def anadir_historial_devolucion(self, carpetas, ficheros, copia):
+    def anadir_historial_devolucion(self, carpetas, ficheros, copia, creados=0):
         """ficheros = [(original, nombre en la copia)]. 'copia' es la carpeta
-        con los originales sobrescritos: la que usa Deshacer."""
+        con los originales sobrescritos: la que usa Deshacer. 'creados', cuantos no
+        estaban en el origen."""
         ahora = datetime.now()
         originales = [o for o, _ in ficheros]
-        self.historial.insert(0, {
+        entrada = {
             "fecha": ahora.strftime("%d/%m/%Y"),
             "hora": ahora.strftime("%H:%M:%S"),
             "tipo": "devolucion",
@@ -648,7 +649,10 @@ class Configuracion:
             "destino": resumen_originales(originales),
             "originales": originales,
             "copia_seguridad": copia,
-        })
+        }
+        if creados:
+            entrada["creados"] = creados
+        self.historial.insert(0, entrada)
         del self.historial[MAX_HISTORIAL:]
 
     def anadir_historial_deshacer(self, entrada_devolucion, restaurados):

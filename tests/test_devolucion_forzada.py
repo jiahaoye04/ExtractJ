@@ -128,7 +128,8 @@ class Forzada(CasoPuente):
         self.assertIn("Se ha creado 1 fichero", self.dialogos[-1]["texto"])
         self.assertIn("Han hecho falta 2 carpetas", self.dialogos[-1]["texto"])
         fila = self.fila("Nuevo.java")
-        self.assertEqual((fila["estado"], fila["original"]), ("devuelto", destino))
+        self.assertEqual((fila["estado"], fila["original"]), ("creado", destino))
+        self.assertEqual((fila["tono"], fila["marcado"]), ("hecho", None))
         self.assertEqual(leer_registro(self.copia)[0]["Nuevo.java"], destino)
         self.analizar()
         self.assertEqual(self.estados()["Nuevo.java"], "igual")
@@ -143,6 +144,39 @@ class Forzada(CasoPuente):
         guardado = self.puente._cfg.historial[1]["copia_seguridad"]
         self.assertEqual(os.listdir(os.path.join(guardado, SUBCARPETA_ANTES_DESHACER)),
                          ["Nuevo.java"])
+
+    def test_lo_creado_se_distingue_de_lo_devuelto(self):
+        self.nuevo("Nuevo.java", "p")
+        copia = os.path.join(self.copia, "Nuevo.java")
+        escribir(os.path.join(self.copia, "A.java"), "package p;\nclass A { int x; }\n")
+        self.analizar()
+        self.marcar("Nuevo.java")
+        self.respuestas = ["crear", "aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual(self.estados(), {"A.java": "devuelto", "Nuevo.java": "creado",
+                                          "B.java": "igual"})
+        vista = self.puente.ver_revision("devolver", "hechos")
+        self.assertEqual(vista["cuentas"]["hechos"], 2)
+        self.assertIn("Devuelto: 1  ·  Creado: 1", vista["texto"])
+        # Y en el historial, cuántos
+        tipos = [f["tipo"] for f in self.puente.ver_historial({})["filas"]]
+        self.assertEqual(tipos[0], "Devolución · 1 creado")
+
+        # Editado y devuelto otra vez, ya estaba en el origen
+        escribir(copia, "package p;\nclass Nuevo { int y; }\n")
+        self.analizar()
+        self.assertEqual(self.estados()["Nuevo.java"], "cambiado")
+        self.respuestas = ["aceptar"]
+        self.hacer("aplicar", "devolver")
+        self.assertEqual(self.estados()["Nuevo.java"], "devuelto")
+        self.assertEqual(self.puente.ver_historial({})["filas"][0]["tipo"], "Devolución")
+        # Deshacer las dos, de la última a la primera
+        self.assertTrue(self.deshacer("si", "aceptar"))
+        self.assertEqual(self.estados()["Nuevo.java"], "cambiado")
+        devolucion = next(f["id"] for f in self.puente.ver_historial({})["filas"] if f["deshacer"])
+        self.respuestas = ["si", "aceptar"]
+        self.assertTrue(self.hacer("deshacer", devolucion))
+        self.assertEqual(self.estados()["Nuevo.java"], "crear")
 
     def test_deshacer_respeta_las_carpetas_que_ya_no_estan_vacias(self):
         self.nuevo("Nuevo.java", "p.otra")

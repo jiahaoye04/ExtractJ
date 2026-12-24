@@ -303,10 +303,10 @@ class PuenteRevision:
 
         original, copia, base, modos = fila["origen"], fila["local"], None, None
         lados = revision.clave
-        if fila["estado"] == "devuelto":
+        if fila["estado"] in ("devuelto", "creado"):
             # Copia y original ya son iguales: lo que se quiere ver es qué ha cambiado
             original, copia = fila["respaldo"], original
-            lados = "devuelto" if original else "creado"
+            lados = fila["estado"]
             if original and not os.path.isfile(original):
                 return {"clave": "", "mensaje": tx("dif.sin_respaldo")}
         elif fila["estado"] == "conflicto":
@@ -824,12 +824,14 @@ class PuenteRevision:
                     if tocadas:
                         cfg.anadir_historial_devolucion(
                             sorted({f["carpeta"] for f in tocadas}, key=str.lower),
-                            [(f["origen"], f["nombre"]) for f in tocadas], copia["carpeta"])
+                            [(f["origen"], f["nombre"]) for f in tocadas], copia["carpeta"],
+                            sum(f["creado"] for f in tocadas))
                     for fila in devueltas:
                         # Cómo era el original, para enseñar qué ha cambiado: '' si no estaba
                         fila["respaldo"] = "" if fila["creado"] else os.path.join(
                             copia["carpeta"], fila["guardado_como"])
-                        fila.update(estado="devuelto", marcado=False, h_origen=fila["h_nueva"],
+                        fila.update(estado="creado" if fila["creado"] else "devuelto",
+                                    marcado=False, h_origen=fila["h_nueva"],
                                     base=fila["h_nueva"], candidatos=[fila["origen"]],
                                     destino=None, destinos=[], faltan=[], suelto=False)
                     self._repasar_vecinas(r.filas, devueltas)

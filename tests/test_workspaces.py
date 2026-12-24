@@ -774,7 +774,7 @@ class Devolver(CasoWorkspaces):
         self.assertEqual(self.lee(self.feature, "A"), "de la segunda")
         self.assertEqual(self.marcadas(), [(nombres[0], False), (nombres[1], None)])
         self.assertEqual({f["estado"] for f in self.ver()["filas"] if f["fichero"] == "A.java"},
-                         {"conflicto", "devuelto"})
+                         {"conflicto", "creado"})
 
     def test_las_demas_se_pueden_devolver_aunque_choquen_dos(self):
         copias = self.dos_copias()

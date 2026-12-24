@@ -48,9 +48,10 @@ ESTADOS = {
 # origen pero se sabe donde iria: la devolucion forzada lo crea (y las carpetas
 # que falten). 'ignorado', un problema que el usuario ha decidido no ver mas.
 # 'solo_formato', mismo texto con otra codificacion u otros saltos de linea.
-# 'sin_workspace', su worktree se ha borrado: alli no se puede crear nada.
+# 'sin_workspace', su worktree se ha borrado: alli no se puede crear nada. 'creado' es lo
+# devuelto que no estaba en el origen.
 ESTADOS_DEVOLVER = {
-    "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho",
+    "cambiado": "cambiado", "igual": "normal", "devuelto": "hecho", "creado": "hecho",
     "conflicto": "aviso", "sin_referencia": "aviso", "origen_nuevo": "normal",
     "crear": "aviso", "no_registrado": "aviso", "varios": "aviso",
     "no_encontrado": "error", "error": "error", "ignorado": "normal",
@@ -61,8 +62,8 @@ MARCABLES_DEVOLVER = {"cambiado", "conflicto", "sin_referencia", "crear"}
 # Orden de los estados en las tablas: por importancia, no alfabetico. Arriba, lo
 # que pide una decision; abajo, lo que no tiene nada que hacer.
 ORDEN_ESTADOS = ["conflicto", "cambiado", "sin_referencia", "sin_workspace", "crear", "varios",
-                 "no_registrado", "no_encontrado", "error", "devuelto", "actualizado",
-                 "origen_nuevo", "solo_formato", "ignorado", "igual"]
+                 "no_registrado", "no_encontrado", "error", "devuelto", "creado",
+                 "actualizado", "origen_nuevo", "solo_formato", "ignorado", "igual"]
 
 # Pestanas de las tablas: (clave, estados). None = no depende del estado: 'todos'
 # son todos y 'marcados', los que tienen la casilla puesta.
@@ -74,7 +75,7 @@ GRUPOS_DEVOLVER = [
     ("todos", None),
     ("marcados", None),
     ("pendientes", ("cambiado", "conflicto", "sin_referencia")),
-    ("hechos", ("devuelto",)),
+    ("hechos", ("devuelto", "creado")),
     ("sin_cambios", ("igual", "origen_nuevo", "solo_formato", "ignorado")),
     ("problemas", PROBLEMAS_DEVOLVER),
 ]

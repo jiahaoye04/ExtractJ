@@ -5,7 +5,7 @@ import os
 import unicodedata
 from datetime import datetime
 
-from extractj.textos import tx
+from extractj.textos import plural, tx
 
 # Tipos de entrada del historial, para filtrar y exportar.
 TIPOS_HISTORIAL = ("", "extraccion", "actualizacion", "devolucion", "deshacer")
@@ -22,13 +22,16 @@ def tipo_historial(entrada):
 
 
 def texto_tipo(entrada):
-    """Lo que se ve en la columna Tipo: en una extraccion, sus extensiones."""
+    """Lo que se ve en la columna Tipo: en una extraccion, sus extensiones; en una
+    devolucion, tambien cuantos se crearon. Las de antes de la 4.4 no lo dicen."""
     tipo = tipo_historial(entrada)
     if tipo == "extraccion":
         return entrada.get("extension") or tx("extraer.todos_los_tipos")
     if tipo == "devolucion" and entrada.get("deshecha"):
         tipo = "deshecha"
-    return tx("historial_entrada." + tipo)
+    creados = entrada.get("creados") if tipo == "devolucion" else 0
+    return tx("historial_entrada." + tipo) + (
+        " · " + plural("historial.creados", creados) if isinstance(creados, int) and creados > 0 else "")
 
 
 def origenes_de(entrada):
