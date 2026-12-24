@@ -595,6 +595,7 @@ ES = {
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
     "origen.varios": "{n} posibles: doble clic para elegir",
     "origen.crear_sin_carpetas": "Se creará: {ruta}",
+    "origen.se_crea": "Se creará en",
     "origen.crear.uno": "Se creará (falta 1 carpeta): {ruta}",
     "origen.crear.varios": "Se creará (faltan {n} carpetas): {ruta}",
     "origen.no_registrado": "Sin original: doble clic para elegir su carpeta",
@@ -643,7 +644,9 @@ ES = {
     "revision.pestanas": "Qué ficheros se ven",
     "revision.marcado": "Marcado",
     "revision.nada_en_pestana": "No hay ningún fichero en esta pestaña.",
-    "revision.reparto": "Reparto entre la tabla y las diferencias",
+    "revision.reparto": "Reparto entre la lista y las diferencias",
+    "revision.copia_en": "Copia: {ruta}",
+    "revision.encontrado_por": "Encontrado por: {via}",
     "columna.marcado": "",
     "columna.fichero": "Fichero",
     "columna.carpeta": "Carpeta",
@@ -660,6 +663,8 @@ ES = {
     "columna.tamano": "Tamaño",
     "columna.carpeta_original": "Carpeta del original",
     "columna.ordenar": "Ordenar por {columna}",
+    "columna.ordenado_por": "Por {columna}",
+    "columna.ordenar_ayuda": "Cambiar el orden. Elegir el mismo otra vez lo invierte",
     "pestana.devolver_todos": "Todos",
     "pestana.devolver_marcados": "Marcados",
     "pestana.devolver_pendientes": "Para devolver",
@@ -700,7 +705,10 @@ ES = {
     "menu.dejar_de_ignorar.varios": "Dejar de ignorar {n} ficheros",
 
     # ------------------------------------------- Devolver y Actualizar: carpetas
-    "carpetas.anadir": "Añadir carpeta…",
+    "carpetas.anadir": "Añadir",
+    "carpetas.anadir_ayuda": "Añadir una carpeta a la lista",
+    "carpetas.elegir": "Elegir carpeta…",
+    "carpetas.quitar": "Quitar {ruta}",
     "carpetas.usar": "Usar {ruta}",
     "carpetas.usar_ayuda": "Desmarcada, la carpeta se queda en la lista pero no se analiza ni se toca",
     "carpetas.ninguna_marcada": "Marca al menos una de las carpetas de la lista.",
@@ -709,7 +717,7 @@ ES = {
     "carpetas.no_existen": "Estas carpetas marcadas no existen:\n\n{carpetas}",
 
     # --------------------------------------------------------------- devolver
-    "devolver.carpetas": "Carpetas con los cambios",
+    "carpetas_lista.devolver": "Carpetas con los cambios",
     "devolver.ultima": "Última extracción",
     "devolver.ultima_ayuda": "Añadir la carpeta de la última extracción",
     "devolver.constante": "Carpeta Constante",
@@ -719,9 +727,8 @@ ES = {
     "revision_sin_analizar_pista.devolver": "No se toca nada hasta que pulses Devolver marcados.",
     "devolver.retencion": (
         "Antes de sobrescribir un original se guarda una copia, que se conserva {dias} "
-        "(máximo, {n} copias)."
+        "(máximo, {n} copias). Se cambia en Ajustes."
     ),
-    "devolver.retencion_cambiar": "Cambiar en Ajustes",
     "revision_boton.devolver": "Devolver marcados",
     "revision_boton_n.devolver": "Devolver marcados ({n})",
     "revision_boton_ayuda.devolver": "Escribir en los originales las copias marcadas",
@@ -840,17 +847,20 @@ ES = {
     "devolver.error_registro": "No se ha podido actualizar el registro de:\n{carpetas}",
 
     # ------------------------------------------------------------- actualizar
-    "actualizar.carpetas": "Carpetas a actualizar",
+    "carpetas_lista.actualizar": "Carpetas a actualizar",
     "actualizar.vacio": "Ninguna todavía: añade la carpeta que quieres poner al día.",
     "actualizar.constante_ayuda": "Añadir la carpeta Constante (se configura en Ajustes)",
-    "actualizar.raices": "Los originales se buscan en",
+    "actualizar.raices.uno": "Los originales se buscan en 1 carpeta",
+    "actualizar.raices.varios": "Los originales se buscan en {n} carpetas",
+    "actualizar.raices_faltan.uno": "(1 no existe)",
+    "actualizar.raices_faltan.varios": "({n} no existen)",
     "actualizar.raices_ayuda": (
         "Los .java, por su package dentro de cada carpeta (por ejemplo, la src del proyecto). "
         "El resto, por nombre."
     ),
     "actualizar.raices_vacio": "Falta decir dónde buscar los originales.",
     "actualizar.raices_anadir": "Añadir en Ajustes",
-    "actualizar.raices_cambiar": "Cambiar en Ajustes",
+    "actualizar.raices_cambiar": "Cambiar",
     "actualizar.raiz_no_existe": "{ruta} (no existe)",
     "revision_sin_analizar.actualizar": "Pulsa Analizar para comparar las carpetas marcadas con sus originales.",
     "revision_sin_analizar_pista.actualizar": "No se toca nada hasta que pulses Actualizar marcados.",
@@ -939,7 +949,13 @@ ES = {
     "dif.pliegue_ayuda": "Ver estas líneas",
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
-    "dif.ignorar": "Ignorar espacios y finales de línea",
+    "dif.ignorar": "Ignorar espacios",
+    "dif.ignorar_ayuda": "No contar como cambio los espacios repetidos o del final, ni los finales de línea",
+    "dif.como_se_ve": "Cómo se ven las diferencias",
+    "dif_vista.linea": "En línea",
+    "dif_vista.lados": "Lado a lado",
+    "dif_vista_ayuda.linea": "Un solo texto: lo borrado y, debajo, lo añadido",
+    "dif_vista_ayuda.lados": "Los dos ficheros a la vez, cada uno en su mitad",
     "dif.anterior": "Cambio anterior (Alt+↑)",
     "dif.siguiente": "Cambio siguiente (Alt+↓)",
     "dif.plegar": "Plegar las diferencias",

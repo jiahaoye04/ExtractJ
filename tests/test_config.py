@@ -69,7 +69,7 @@ class Migracion(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 9)
+        self.assertEqual(datos["version"], 10)
         self.assertNotIn("tamanos", datos["interfaz"])
         self.assertIsNone(datos["interfaz"]["ventana"])
         self.assertEqual(datos["tema_propio"], temas.SEMILLAS_DE_FABRICA)
@@ -85,6 +85,18 @@ class Migracion(CasoTemporal):
             "devolver", "actualizar", "devolver")])
         cfg.guardar()
         self.assertEqual(Configuracion().ignorados, cfg.ignorados)
+
+    def test_v9_el_reparto_del_alto_no_pasa_al_ancho(self):
+        self.poner_config({"version": 9, "interfaz": {
+            "diferencias_abierto": True, "ignorar_espacios": False, "reparto": {"devolver": 0.7}}})
+        cfg = Configuracion()
+        self.assertEqual((cfg.interfaz["reparto"], cfg.interfaz["reparto_ancho"]), ({"devolver": 0.7}, {}))
+        self.assertEqual(cfg.interfaz["diferencias_vista"], "linea")
+        cfg.interfaz.update(diferencias_vista="lados", reparto_ancho={"actualizar": 0.3})
+        cfg.guardar()
+        otra = Configuracion().interfaz
+        self.assertEqual(otra, cfg.interfaz)
+        self.assertEqual(otra["reparto"], {"devolver": 0.7})
 
     def test_v6_ida_y_vuelta(self):
         cfg = Configuracion()
@@ -106,7 +118,7 @@ class Migracion(CasoTemporal):
         Configuracion().guardar()
         self.assertEqual(comun.leer(os.path.join(comun.PROGRAMA, "config.estropeado.json")),
                          b'{"favoritos": [')
-        self.assertEqual(self.leer_config()["version"], 9)
+        self.assertEqual(self.leer_config()["version"], 10)
 
     def test_v4_se_abre_sin_perder_nada(self):
         self.poner_config(CONFIG_V4)
@@ -130,7 +142,7 @@ class Migracion(CasoTemporal):
 
         cfg.guardar()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 9)
+        self.assertEqual(datos["version"], 10)
         self.assertEqual(datos["interfaz"], interfaz_por_defecto())
         self.assertEqual(datos["favoritos"][0]["nombre_carpeta"], "")
 
@@ -146,7 +158,8 @@ class Migracion(CasoTemporal):
             "orden": {"devolver": {"columna": "inventada"},
                       "actualizar": {"columna": "via", "inverso": True}},
             "diferencias_abierto": "si", "ignorar_espacios": False,
-            "reparto": {"devolver": 7, "actualizar": 0.4},
+            "reparto": {"devolver": 7, "actualizar": 0.4}, "reparto_ancho": [0.3],
+            "diferencias_vista": ["linea"],
             "ventana": [0, 0, "a", 600], "maximizada": 1}})
         interfaz = Configuracion().interfaz
         self.assertEqual(interfaz["orden"]["devolver"],
@@ -155,6 +168,7 @@ class Migracion(CasoTemporal):
         self.assertTrue(interfaz["diferencias_abierto"])
         self.assertFalse(interfaz["ignorar_espacios"])
         self.assertEqual(interfaz["reparto"], {"actualizar": 0.4})
+        self.assertEqual((interfaz["reparto_ancho"], interfaz["diferencias_vista"]), ({}, "linea"))
         self.assertIsNone(interfaz["ventana"])
         self.assertFalse(interfaz["maximizada"])
 

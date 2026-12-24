@@ -17,7 +17,7 @@ from extractj.rutas import FICHERO_CONFIG, almacen_por_defecto, directorio_progr
 from extractj.temas import TEMAS_APP, normalizar_semillas
 from extractj.workspaces import normalizar_activos, normalizar_workspaces
 
-VERSION_CONFIG = 9
+VERSION_CONFIG = 10
 MAX_HISTORIAL = 200
 MAX_AVISOS_VISTOS = 5000     # cambios de la Constante de los que ya no se avisa
 TOPE_RECIENTES = 10          # maximo que admite el contador de la interfaz
@@ -34,6 +34,7 @@ COLUMNAS_ORDENABLES = {
     "devolver": ("fichero", "carpeta", "estado", "origen"),
     "actualizar": ("fichero", "carpeta", "estado", "via", "origen"),
 }
+VISTAS_DIFERENCIAS = ("linea", "lados")      # en linea o lado a lado
 
 
 def normalizar_carpetas(bruto):
@@ -73,7 +74,9 @@ def interfaz_por_defecto():
                   for clave in COLUMNAS_ORDENABLES},
         "diferencias_abierto": True,
         "ignorar_espacios": True,
-        "reparto": {},           # {pantalla: fraccion del alto para la tabla}
+        "diferencias_vista": "linea",
+        "reparto": {},           # {pantalla: fraccion del alto para la lista, encima}
+        "reparto_ancho": {},     # {pantalla: fraccion del ancho para la lista, al lado}
         "ventana": None,         # [x, y, ancho, alto] en píxeles físicos
         "maximizada": False,
     }
@@ -97,12 +100,15 @@ def normalizar_interfaz(bruto):
         if isinstance(bruto.get(clave), bool):
             limpio[clave] = bruto[clave]
 
-    reparto = bruto.get("reparto")
-    if isinstance(reparto, dict):
-        for clave in COLUMNAS_ORDENABLES:
+    if bruto.get("diferencias_vista") in VISTAS_DIFERENCIAS:
+        limpio["diferencias_vista"] = bruto["diferencias_vista"]
+
+    for cual in ("reparto", "reparto_ancho"):
+        reparto = bruto.get(cual)
+        for clave in COLUMNAS_ORDENABLES if isinstance(reparto, dict) else ():
             valor = reparto.get(clave)
             if isinstance(valor, (int, float)) and 0.1 <= valor <= 0.9:
-                limpio["reparto"][clave] = round(float(valor), 3)
+                limpio[cual][clave] = round(float(valor), 3)
 
     ventana = bruto.get("ventana")
     if (isinstance(ventana, list) and len(ventana) == 4
@@ -148,6 +154,11 @@ class Configuracion:
     Formato 9: cada uno de los "ignorados" dice en que pantalla ("en": "devolver" o
     "actualizar"). Los de antes son de Devolver. Y "constante_vistos" recuerda los cambios
     de los originales de la Constante cuyo aviso se ha cerrado.
+
+    Formato 10: en "interfaz", "diferencias_vista" y "reparto_ancho", lo que ocupa la lista
+    con las diferencias al lado. "reparto" sigue siendo del alto, para cuando van debajo. El 9
+    no los trae: en linea y con el reparto de serie. Y en el historial, "creados" en cada
+    devolucion que cree alguno.
     """
 
     def __init__(self):

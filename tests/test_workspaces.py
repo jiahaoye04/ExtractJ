@@ -333,7 +333,7 @@ class Favoritos(CasoWorkspaces):
             self.assertEqual(len({g["id"] for g in grupos}), 3)
             self.abrir_puente()
         datos = self.leer_config()
-        self.assertEqual(datos["version"], 9)
+        self.assertEqual(datos["version"], 10)
         self.assertEqual([f["rutas"][0].get("relativa") for f in datos["favoritos"]],
                          ["src", "src", None])
         self.assertEqual([f["rutas"][0]["ruta"] for f in datos["favoritos"]], [
