@@ -1701,6 +1701,20 @@ con `no_elegidas=False`, porque solo habla de lo pendiente.
   Chromium redondea hacia fuera el recorte de la caja que se desplaza; ni una sombra ni subir la
   cabecera lo tapan. Se recorta ese píxel (`clip-path`).
 
+De la revisión, antes de publicar:
+
+- **Dos copias elegidas en un grupo.** Con dos en conflicto por culpa de una tercera, deshacer la
+  devolución de esa las volvía a evaluar: pasaban a *Cambiado*, que se marca solo, y como
+  conservaban su `choca` la marca pasaba por una elección del usuario. No se perdía nada
+  (`_confirmar_choques()` lo paraba), pero la pantalla decía otra cosa. Ahora entran en el grupo
+  como si fueran nuevas, y hay que volver a elegir.
+- **Una no elegida sin huella y que no se puede leer** no contaba al vaciar: `None == None`. Lo que
+  no se puede leer cuenta siempre.
+- `apuntar_no_elegidas()` tomaba un registro ilegible por uno que no existe y escribía encima uno
+  nuevo. Ahora falla, no lo toca y se dice en el resumen (`registro_para_cambiar()`).
+- Si al deshacer no se puede cambiar el registro de una descartada, se dice cuál es y cómo
+  recuperarla. Antes se callaba.
+
 ### Configuración (formato 10) y registro (formato 5)
 
 `diferencias_vista` (`"linea"`), `reparto_ancho` y, en el registro, `no_elegidas`. Los de antes se
@@ -1733,6 +1747,13 @@ Sin probar: Windows 11, la escala de Windows de verdad y mover la ventana entre 
 
 ### Pendiente / posibles mejoras
 
+- Con el original borrado, si una de las copias del grupo está como se extrajo, al crear la otra
+  queda *Cambió el original* y no *No elegida*, y al vaciar su carpeta no se avisa. No es trabajo
+  del usuario, pero sí el contenido del original que se borró.
+- Lo que ya coincidió una vez con su original no avisa al vaciar, aunque el original haya cambiado
+  después por otra vía (git, o deshacer devoluciones en otro orden). Viene de antes.
+- *Actualizar* no avisa de una copia sin huella en una carpeta hecha a mano: la guarda antes de
+  sustituirla, pero no lo dice. Viene de antes.
 - Siguen abiertas la escritura no atómica del original y el worktree borrado que deja restos sin
   `.git` (ver la 4.2).
 - **La captura de *Devolver* del README es de la 4.0** y ya no se parece. Tiene que ser de Windows

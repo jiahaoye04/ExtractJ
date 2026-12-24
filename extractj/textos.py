@@ -68,6 +68,7 @@ ES = {
     ),
     "workspace.sin_rama": "sin rama",
     "workspace.ajustes": "Ajustes de workspaces…",
+    "registro.ilegible": "su registro no se puede leer, y no se ha tocado",
     "workspace.ya_no_existe": "Este workspace ya no está en el disco:\n\n{raiz}",
     "workspace_linea.no_existe": "No existe en {workspace}",
     "workspace_linea.otro": "Es de {workspace}, no del activo",
@@ -1090,6 +1091,10 @@ ES = {
     ),
     "deshacer.hecho_texto": "En la carpeta de copias siguen tus cambios: los puedes volver a devolver cuando quieras.",
     "deshacer.fallidos": "No se han podido restaurar:\n{ficheros}",
+    "deshacer.sin_recuperar": (
+        "Estas copias siguen como «No elegida», porque no se ha podido cambiar el registro de su "
+        "carpeta. Recupéralas con clic derecho → Volver a tener en cuenta:\n{ficheros}"
+    ),
 }
 
 

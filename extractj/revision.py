@@ -824,8 +824,8 @@ def cambios_sin_devolver(carpeta, cancelar=None, respetar_formato=True, no_elegi
         base, local = huellas.get(nombre), os.path.join(carpeta, nombre)
         if not base and not (no_elegidas and apartada or sin_huella_es_suyo):
             continue
-        huella = huella_fichero(local)
-        if huella == base or not no_elegidas and _sigue_sin_elegir(apartada, huella, origen):
+        huella = huella_fichero(local)           # None si no se puede leer: ante la duda, cuenta
+        if huella and huella == base or not no_elegidas and _sigue_sin_elegir(apartada, huella, origen):
             continue
         try:
             if os.path.isfile(origen) and (

@@ -53,6 +53,8 @@ Las decisiones técnicas, en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
 
 - Al vaciar una carpeta de copias, no se avisaba de un fichero nuevo al que se le había
   elegido original si aún no se había devuelto.
+- Al deshacer una devolución desde el *Historial*, dos copias distintas del mismo original
+  podían quedar marcadas a la vez en *Devolver al origen*.
 - Con la pantalla ampliada (125 %, 150 %…), encima de la cabecera de la tabla asomaba un píxel
   de la fila de debajo.
 

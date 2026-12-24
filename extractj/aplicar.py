@@ -14,7 +14,8 @@ from extractj.git import hay_workspace, raiz_git, rama_git
 from extractj.registro import (
     FIRMA_PROGRAMA, MARCADOR_GUARDADO, abrir_bases, actualizar_base, apuntar_no_elegidas,
     borrar_carpeta, escribir_registro_origenes, escritura_atomica, huella_fichero, leer_base,
-    leer_con_formato, leer_registro, leer_registro_completo, raices_de_registro, registro_vacio,
+    leer_con_formato, leer_registro, leer_registro_completo, raices_de_registro,
+    registro_para_cambiar, registro_vacio,
 )
 from extractj.revision import (
     CARPETA_DEVOLUCIONES, SUBCARPETA_ANTES_DESHACER, SUBCARPETA_BASES, SUBCARPETA_COPIAS,
@@ -421,11 +422,18 @@ def apartar_no_elegidas(devueltas):
 
 def _recuperar_no_elegidas(restaurados):
     """Lo que descarto una devolucion deshecha vuelve a contar. Si despues se descarto por
-    otro original, eso no se toca."""
-    por_carpeta = {}
+    otro original, eso no se toca. Devuelve las que no se han podido recuperar."""
+    por_carpeta, fallidas = {}, []
+
+    def falla(carpeta, nombre):
+        fallidas.append("· %s (%s)" % (nombre, nombre_carpeta(carpeta)))
     for fichero in restaurados:
         for otra in fichero.get("otras_copias") or []:
-            registro = leer_registro_completo(otra["carpeta"]) or registro_vacio()
+            try:
+                registro = registro_para_cambiar(otra["carpeta"])
+            except OSError:
+                falla(otra["carpeta"], otra["nombre"])
+                continue
             apuntada = registro["no_elegidas"].get(otra["nombre"])
             if apuntada and normalizar_ruta(apuntada["original"]) == normalizar_ruta(fichero["original"]):
                 por_carpeta.setdefault(otra["carpeta"], {})[otra["nombre"]] = None
@@ -433,7 +441,9 @@ def _recuperar_no_elegidas(restaurados):
         try:
             apuntar_no_elegidas(carpeta, suyas)
         except OSError:
-            pass                         # sigue en Sin cambios, y se puede recuperar a mano
+            for nombre in suyas:         # siguen en Sin cambios, y se pueden recuperar a mano
+                falla(carpeta, nombre)
+    return fallidas
 
 
 # -- deshacer --------------------------------------------------------------------
@@ -482,7 +492,8 @@ def _restaurar_copia(carpeta, fichero):
 def restaurar_originales(carpeta, ficheros):
     """Vuelve a poner los originales guardados en 'carpeta'; lo que creo la
     devolucion, se borra (y sus carpetas, si quedan vacias). Lo que hay ahora se
-    guarda antes en _antes_de_deshacer. Devuelve (restaurados, fallidos)."""
+    guarda antes en _antes_de_deshacer. Devuelve (restaurados, fallidos, copias que no
+    se han podido recuperar)."""
     aparte, usados = os.path.join(carpeta, SUBCARPETA_ANTES_DESHACER), set()
     restaurados, fallidos = [], []
     for fichero in ficheros:
@@ -551,5 +562,4 @@ def restaurar_originales(carpeta, ficheros):
             actualizar_base(carpeta_copia, bases)
         except OSError:
             pass
-    _recuperar_no_elegidas(restaurados)
-    return restaurados, fallidos
+    return restaurados, fallidos, _recuperar_no_elegidas(restaurados)

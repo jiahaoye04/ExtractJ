@@ -16,6 +16,7 @@ from datetime import datetime
 from extractj.git import hay_workspace, raiz_de_original
 from extractj.nombres import es_nombre_automatico
 from extractj.rutas import esta_dentro, nombre_carpeta
+from extractj.textos import tx
 
 # Fichero que ExtractJ deja dentro de cada copia guardada. Ademas de listar el
 # contenido, es la firma que autoriza a borrarla: sin el, el borrado
@@ -228,12 +229,21 @@ def escribir_registro_origenes(carpeta, origenes, huellas=None, ramas=None,
         f.write(datos.encode("utf-8"))
 
 
+def registro_para_cambiar(carpeta):
+    """El registro de la carpeta, o uno vacio si no tiene. Lanza OSError si lo hay y no se
+    puede leer: escribir encima perderia lo que dice de los demas ficheros."""
+    registro = leer_registro_completo(carpeta)
+    if registro is None and os.path.lexists(os.path.join(carpeta, REGISTRO_ORIGENES)):
+        raise OSError(tx("registro.ilegible"))
+    return registro or registro_vacio()
+
+
 def apuntar_no_elegidas(carpeta, cambios):
     """Pone en el registro de la carpeta las copias no elegidas, {nombre: {"huella",
     "original"}}, o las quita, {nombre: None}. Lo demas se queda igual, salvo que en una
     extraccion se apunta el original del que no lo tuviera: si no, no se sabria de cual se
     descarto. Sin registro se crea uno, que no dice nada de los originales. Lanza OSError."""
-    registro = leer_registro_completo(carpeta) or registro_vacio()
+    registro = registro_para_cambiar(carpeta)
     origenes = registro["origenes"]
     nuevas = {n: v for n, v in {**registro["no_elegidas"], **cambios}.items() if v}
     if nuevas == registro["no_elegidas"]:

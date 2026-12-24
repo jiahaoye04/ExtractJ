@@ -151,7 +151,7 @@ class PuenteHistorial:
 
         self._parar_revision()
         with self._sin_interrumpir():
-            restaurados, fallidos = restaurar_originales(carpeta, elegidos)
+            restaurados, fallidos, sin_recuperar = restaurar_originales(carpeta, elegidos)
             if restaurados:
                 originales = [f["original"] for f in restaurados]
                 with self._cerrojo:
@@ -162,8 +162,10 @@ class PuenteHistorial:
         partes = [tx("deshacer.hecho_texto")] if restaurados else []
         if fallidos:
             partes.append(tx("deshacer.fallidos", ficheros=lista_corta(fallidos)))
+        if sin_recuperar:
+            partes.append(tx("deshacer.sin_recuperar", ficheros=lista_corta(sin_recuperar)))
         tarea.avisar(plural("deshacer.hecho", len(restaurados)), "\n\n".join(partes),
-                     "aviso" if fallidos else "hecho")
+                     "aviso" if fallidos or sin_recuperar else "hecho")
         return bool(restaurados)
 
     def _repasar_devueltos(self, restaurados):
@@ -177,7 +179,10 @@ class PuenteHistorial:
         for fila in self._revisiones["devolver"].filas:
             if not fila["origen"] or normalizar_ruta(fila["origen"]) not in originales:
                 continue
-            nueva, fichero = dict(fila), copias.get(clave(fila["carpeta"], fila["nombre"]))
+            # Se vuelve a evaluar, y eso puede marcarla: si entra en un grupo, que entre como
+            # nueva. Con el grupo de antes, esa marca pasaría por una elección del usuario.
+            nueva = {**fila, "choca": "", "desmarcada": False}
+            fichero = copias.get(clave(fila["carpeta"], fila["nombre"]))
             if fichero:                      # su copia, y no otra del mismo original
                 previo = fichero.get("previo") or {}
                 nueva["base"] = previo.get("huella") if "previo" in fichero \

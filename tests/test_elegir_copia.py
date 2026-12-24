@@ -2,8 +2,10 @@
 
 import json
 import os
+from unittest import mock
 
-from extractj.registro import REGISTRO_ORIGENES, leer_registro_completo
+from extractj import registro, revision
+from extractj.registro import REGISTRO_ORIGENES, huella_fichero, leer_registro_completo
 from extractj.revision import cambios_sin_devolver
 from tests.comun import PROGRAMA, CasoPuente, escribir, leer
 
@@ -312,6 +314,46 @@ class ElegirCopia(CasoPuente):
         self.assertEqual(cambios_sin_devolver(self.ruta("Mano")), (1, 0))
         self.assertEqual(cambios_sin_devolver(self.ruta("Mano"), no_elegidas=False), (0, 0))
 
+    def test_deshacer_otra_devolucion_no_elige_por_el_usuario(self):
+        """Las dos copias siguen en la lista, en conflicto con lo que devolvió la tercera. Al
+        deshacerla vuelven a ser cambios normales, que se marcan solos: en un grupo, no."""
+        self.otra_copia("Tres")
+        self.analizar("Tres")
+        self.devolver("Tres")
+        self.analizar("Una", "Dos")
+        self.assertEqual(self.estados(), {"Una": "conflicto", "Dos": "conflicto"})
+        for elegida in ("", "Una"):                                  # tampoco si ya había una elegida
+            if elegida:
+                self.analizar("Tres")
+                self.devolver("Tres")
+                self.analizar("Una", "Dos")
+                self.marcar(elegida)
+            self.deshacer()
+            self.assertEqual(self.estados(), {"Una": "cambiado", "Dos": "cambiado"})
+            r = self.vista()
+            self.assertEqual((self.marcadas(), r["marcados"], r["sin_elegir"]), (set(), 0, 1))
+            self.assertIn("A.java", r["franja"])
+        self.devolver("Una")
+        self.assertEqual(self.estados(), {"Una": "devuelto", "Dos": "no_elegida"})
+
+    def test_si_al_deshacer_no_se_puede_recuperar_se_dice(self):
+        real = registro.escritura_atomica
+
+        def en_uso(ruta, *resto):
+            if os.path.dirname(ruta) == self.ruta("Una"):
+                raise PermissionError("en uso")
+            return real(ruta, *resto)
+        self.analizar()
+        self.devolver("Dos")
+        with mock.patch.object(registro, "escritura_atomica", en_uso):
+            self.deshacer()
+        self.assertIn("Volver a tener en cuenta:\n· A.java (Una)", self.dialogos[-1]["texto"])
+        self.assertEqual(leer(self.original()), b"package p;\nclass A {}\n")
+        self.assertEqual(self.estados(), {"Una": "no_elegida", "Dos": "cambiado"})
+        self.tener_en_cuenta("Una")                                  # y es verdad que se puede
+        self.assertEqual(self.estados(), {"Una": "cambiado", "Dos": "cambiado"})
+        self.assertEqual((self.marcadas(), self.vista()["sin_elegir"]), (set(), 1))
+
     # -- que no se pierda ----------------------------------------------------------------
     def test_no_marca_el_reciente_pero_avisa_antes_de_vaciar(self):
         self.analizar()
@@ -372,7 +414,13 @@ class ElegirCopia(CasoPuente):
         self.analizar()
         self.assertEqual({f["carpeta"]: f["estado"] for f in self.vista()["filas"]
                           if f["fichero"] == "notas.xml"}, {"Una": "igual", "Dos": "no_elegida"})
-        self.assertEqual(cambios_sin_devolver(self.ruta("Dos")), (2, 0))     # y el A.java pendiente
+        dos = self.ruta("Dos")
+        self.assertEqual(cambios_sin_devolver(dos), (2, 0))          # y el A.java pendiente
+        # Ni con huella ni sin ella: lo que no se puede leer no se da por igual
+        for nombre in ("notas.xml", "A.java"):
+            with mock.patch.object(revision, "huella_fichero", lambda ruta, malo=nombre: None
+                                   if os.path.basename(ruta) == malo else huella_fichero(ruta)):
+                self.assertEqual(cambios_sin_devolver(dos), (2, 0), nombre)
 
     # -- el registro ---------------------------------------------------------------------
     def test_un_registro_de_antes_se_lee_y_se_escribe_igual(self):
@@ -388,6 +436,17 @@ class ElegirCopia(CasoPuente):
         for clave in ("origenes", "huellas", "ramas", "raices", "carpeta_preexistente"):
             self.assertEqual(nuevos[clave], datos[clave], clave)
         self.assertEqual((nuevos["version"], list(nuevos["no_elegidas"])), (5, ["A.java"]))
+
+    def test_un_registro_que_no_se_puede_leer_no_se_pisa(self):
+        """Escribir uno nuevo encima perdería los originales y las huellas de los demás."""
+        ruta = self.ruta("Una", REGISTRO_ORIGENES)
+        self.analizar()
+        escribir(ruta, "{a medias")
+        self.devolver("Dos")
+        self.assertEqual(leer(ruta), b"{a medias")
+        self.assertIn("no se puede leer", self.dialogos[-1]["texto"])
+        self.assertEqual(leer(self.original()), b"package p;\nde Dos\n")
+        self.assertEqual(leer(self.ruta("Una", "A.java")), b"package p;\nde Una\n")
 
     def test_un_registro_estropeado_no_descarta_nada(self):
         ruta = self.ruta("Una", REGISTRO_ORIGENES)
