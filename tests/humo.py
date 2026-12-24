@@ -290,13 +290,104 @@ def actualizar_constante(js, capturas):
 
 def comprobar_devueltos(js, capturas):
     """Al acabar de devolver se ve lo que ha cambiado en el original."""
-    esperar(lambda: js('document.querySelector(".devolver .titulos_dif").textContent'
+    esperar(lambda: js('document.querySelector(".devolver .titulos_dif").textContent.replace(/[−+]/g, "")'
                        ' === t("dif_lados.devuelto_izq") + t("dif_lados.devuelto_der")'),
             "no se compara el original de antes con el de ahora")
     filas = js('[...document.querySelectorAll(".devolver .renglon")].map((r) => r.textContent).join("|")')
     comprobar("salta a Devueltos, con lo devuelto", filas.startswith("Pedido.java") and "|" not in filas, filas)
     time.sleep(1)
     capturar(capturas, "codigo_devueltos")
+
+
+# Cuántos `que` de `caja` se ven enteros, por debajo de su cabecera.
+SE_VEN = """((caja, que) => {
+  const e = document.querySelector(caja), r = e.getBoundingClientRect(), c = e.querySelector(".cabeza_tabla");
+  return [...e.querySelectorAll(que)].filter((x) => { const y = x.getBoundingClientRect();
+    return y.top >= r.top + (c?.offsetHeight ?? 0) - 1 && y.bottom <= r.bottom + 1; }).length;
+})(%s, %s)"""
+CLASES = ("Albaran", "Almacen", "Carrito", "Cliente", "Cupon", "Devolucion", "Envio", "Factura",
+          "Impuesto", "Pedido", "Proveedor", "Sesion", "Tarifa", "Transporte")
+
+
+def comprobar_copias(js, capturas, carpeta):
+    """La lista y las diferencias, con las dos vistas, y el mismo fichero editado en dos
+    copias: se elige una y la otra se queda como estaba."""
+    ficheros = []
+    for i, clase in enumerate(CLASES):
+        paquete = os.path.join(carpeta, "ventas", "src", "com", "ejemplo", ("compras", "pedidos")[i % 2])
+        os.makedirs(paquete, exist_ok=True)
+        ficheros.append(os.path.join(paquete, clase + ".java"))
+        with open(ficheros[-1], "w", encoding="utf-8", newline="") as f:
+            f.write("package com.ejemplo.%s;\n\npublic class %s {\n" % (os.path.basename(paquete), clase)
+                    + "".join("    private int campo%02d = %d;\n" % (n, n) for n in range(60)) + "}\n")
+    copias = [os.path.join(carpeta, n) for n in ("CopiaVentas", "CopiaRevision")]
+
+    def editar(ruta, linea):
+        with open(ruta, encoding="utf-8", newline="") as f:
+            texto = f.read()
+        with open(ruta, "w", encoding="utf-8", newline="") as f:
+            f.write(texto.replace("    private int campo08 = 8;\n", linea))
+
+    for copia, linea in zip(copias, ("    private long campo08 = 800;\n", "    private int campo08 = 88;\n")):
+        extraer_en_limpio(ficheros, copia, [], None, False, None, lambda *_: None, lambda *_: None)
+        editar(os.path.join(copia, "Cupon.java"), linea)
+    editar(os.path.join(copias[0], "Albaran.java"), "    private int campo08 = 80;\n")
+
+    def pulsar(selector, texto=""):
+        js('[...document.querySelectorAll(%s)].find((x) => x.textContent.includes(%s)).click(); 0'
+           % (json.dumps(".devolver " + selector), json.dumps(texto)))
+
+    def titulos():
+        return js('[...document.querySelectorAll(".devolver .titulos_dif span")]'
+                  '.map((x) => x.textContent).join("|")')
+
+    js('ponerInterfaz({diferencias_vista: "linea"}); irA("devolver", {carpetas: %s}); 0' % json.dumps(copias))
+    esperar(lambda: js('document.querySelectorAll(".devolver .titulo_grupo").length') == 1,
+            "no sale el grupo de las dos copias")
+    comprobar("de entrada no hay ninguna elegida",
+              js('document.querySelectorAll(".devolver input[type=radio]:checked").length') == 0)
+    js('(() => { const e = [...document.querySelectorAll(".devolver .renglon.en_grupo")][0];'
+       ' e.dispatchEvent(new MouseEvent("mousedown", {bubbles: true})); })()')
+    esperar(lambda: titulos() == "−Original|+Copia", "no se comparan en línea")
+    comprobar("en línea, lo borrado y lo añadido van seguidos", js(
+        '[...document.querySelectorAll(".devolver .renglon_dif")].map((x) => x.textContent).join("|")'
+        '.includes("campo08 = 8;|")'))
+    print("  medida  %s de página: %s ficheros y %s líneas enteros" % (
+        js('innerWidth + "x" + innerHeight'), js(SE_VEN % ('".devolver .filas"', '".renglon"')),
+        js(SE_VEN % ('".devolver .lineas"', '".renglon_dif"'))), flush=True)
+    time.sleep(0.5)
+    capturar(capturas, "codigo_copias")
+
+    pulsar(".segmentos button", js('t("dif_copia.boton")'))
+    esperar(lambda: titulos() == "−La copia de CopiaRevision|+Esta copia, la de CopiaVentas",
+            "no se compara con la otra copia")
+    pulsar(".segmentos.juntos button", js('t("dif_vista.lados")'))
+    esperar(lambda: titulos() == "La copia de CopiaRevision|Esta copia, la de CopiaVentas",
+            "no se ven lado a lado")
+    comprobar("se comparan las dos copias, en línea y lado a lado", True)
+    time.sleep(0.5)
+    capturar(capturas, "codigo_copias_lado_a_lado")
+    pulsar(".segmentos.juntos button", js('t("dif_vista.linea")'))
+
+    for n in (0, 1):
+        js('document.querySelectorAll(".devolver input[type=radio]")[%d].click(); 0' % n)
+        time.sleep(0.5)
+    comprobar("al elegir una se quita la otra", js(
+        '[...document.querySelectorAll(".devolver input[type=radio]")].map((x) => x.checked).join()')
+              == "false,true")
+    js('document.querySelector(".devolver .pie .principal").click()')
+    esperar(lambda: js("hayDialogo()"), "no acaba de devolver la elegida")
+    js('document.querySelector("dialog .principal").click()')
+    esperar(lambda: not js("ocupado"), "sigue ocupado")
+    pulsar(".pestanas button", js('t("pestana.devolver_sin_cambios")'))
+    esperar(lambda: js('[...document.querySelectorAll(".devolver .renglon")].map((r) => r.textContent).join()'
+                       '.includes(t("estado.no_elegida"))'), "la otra no sale como no elegida")
+    with open(ficheros[CLASES.index("Cupon")], encoding="utf-8") as f:
+        comprobar("al original va la elegida", "campo08 = 88;" in f.read())
+    with open(os.path.join(copias[0], "Cupon.java"), encoding="utf-8") as f:
+        comprobar("la no elegida sigue como estaba", "private long campo08 = 800;" in f.read())
+    time.sleep(0.5)
+    capturar(capturas, "codigo_no_elegida")
 
 
 def guion(app, capturas, original, copia):
@@ -335,6 +426,7 @@ def guion(app, capturas, original, copia):
     comprobar_constante(js, capturas, 2, "2 ficheros de ConstanteJAVA han cambiado")
     actualizar_constante(js, capturas)
     comprobar_workspaces(js, capturas, os.path.dirname(copia))
+    comprobar_copias(js, capturas, os.path.dirname(copia))
     cerrar(hwnd)
 
 

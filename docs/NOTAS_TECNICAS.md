@@ -1615,3 +1615,146 @@ repaso al volver a la ventana.
 
 **Descartado: exportar los cambios como `.patch`.** Estaba apuntado desde la 3.0. Después de
 devolver, `git diff` ya da ese diff.
+
+---
+
+## 4.4.0 · 2026-12-24 — A dos columnas
+
+*Devolver al origen* es de lo que más se usa, y lo ponía todo a lo ancho con muy poca altura.
+Pasa a dos columnas, lo creado tiene su estado y, si dos copias van al mismo original, se elige
+una en la propia lista.
+
+### Creado
+
+`creado` es un estado de la fila (tono de hecho, en `hechos`), no un matiz de `devuelto`. Todo lo
+que comparaba con `"devuelto"` mira los dos. Si se edita y se devuelve otra vez ya es *Devuelto*;
+si se deshace, *No está en el origen*. El historial guarda `creados`; las entradas de antes no lo
+tienen y salen como siempre.
+
+### Dos columnas
+
+- **Medida**, con ficheros y líneas que se ven enteros en *Devolver*, al 100 %:
+
+  | Página | 4.3 | 4.4 |
+  |---|---|---|
+  | 1180×800 | 4 y 7 | 10 y 26 |
+  | 1164×761 (lo que deja libre la ventana de serie) | 4 y 6 | 9 y 24 |
+  | 760×520 (mínima) | 2 y 3 | 2 y 3 |
+
+- **Cuándo se apila**: por debajo de 780 px para las dos (`ANCHO_DOS_COLUMNAS`), o con las
+  diferencias plegadas. Se mira el ancho del reparto, no el de la ventana: el menú también se
+  encoge.
+- **Cuándo vuelven las columnas**: con 760 px de lista. Apilada, con 560, porque ahí lo que
+  falta es alto y una fila de columnas ocupa 32 px en vez de 44.
+- `reparto_ancho` es una clave nueva. `reparto` es una fracción del **alto** y sigue valiendo
+  para cuando está apilado: leerla como ancho habría dejado la lista en un sitio que nadie eligió.
+- La lista virtual admite cambiar el alto de los renglones sin perder el sitio: `poner(n, alto)`.
+
+### En línea
+
+- La comparación de Python no cambia: sigue siendo de renglones con sus dos lados. `componer()`
+  arma en la página lo que se ve, y por eso cambiar de vista no vuelve a comparar.
+- En *Actualizar* entra lo del **original**, que es el lado izquierdo. `deLado()` le da la vuelta
+  para que lo que entra vaya en verde y con `+`.
+- Los números y los signos no se pueden seleccionar: al copiar no van. Si la selección cruza un cambio, van las líneas de los dos lados, como se ven.
+
+### Varias copias del mismo original
+
+`poner_choques()` ya sabía cuáles eran (4.2). Ahora `fila["choca"]` es el sitio al que van, y sirve
+de clave del grupo.
+
+- **Nunca hay dos marcadas desde la pantalla**: `marcar()` quita las demás del grupo.
+  `_confirmar_choques()` se queda como última defensa, con sus pruebas (marcan por dentro).
+- `juntar_grupos()` pone las del grupo seguidas, donde cae la primera según el orden elegido. En
+  *Marcados* solo se ve la elegida, así que va como una fila más.
+- La página inserta la fila del título, que no se elige ni se marca: la tabla la salta con las
+  flechas, con `Mayús` y con `Ctrl+A`.
+- Si las carpetas se llaman igual, se distinguen por su ruta entera.
+
+### No elegida
+
+Es un estado que **se deduce** de una anotación en el registro de la carpeta de la copia:
+`no_elegidas = {nombre: {"huella", "original"}}`.
+
+- **Vale solo si coinciden la huella y el original.** Con la huella sola, una copia descartada en
+  un workspace habría dejado de avisar también en el suyo, y ahí ese trabajo sigue pendiente.
+- **Se apunta después de escribir**, y solo las del grupo de lo que se ha devuelto de verdad. Si
+  algo falla antes, no se descarta a nadie.
+- **Se compara con la huella del análisis**: si se ha guardado algo entre analizar y devolver, no se
+  apunta. Nadie ha visto esos cambios.
+- Si el original ya no existe, la copia vuelve a *No está en el origen*: puede ser lo único que
+  queda.
+- **Deshacer** la recupera: el marcador de la copia de seguridad lleva `otras_copias`. Los de antes
+  no lo tienen, y no pasa nada. Solo se quita si sigue descartada por ese mismo original.
+- Una anotación ilegible o a medias no cuenta. Ante la duda, la copia sale como pendiente.
+
+**Nada la borra sin avisar.** `cambios_sin_devolver()` la cuenta en los avisos de vaciar y de
+extraer encima, y `copias_editadas()` en el de *Actualizar*. La marca de *Recientes* pide lo mismo
+con `no_elegidas=False`, porque solo habla de lo pendiente.
+
+### Fallos encontrados
+
+- `cambios_sin_devolver()` se saltaba lo que está en el registro sin huella. Es lo que deja un
+  fichero nuevo al que se le elige original y no se devuelve: antes de elegirlo contaba como nuevo
+  y después no contaba. Ahora cuenta si la carpeta la creó ExtractJ, que son las que se vacían.
+- Con la pantalla ampliada asomaba un píxel de la fila de debajo encima de la cabecera fija.
+  Chromium redondea hacia fuera el recorte de la caja que se desplaza; ni una sombra ni subir la
+  cabecera lo tapan. Se recorta ese píxel (`clip-path`).
+
+De la revisión, antes de publicar:
+
+- **Dos copias elegidas en un grupo.** Con dos en conflicto por culpa de una tercera, deshacer la
+  devolución de esa las volvía a evaluar: pasaban a *Cambiado*, que se marca solo, y como
+  conservaban su `choca` la marca pasaba por una elección del usuario. No se perdía nada
+  (`_confirmar_choques()` lo paraba), pero la pantalla decía otra cosa. Ahora entran en el grupo
+  como si fueran nuevas, y hay que volver a elegir.
+- **Una no elegida sin huella y que no se puede leer** no contaba al vaciar: `None == None`. Lo que
+  no se puede leer cuenta siempre.
+- `apuntar_no_elegidas()` tomaba un registro ilegible por uno que no existe y escribía encima uno
+  nuevo. Ahora falla, no lo toca y se dice en el resumen (`registro_para_cambiar()`).
+- Si al deshacer no se puede cambiar el registro de una descartada, se dice cuál es y cómo
+  recuperarla. Antes se callaba.
+
+### Configuración (formato 10) y registro (formato 5)
+
+`diferencias_vista` (`"linea"`), `reparto_ancho` y, en el registro, `no_elegidas`. Los de antes se
+leen igual: lo que falta toma su valor de serie. La 4.3 lee un registro 5 y, si lo escribe, pierde
+`no_elegidas`: esas copias salen otra vez como pendientes. Si la 4.3 deshace una devolución de la
+4.4, las descartadas siguen como *No elegida* al volver; se recuperan con el clic derecho.
+
+### Supuestos
+
+- «Añadir» junta en un menú los botones de sumar carpetas, y cuánto se guardan las copias de
+  seguridad va en la ayuda del botón *Devolver*.
+- La carpeta de cada copia solo sale en su fila si hay de más de una.
+- La explicación de la fila ocupa tres renglones como mucho; entera, en su ayuda.
+- Elegir un original a mano para una copia no elegida es volver a tenerla en cuenta.
+- La franja de «elige cuál» se queda mientras falte algún grupo por elegir, y se quita con el
+  último.
+- Dos copias iguales entre sí y una distinta forman un grupo de tres. Al elegir una de las
+  iguales, la otra queda *Igual*.
+
+### Probado
+
+- **Windows Server (GitHub Actions)**: todas las pruebas; la ventana de verdad con las dos vistas,
+  elegir entre dos copias, devolver y *No elegida*; y el `.exe`.
+- **Linux**: todas las pruebas; fallan las mismas 3 que en la 4.3, y por lo mismo. La página real
+  en Chromium sin ventana, con el Puente de verdad y datos inventados: a 760×520, 900, 1020,
+  1180×800 y 1920×1040; al 100, 125 y 150 %; en claro y en oscuro; con 0, 5 y 4.000 filas. Con
+  4.000, el peor fotograma al desplazarse fue de 21 ms.
+
+Sin probar: Windows 11, la escala de Windows de verdad y mover la ventana entre monitores.
+
+### Pendiente / posibles mejoras
+
+- Con el original borrado, si una de las copias del grupo está como se extrajo, al crear la otra
+  queda *Cambió el original* y no *No elegida*, y al vaciar su carpeta no se avisa. No es trabajo
+  del usuario, pero sí el contenido del original que se borró.
+- Lo que ya coincidió una vez con su original no avisa al vaciar, aunque el original haya cambiado
+  después por otra vía (git, o deshacer devoluciones en otro orden). Viene de antes.
+- *Actualizar* no avisa de una copia sin huella en una carpeta hecha a mano: la guarda antes de
+  sustituirla, pero no lo dice. Viene de antes.
+- Siguen abiertas la escritura no atómica del original y el worktree borrado que deja restos sin
+  `.git` (ver la 4.2).
+- **La captura de *Devolver* del README es de la 4.0** y ya no se parece. Tiene que ser de Windows
+  11, por los iconos. La de *Extraer* también es de entonces.

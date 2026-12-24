@@ -1,16 +1,22 @@
 /* Devolver al origen y Actualizar carpeta: analizar, revisar en la tabla y aplicar.
    Las filas son de Python; aquí se pide la pestaña que se mira. */
 
-const PESTANAS = ["todos", "marcados", "pendientes", "hechos", "sin_cambios", "problemas"], REPARTO = 0.45;
+const PESTANAS = ["todos", "marcados", "pendientes", "hechos", "sin_cambios", "problemas"];
+/* Lo que ocupa la lista de serie, al lado de las diferencias (del ancho) o encima (del alto).
+   Se ponen encima si no hay este ancho para las dos. */
+const REPARTO = { reparto_ancho: 0.4, reparto: 0.45 }, ANCHO_DOS_COLUMNAS = 780;
+/* Desde qué ancho la lista enseña sus columnas en vez de dos renglones por fichero. Encima de
+   las diferencias, antes: el sitio que falta ahí es de alto. */
+const ANCHO_COLUMNAS = { reparto_ancho: 760, reparto: 560 };
 
-/* `arriba` son los elementos de encima de la tabla; `analizar` devuelve [método, …datos]. */
+/* `arriba` es la línea de carpetas; `analizar` devuelve [método, …datos]. */
 function revisionDe(seccion, columnas, arriba, analizar) {
   let pestana = "todos", turno = 0, analisis = null, cola = Promise.resolve(), hayFilas = false;
   let alActivo = false;                   // devolver al workspace activo y no al de cada copia
   let deDonde = null;                     // la pestaña que se miraba antes de saltar sola a la de lo hecho
 
   /* ------------------------------------------------------------------- pintar */
-  const resumen = h("span", { className: "pista resumen" }), franja = h("div", { className: "franja", role: "status", hidden: true });
+  const resumen = h("span", { className: "pista resumen", role: "status" }), franja = h("div", { className: "franja", role: "status", hidden: true });
   const bAnalizar = boton(t("revision.analizar"), () => lanzarAnalisis()), bAplicar = h("button", { className: "boton principal grande", ayuda: t("revision_boton_ayuda." + seccion), disabled: true, onclick: aplicar }, t("revision_boton." + seccion));
   const estado = h("span", { className: "estado", role: "status" }), barra = barraProgreso(t("revision.progreso"));
   const explicacion = seccion === "devolver" && h("div", { className: "pista explicacion", role: "status" });
@@ -45,6 +51,13 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     pintarResumen(await pedir("ignorar", seccion, filas.map((f) => f.id), valor));
     await refrescarTabla({ seguir: true });
   }
+  /* Las copias que se descartaron al devolver otra vuelven a contar. */
+  async function tenerEnCuenta(filas) {
+    await cola;
+    const r = await pedir("tener_en_cuenta", filas.map((f) => f.id));
+    await refrescarTabla({ seguir: true });
+    if (r.error) avisar(t("comun.no_se_puede"), r.error);
+  }
   const ignorarSeleccion = () => ignorar(...queIgnorar());
 
   const botonesPestana = PESTANAS.map((p) => [h("button", {}, t("pestana." + seccion + "_" + p), h("span", { className: "cuenta" })), p]);
@@ -66,10 +79,43 @@ function revisionDe(seccion, columnas, arriba, analizar) {
     alOtro.textContent = t("workspace.al_activo", { workspace: i.activo });
   }
 
+  /* Las copias que van al mismo original, juntas bajo un título que dice si falta elegir. Si
+     solo se ve una (en «Marcados»), va como las demás. */
+  function conTitulos(filas) {
+    const veces = {}, titulos = {};
+    for (const f of filas) if (f.grupo) veces[f.grupo.id] = (veces[f.grupo.id] ?? 0) + 1;
+    return filas.flatMap((f) => {
+      if (!(veces[f.grupo?.id] > 1)) return [f];
+      f.enGrupo = true;
+      if (titulos[f.grupo.id]) { titulos[f.grupo.id].suyas.push(f); return [f]; }
+      return [titulos[f.grupo.id] = { id: "titulo" + f.grupo.id, titulo: f.grupo.titulo, suyas: [f] }, f];
+    });
+  }
+  const tituloGrupo = (g, enDos) => {
+    const [f] = g.suyas, elegida = g.suyas.find((x) => x.marcado);
+    const linea = [h("span", { className: "nombre" }, g.titulo), h("span", { className: elegida ? "pista" : "elige" }, elegida ? t("grupo.elegida", { copia: elegida.grupo.copia }) : t("grupo.elige"))];
+    return enDos ? [h("div", { className: "arriba" }, linea), h("div", { className: "abajo pista" }, dondeVa(f))] : linea;
+  };
+
+  const carpetaDe = (ruta) => ruta.slice(0, Math.max(0, ruta.search(/[\\/][^\\/]*$/)));
+  const dondeVa = (f) => (f.original ? rutaPorElFinal(carpetaDe(f.original))
+    : f.se_crea ? [h("span", { className: "fijo" }, t("origen.se_crea")), rutaPorElFinal(carpetaDe(f.se_crea))] : h("span", {}, f.texto_origen));
+
+  /* Una fila en dos renglones: nombre y estado; debajo, la carpeta del original y, si hay
+     copias de más de una, la suya. Lo demás, al pasar por encima. */
+  let variasCarpetas = false;
+  const dosRenglones = (f) => [
+    h("div", { className: "arriba" }, h("span", { className: "nombre" }, f.enGrupo ? f.grupo.copia : f.fichero), h("span", { className: "celda_estado" }, t("estado." + f.estado))),
+    h("div", { className: "abajo pista" }, f.enGrupo ? h("span", {}, t("grupo.editada", { fecha: f.grupo.fecha })) : dondeVa(f),
+    variasCarpetas && !f.enGrupo && h("span", { className: "de_carpeta" }, f.carpeta)),
+  ];
+  const ayudaFila = (f) => [f.fichero, f.original || f.texto_origen, t("revision.copia_en", { ruta: f.copia }),
+    f.via && t("revision.encontrado_por", { via: f.via })].filter(Boolean).join("\n");
+
   const T = tabla({
-    nombre: t("revision.previa"), columnas, multiple: true,
-    celda: (f, c) => (c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
-    clase: (f) => f.tono + (f.original ? "" : " sin_original"),
+    nombre: t("revision.previa"), columnas, multiple: true, estrecha: dosRenglones, titulo: tituloGrupo, ayuda: ayudaFila, anchoColumnas: () => ANCHO_COLUMNAS[cual()],
+    celda: (f, c) => (f.enGrupo && c === "fichero" ? f.grupo.fecha : f.enGrupo && c === "carpeta" ? f.grupo.copia : c === "estado" ? t("estado." + f.estado) : c === "origen" ? (f.original ? rutaRecortada(f.original) : f.texto_origen) : f[c]),
+    clase: (f) => f.tono + (f.original ? "" : " sin_original") + (f.enGrupo ? " en_grupo" : ""),
     orden: () => D.interfaz.orden[seccion],
     async alOrdenar(columna) {
       const o = D.interfaz.orden[seccion];
@@ -77,23 +123,29 @@ function revisionDe(seccion, columnas, arriba, analizar) {
       refrescarTabla();
     },
     alMarcar(f, valor) {
+      const g = f.enGrupo && T.filas().find((x) => x.suyas?.includes(f));
+      if (valor && g) g.suyas.forEach((x) => { x.marcado = false; });      // de cada grupo, una
       f.marcado = valor;
-      T.repintar(f);
+      (g ? [g, ...g.suyas] : [f]).forEach(T.repintar);
       enCola(async () => { pintarResumen(await pedir("marcar", seccion, f.id, valor)); if (pestana === "marcados") await refrescarTabla({ seguir: true }); });
     },
     alElegir() {
       const f = T.elegida();
       repasarElegir();
-      if (explicacion) explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama, f.choca].filter(Boolean).join(" ") : "";
+      if (explicacion) {
+        explicacion.textContent = f ? [t("explicacion." + f.estado), f.rama, f.choca].filter(Boolean).join(" ") : "";
+        ponerAyuda(explicacion, explicacion.scrollHeight > explicacion.clientHeight + 2 || explicacion.scrollWidth > explicacion.clientWidth ? explicacion.textContent : "");
+      }
       repasarIgnorar();
       panel.mostrar(f);
     },
     alAbrir: () => elegirOriginal(),
     async menu(f, sel) {
-      const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado);
+      const ign = sel.filter((x) => x.ignorable), des = sel.filter((x) => x.ignorado), descartadas = sel.filter((x) => x.estado === "no_elegida");
       return [...await opcionesRutas(f.copia, f.original), null,
         [plural("menu.ignorar", Math.max(1, ign.length)), ign.length > 0 && (() => ignorar(ign, true))],
-        [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))]];
+        [plural("menu.dejar_de_ignorar", Math.max(1, des.length)), des.length > 0 && (() => ignorar(des, false))],
+        ...(descartadas.length ? [[plural("menu.tener_en_cuenta", descartadas.length), () => tenerEnCuenta(descartadas)]] : [])];
     },
     alVacio: () => (hayFilas ? h("p", { className: "pista" }, t("revision.nada_en_pestana"))
       : analisis ? h("p", { className: "pista" }, t("revision.analizando"))
@@ -104,6 +156,7 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 
   function pintarResumen(r) {
     resumen.textContent = r.texto;
+    ponerAyuda(resumen, r.texto);
     franja.replaceChildren(h("span", {}, r.franja),
       ...(r.borrado && r.interruptor && !alActivo ? [boton(t("workspace.pasar_al_activo", { workspace: r.interruptor.activo }), () => lanzarAnalisis(true), "pequeno")] : []));
     franja.hidden = !r.franja;
@@ -125,7 +178,8 @@ function revisionDe(seccion, columnas, arriba, analizar) {
       return refrescarTabla(como);
     }
     pintarResumen(r);
-    T.poner(r.filas, como);
+    variasCarpetas = new Set(r.filas.map((f) => f.carpeta_copia)).size > 1;
+    T.poner(conTitulos(r.filas), como);
   }
 
   /* Tras devolver, a ver qué ha cambiado: el primero de los que se acaban de devolver. */
@@ -140,33 +194,47 @@ function revisionDe(seccion, columnas, arriba, analizar) {
   const marcarVisibles = (valor) => enCola(async () => { await pedir("marcar_visibles", seccion, pestana, valor); await refrescarTabla(); });
 
   /* ------------------------------------------------------- reparto con el panel */
-  const divisor = h("div", { className: "divisor", role: "separator", tabIndex: 0, "aria-orientation": "horizontal", "aria-label": t("revision.reparto") });
-  const reparto = h("div", { className: "reparto" }, T.raiz, explicacion, divisor, panel.raiz);
-  const fraccion = () => D.interfaz.reparto[seccion] ?? REPARTO;
+  /* La lista a la izquierda y las diferencias a la derecha. Si no caben, o si las
+     diferencias están plegadas, una encima de la otra. Cada reparto se recuerda aparte. */
+  const divisor = h("div", { className: "divisor", role: "separator", tabIndex: 0, "aria-label": t("revision.reparto") });
+  const izquierda = h("div", { className: "lista" }, pestanas, T.raiz, explicacion);
+  const reparto = h("div", { className: "reparto" }, izquierda, divisor, panel.raiz);
+  let apilado = false;
+  const cual = () => (apilado ? "reparto" : "reparto_ancho"), fraccion = () => D.interfaz[cual()][seccion] ?? REPARTO[cual()];
   function ponerReparto(f, guardar) {
     f = Math.max(0.1, Math.min(0.9, f));
-    reparto.style.setProperty("--tabla", f);
+    reparto.style.setProperty("--lista", f);
     reparto.style.setProperty("--panel", 1 - f);
     divisor.setAttribute("aria-valuenow", Math.round(f * 100));
-    D.interfaz.reparto = { ...D.interfaz.reparto, [seccion]: f };
-    if (guardar) ponerInterfaz({ reparto: D.interfaz.reparto });
+    if (guardar == null) return;
+    D.interfaz[cual()] = { ...D.interfaz[cual()], [seccion]: f };
+    if (guardar) ponerInterfaz({ [cual()]: D.interfaz[cual()] });
   }
   const mover = (e) => {
-    const a = T.raiz.getBoundingClientRect(), b = panel.raiz.getBoundingClientRect();
-    ponerReparto((e.clientY - a.top) / (b.bottom - a.top));
+    const a = (apilado ? T.raiz : izquierda).getBoundingClientRect(), b = panel.raiz.getBoundingClientRect();
+    ponerReparto(apilado ? (e.clientY - a.top) / (b.bottom - a.top) : (e.clientX - a.left) / (b.right - a.left), false);
   };
   divisor.addEventListener("pointerdown", (e) => { divisor.setPointerCapture(e.pointerId); divisor.addEventListener("pointermove", mover); });
   divisor.addEventListener("lostpointercapture", () => { divisor.removeEventListener("pointermove", mover); ponerReparto(fraccion(), true); });
-  divisor.addEventListener("dblclick", () => ponerReparto(REPARTO, true));
+  divisor.addEventListener("dblclick", () => ponerReparto(REPARTO[cual()], true));
   divisor.addEventListener("keydown", (e) => {
-    const paso = { ArrowUp: -0.05, ArrowDown: 0.05 }[e.key];
+    const paso = (apilado ? { ArrowUp: -0.05, ArrowDown: 0.05 } : { ArrowLeft: -0.05, ArrowRight: 0.05 })[e.key];
     if (paso && !e.altKey) { e.preventDefault(); ponerReparto(fraccion() + paso, true); }
   });
+  function repasarReparto() {
+    if (!reparto.clientWidth) return;     // no se ve
+    apilado = !D.interfaz.diferencias_abierto || reparto.clientWidth < ANCHO_DOS_COLUMNAS;
+    reparto.classList.toggle("apilado", apilado);
+    divisor.setAttribute("aria-orientation", apilado ? "horizontal" : "vertical");
+    ponerReparto(fraccion());
+    T.repasarAncho();
+  }
+  new ResizeObserver(repasarReparto).observe(reparto);
   function repasarPanel() {
     divisor.hidden = !D.interfaz.diferencias_abierto;
+    repasarReparto();
     panel.repasar();
   }
-  ponerReparto(fraccion());
 
   /* ----------------------------------------------------------------- acciones */
   /* Sin decir nada, cada copia contra su workspace: el activo se pide cada vez. */
@@ -230,11 +298,12 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 
   const V = VISTAS[seccion] = {
     analizar: lanzarAnalisis, refrescar: refrescarTabla, hayFilas: () => hayFilas,
+    ayudaAplicar: (texto) => ponerAyuda(bAplicar, texto),
+    cabeza: [resumen, bAnalizar],
     crear() {
       pestanas.repasar();
       repasarPanel();
-      return [h("div", { className: "cuerpo revision" }, arriba(),
-        h("div", { className: "cabecera" }, h("h2", {}, t("revision.previa")), resumen, bAnalizar), franja, conmutador, pestanas, reparto),
+      return [h("div", { className: "cuerpo revision" }, h("div", { className: "linea_carpetas" }, arriba(), conmutador), franja, reparto),
       h("footer", { className: "pie" }, barra, h("div", { className: "linea" },
         boton(t("revision.marcar"), () => marcarVisibles(true), "", t("revision.marcar_ayuda")),
         boton(t("revision.ninguno"), () => marcarVisibles(false), "", t("revision.ninguno_ayuda")), bElegir, bIgnorar, estado, bAplicar))];
@@ -264,48 +333,60 @@ function revisionDe(seccion, columnas, arriba, analizar) {
 const columna = (clave, ancho, mas) => ({ clave, ancho, titulo: t("columna." + clave), ordena: clave !== "marcado", ...mas });
 const CASILLA = columna("marcado", 42, { clase: "casilla_fila" }), ESTADO = { clase: "celda_estado" };
 
-/* Las carpetas de Devolver y Actualizar: una lista guardada en la que cada carpeta
-   tiene su casilla. Las desmarcadas se quedan apuntadas, pero no se analizan ni se
-   tocan. `botones` son los de añadir, que llaman a `sumar(cual, ruta)`. */
-function listaCarpetas(seccion, vacio, V) {
-  const lista = h("div", { className: "carpetas" });
+/* Las carpetas de Devolver y Actualizar: una etiqueta por carpeta, con su casilla. Las
+   desmarcadas se quedan apuntadas, pero no se analizan ni se tocan. «Añadir» abre un menú
+   con las de siempre (`fijas`: [[cuál, texto, ayuda]]) y la que se elija. */
+function listaCarpetas(seccion, vacio, fijas, V) {
+  const lista = h("div", { className: "carpetas", role: "group", "aria-label": t("carpetas_lista." + seccion) });
+  const anadir = h("button", { className: "boton pequeno", "aria-haspopup": "menu", ayuda: t("carpetas.anadir_ayuda"), onclick: () => {
+    const r = anadir.getBoundingClientRect();
+    abrirMenu([...fijas.map(([cual, texto, ayuda]) => [texto, () => sumar(cual), { ayuda }]),
+      [t("carpetas.elegir"), async () => { const elegida = await pedir("elegir_carpeta", lista.ultima ?? F.destino); if (elegida) sumar("ruta", elegida); }]], r.left, r.bottom + 2);
+  } }, icono("anadir"), t("carpetas.anadir"));
   let hayFilas = () => false;
+
+  /* El nombre de cada una y, si se repite, lo que haga falta de su ruta para distinguirlas. */
+  function nombres(rutas) {
+    const partes = rutas.map((r) => r.split(/[\\/]/).filter(Boolean)), corto = (p, n) => p.slice(-n).join("\\");
+    return rutas.map((ruta, i) => {
+      let n = 1;
+      while (n < partes[i].length && partes.some((p, k) => k !== i && corto(p, n).toLowerCase() === corto(partes[i], n).toLowerCase())) n++;
+      return corto(partes[i], n) || ruta;
+    });
+  }
+
   async function pintar({ carpetas, error }) {
-    lista.replaceChildren(...(carpetas.length ? carpetas.map((c) => {
+    const foco = [...lista.querySelectorAll("input, button")].indexOf(document.activeElement), suyos = nombres(carpetas.map((c) => c.ruta));
+    lista.replaceChildren(...(carpetas.length ? carpetas.map((c, i) => {
       const usar = h("input", {
-        type: "checkbox", checked: c.activa, "aria-label": t("carpetas.usar", { ruta: c.ruta }), ayuda: t("carpetas.usar_ayuda"),
+        type: "checkbox", checked: c.activa, "aria-label": t("carpetas.usar", { ruta: c.ruta }),
         onchange: async () => {
           pintar(await pedir("activar_carpeta", seccion, c.ruta, usar.checked));
           if (usar.checked && hayFilas()) V.analizar(); else V.refrescar();
         },
       });
-      return h("div", { className: "raiz" + (c.activa ? "" : " apagada") }, usar,
-        h("span", { className: "ruta" }, c.ruta), h("span", { className: "pista nota" + (c.mal ? " error" : "") }, c.nota),
-        botonIcono("quitar", t("comun.quitar"), async () => { pintar(await pedir("quitar_carpeta", seccion, c.ruta)); V.refrescar(); }, "fino"));
-    }) : [h("div", { className: "raiz pista" }, vacio)]));
+      return h("div", { className: "etiqueta" + (c.activa ? "" : " apagada") + (c.mal ? " mal" : "") },
+        h("label", { ayuda: `${c.ruta}\n${c.nota}\n\n${t("carpetas.usar_ayuda")}` }, usar, h("span", { className: "nombre" }, suyos[i]), c.mal && h("span", { className: "error" }, c.nota)),
+        botonIcono("quitar", t("carpetas.quitar", { ruta: c.ruta }), async () => { pintar(await pedir("quitar_carpeta", seccion, c.ruta)); V.refrescar(); }, "fino"));
+    }) : [h("span", { className: "pista" }, vacio)]));
+    if (foco >= 0) [...lista.querySelectorAll("input, button")].at(Math.min(foco, 2 * carpetas.length - 1))?.focus();
     lista.ultima = carpetas.at(-1)?.ruta;
     if (error) avisar(t("comun.no_se_puede"), error);
   }
   const sumar = async (cual, ruta) => pintar(await pedir("sumar_carpeta", seccion, cual, ruta));
-  const anadir = h("button", { className: "boton", onclick: async () => { const elegida = await pedir("elegir_carpeta", lista.ultima ?? F.destino); if (elegida) sumar("ruta", elegida); } }, icono("anadir"), t("carpetas.anadir"));
   return { lista, pintar, sumar, anadir, siHayFilas: (f) => { hayFilas = f; } };
 }
 
 /* ------------------------------------------------------------------ Devolver */
 {
-  const retencion = h("span");
-  const C = listaCarpetas("devolver", t("devolver.vacio"), { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
+  const C = listaCarpetas("devolver", t("devolver.vacio"), [["ultima", t("devolver.ultima"), t("devolver.ultima_ayuda")], ["constante", t("devolver.constante"), t("devolver.constante_ayuda")]],
+    { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
   const V = revisionDe("devolver",
     [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 204, ESTADO), columna("origen", 240)],
-    () => [
-      h("div", { className: "cabecera" }, h("h2", {}, t("devolver.carpetas")),
-        boton(t("devolver.ultima"), () => C.sumar("ultima"), "fino", t("devolver.ultima_ayuda")),
-        boton(t("devolver.constante"), () => C.sumar("constante"), "fino", t("devolver.constante_ayuda")), C.anadir),
-      tarjeta(C.lista, h("div", { className: "raiz pista" }, retencion, enlace(t("devolver.retencion_cambiar"), () => irA("ajustes", { en: "devoluciones" }, true)))),
-    ],
+    () => [C.lista, C.anadir],
     (alActivo) => ["analizar_devolver", alActivo]);
   C.siHayFilas(() => V.hayFilas());
-  alRefrescar(() => { retencion.textContent = t("devolver.retencion", { dias: plural("dias", A.devoluciones_dias), n: A.devoluciones_max }); });
+  alRefrescar(() => V.ayudaAplicar(t("revision_boton_ayuda.devolver") + "\n\n" + t("devolver.retencion", { dias: plural("dias", A.devoluciones_dias), n: A.devoluciones_max })));
   V.entrar = async ({ carpetas = [] } = {}) => {
     C.pintar(await pedir("entrar_carpetas", "devolver", carpetas));
     if (carpetas.length) V.analizar(); else V.refrescar();
@@ -315,22 +396,20 @@ function listaCarpetas(seccion, vacio, V) {
 /* ---------------------------------------------------------------- Actualizar */
 {
   const raices = h("span"), irABusqueda = enlace("", () => irA("ajustes", { en: "busqueda" }, true));
-  const C = listaCarpetas("actualizar", t("actualizar.vacio"), { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
+  const C = listaCarpetas("actualizar", t("actualizar.vacio"), [["constante", t("devolver.constante"), t("actualizar.constante_ayuda")]],
+    { analizar: () => V.analizar(), refrescar: () => V.refrescar() });
   const pintar = C.pintar;
   C.pintar = (r) => {
     pintar(r);
-    const hay = r.raices.length > 0;
-    raices.replaceChildren(...(hay ? [t("actualizar.raices") + " ", ...r.raices.flatMap(({ ruta, existe }, i) => [i ? ", " : "", h("span", { className: existe ? "ruta" : "ruta error" }, existe ? ruta : t("actualizar.raiz_no_existe", { ruta }))])] : [t("actualizar.raices_vacio")]));
-    irABusqueda.textContent = t(hay ? "actualizar.raices_cambiar" : "actualizar.raices_anadir");
+    const n = r.raices.length, faltan = r.raices.filter((x) => !x.existe).length;
+    raices.textContent = n ? plural("actualizar.raices", n) + (faltan ? " " + plural("actualizar.raices_faltan", faltan) : "") : t("actualizar.raices_vacio");
+    raices.classList.toggle("error", !n || !!faltan);
+    ponerAyuda(raices, [...r.raices.map(({ ruta, existe }) => (existe ? ruta : t("actualizar.raiz_no_existe", { ruta }))), n && "", t("actualizar.raices_ayuda")].filter((x) => x !== 0).join("\n"));
+    irABusqueda.textContent = t(n ? "actualizar.raices_cambiar" : "actualizar.raices_anadir");
   };
   const V = revisionDe("actualizar",
     [CASILLA, columna("fichero", 220), columna("carpeta", 130), columna("estado", 140, ESTADO), columna("via", 130), columna("origen", 240)],
-    () => [
-      h("div", { className: "cabecera" }, h("h2", {}, t("actualizar.carpetas")),
-        boton(t("devolver.constante"), () => C.sumar("constante"), "fino", t("actualizar.constante_ayuda")), C.anadir),
-      tarjeta(C.lista,
-        h("div", { className: "raiz pista", ayuda: t("actualizar.raices_ayuda") }, h("span", { className: "recortada" }, raices), irABusqueda)),
-    ],
+    () => [C.lista, C.anadir, h("div", { className: "donde_buscar pista" }, raices, irABusqueda)],
     () => ["analizar_actualizar"]);
   C.siHayFilas(() => V.hayFilas());
   V.entrar = async ({ carpetas = [] } = {}) => {

@@ -147,14 +147,22 @@ const interruptor = (leer, poner, nombre) => {
   return b;
 };
 
-/* Grupo de opciones con una sola elegida; las flechas pasan de una a otra. */
+/* Grupo de opciones con una sola elegida; las flechas pasan de una a otra.
+   `elemento.cambiar(botones)` pone otras opciones. */
 function grupo(elemento, botones, leer, poner, papel = "radio") {
   const marca = papel === "tab" ? "aria-selected" : "aria-checked";
   elemento.setAttribute("role", papel === "tab" ? "tablist" : "radiogroup");
-  botones.forEach(([b, v]) => {
+  const preparar = ([b, v]) => {
     b.setAttribute("role", papel);
     b.addEventListener("click", () => poner(v));
-  });
+  };
+  botones.forEach(preparar);
+  elemento.cambiar = (otros) => {
+    botones = otros;
+    botones.forEach(preparar);
+    elemento.replaceChildren(...botones.map(([b]) => b));
+    elemento.repasar();
+  };
   elemento.addEventListener("keydown", (e) => {
     const paso = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     const vivos = botones.filter(([b]) => !b.disabled && !b.hidden);

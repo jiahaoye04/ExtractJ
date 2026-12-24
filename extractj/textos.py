@@ -68,6 +68,7 @@ ES = {
     ),
     "workspace.sin_rama": "sin rama",
     "workspace.ajustes": "Ajustes de workspaces…",
+    "registro.ilegible": "su registro no se puede leer, y no se ha tocado",
     "workspace.ya_no_existe": "Este workspace ya no está en el disco:\n\n{raiz}",
     "workspace_linea.no_existe": "No existe en {workspace}",
     "workspace_linea.otro": "Es de {workspace}, no del activo",
@@ -539,12 +540,14 @@ ES = {
     "estado.igual": "Igual",
     "estado.actualizado": "Actualizado",
     "estado.devuelto": "Devuelto",
+    "estado.creado": "Creado",
     "estado.conflicto": "Conflicto",
     "estado.sin_referencia": "Sin referencia",
     "estado.origen_nuevo": "Cambió el original",
     "estado.no_registrado": "No registrado",
     "estado.crear": "No está en el origen",
     "estado.ignorado": "Ignorado",
+    "estado.no_elegida": "No elegida",
     "estado.solo_formato": "Solo cambia el formato",
     "estado.sin_workspace": "Su workspace ya no existe",
     "estado.varios": "Varios candidatos",
@@ -568,6 +571,10 @@ ES = {
         "(con las carpetas que falten, si das permiso). Doble clic para elegir otro sitio."
     ),
     "explicacion.ignorado": "Ignorado: no sale en Problemas. Clic derecho para dejar de ignorarlo.",
+    "explicacion.no_elegida": (
+        "Se devolvió otra copia de este fichero. Esta sigue aquí, tal como estaba, y si la editas "
+        "vuelve a contar. También con clic derecho, «Volver a tener en cuenta»."
+    ),
     "explicacion.solo_formato": (
         "El texto es el mismo: solo cambian la codificación o los saltos de línea, y se respetan "
         "los del original. No hay nada que devolver."
@@ -578,8 +585,12 @@ ES = {
     ),
     "explicacion.igual": "La copia y el original son iguales: no hay nada que devolver.",
     "explicacion.devuelto": (
-        "Devuelto en esta sesión: abajo, lo que ha cambiado en el original. Se puede deshacer desde "
-        "el historial."
+        "Devuelto en esta sesión: las diferencias son lo que ha cambiado en el original. Se puede "
+        "deshacer desde el historial."
+    ),
+    "explicacion.creado": (
+        "No estaba en el origen y se ha creado al devolverlo, en esta sesión. Si lo deshaces desde "
+        "el historial, se borra de allí."
     ),
     "explicacion.varios": "Hay varios originales posibles: doble clic para elegir el bueno.",
     "explicacion.no_encontrado": "No se encuentra el original: doble clic para indicarlo a mano.",
@@ -587,9 +598,14 @@ ES = {
     "explicacion.choca": (
         "Hay otra copia distinta que va al mismo original: solo se puede devolver una."
     ),
+    "grupo.titulo": "{fichero} · {n} copias",
+    "grupo.editada": "Editada el {fecha}",
+    "grupo.elige": "elige una",
+    "grupo.elegida": "se devuelve la de {copia}",
     "explicacion.rama": "Se extrajo en «{antes}» y el repo está en «{ahora}».",
     "origen.varios": "{n} posibles: doble clic para elegir",
     "origen.crear_sin_carpetas": "Se creará: {ruta}",
+    "origen.se_crea": "Se creará en",
     "origen.crear.uno": "Se creará (falta 1 carpeta): {ruta}",
     "origen.crear.varios": "Se creará (faltan {n} carpetas): {ruta}",
     "origen.no_registrado": "Sin original: doble clic para elegir su carpeta",
@@ -638,7 +654,9 @@ ES = {
     "revision.pestanas": "Qué ficheros se ven",
     "revision.marcado": "Marcado",
     "revision.nada_en_pestana": "No hay ningún fichero en esta pestaña.",
-    "revision.reparto": "Reparto entre la tabla y las diferencias",
+    "revision.reparto": "Reparto entre la lista y las diferencias",
+    "revision.copia_en": "Copia: {ruta}",
+    "revision.encontrado_por": "Encontrado por: {via}",
     "columna.marcado": "",
     "columna.fichero": "Fichero",
     "columna.carpeta": "Carpeta",
@@ -655,6 +673,8 @@ ES = {
     "columna.tamano": "Tamaño",
     "columna.carpeta_original": "Carpeta del original",
     "columna.ordenar": "Ordenar por {columna}",
+    "columna.ordenado_por": "Por {columna}",
+    "columna.ordenar_ayuda": "Cambiar el orden. Elegir el mismo otra vez lo invierte",
     "pestana.devolver_todos": "Todos",
     "pestana.devolver_marcados": "Marcados",
     "pestana.devolver_pendientes": "Para devolver",
@@ -691,11 +711,16 @@ ES = {
     "menu.copiar_original": "Copiar la ruta del original",
     "menu.ignorar.uno": "Ignorar",
     "menu.ignorar.varios": "Ignorar {n} ficheros",
+    "menu.tener_en_cuenta.uno": "Volver a tener en cuenta",
+    "menu.tener_en_cuenta.varios": "Volver a tener en cuenta {n} copias",
     "menu.dejar_de_ignorar.uno": "Dejar de ignorar",
     "menu.dejar_de_ignorar.varios": "Dejar de ignorar {n} ficheros",
 
     # ------------------------------------------- Devolver y Actualizar: carpetas
-    "carpetas.anadir": "Añadir carpeta…",
+    "carpetas.anadir": "Añadir",
+    "carpetas.anadir_ayuda": "Añadir una carpeta a la lista",
+    "carpetas.elegir": "Elegir carpeta…",
+    "carpetas.quitar": "Quitar {ruta}",
     "carpetas.usar": "Usar {ruta}",
     "carpetas.usar_ayuda": "Desmarcada, la carpeta se queda en la lista pero no se analiza ni se toca",
     "carpetas.ninguna_marcada": "Marca al menos una de las carpetas de la lista.",
@@ -704,7 +729,7 @@ ES = {
     "carpetas.no_existen": "Estas carpetas marcadas no existen:\n\n{carpetas}",
 
     # --------------------------------------------------------------- devolver
-    "devolver.carpetas": "Carpetas con los cambios",
+    "carpetas_lista.devolver": "Carpetas con los cambios",
     "devolver.ultima": "Última extracción",
     "devolver.ultima_ayuda": "Añadir la carpeta de la última extracción",
     "devolver.constante": "Carpeta Constante",
@@ -714,9 +739,8 @@ ES = {
     "revision_sin_analizar_pista.devolver": "No se toca nada hasta que pulses Devolver marcados.",
     "devolver.retencion": (
         "Antes de sobrescribir un original se guarda una copia, que se conserva {dias} "
-        "(máximo, {n} copias)."
+        "(máximo, {n} copias). Se cambia en Ajustes."
     ),
-    "devolver.retencion_cambiar": "Cambiar en Ajustes",
     "revision_boton.devolver": "Devolver marcados",
     "revision_boton_n.devolver": "Devolver marcados ({n})",
     "revision_boton_ayuda.devolver": "Escribir en los originales las copias marcadas",
@@ -779,13 +803,15 @@ ES = {
         "cada: marca la buena y desmarca las demás.\n\n{ficheros}"
     ),
     "devolver.chocan_linea": "· {nombre}\n{carpetas}",
-    "devolver.chocan_aviso.uno": (
-        "Hay varias copias distintas de {fichero} que van al mismo original: marca solo la que "
-        "quieras devolver."
-    ),
+    "devolver.chocan_aviso.uno": "Hay varias copias distintas de {fichero}: elige cuál se devuelve.",
     "devolver.chocan_aviso.varios": (
-        "De {n} ficheros hay varias copias distintas que van al mismo original: marca solo una de "
-        "cada."
+        "Hay varias copias distintas de {n} ficheros: elige cuál se devuelve de cada uno."
+    ),
+    "devolver.sin_elegir.uno": (
+        "De 1 fichero hay varias copias y no has elegido ninguna. Sigue pendiente:\n{ficheros}"
+    ),
+    "devolver.sin_elegir.varios": (
+        "De {n} ficheros hay varias copias y no has elegido ninguna. Siguen pendientes:\n{ficheros}"
     ),
     "devolver.nada": "No se ha devuelto nada",
     "devolver.movidos_todos": "Los ficheros han cambiado desde el análisis. Vuelve a analizar.",
@@ -835,17 +861,20 @@ ES = {
     "devolver.error_registro": "No se ha podido actualizar el registro de:\n{carpetas}",
 
     # ------------------------------------------------------------- actualizar
-    "actualizar.carpetas": "Carpetas a actualizar",
+    "carpetas_lista.actualizar": "Carpetas a actualizar",
     "actualizar.vacio": "Ninguna todavía: añade la carpeta que quieres poner al día.",
     "actualizar.constante_ayuda": "Añadir la carpeta Constante (se configura en Ajustes)",
-    "actualizar.raices": "Los originales se buscan en",
+    "actualizar.raices.uno": "Los originales se buscan en 1 carpeta",
+    "actualizar.raices.varios": "Los originales se buscan en {n} carpetas",
+    "actualizar.raices_faltan.uno": "(1 no existe)",
+    "actualizar.raices_faltan.varios": "({n} no existen)",
     "actualizar.raices_ayuda": (
         "Los .java, por su package dentro de cada carpeta (por ejemplo, la src del proyecto). "
         "El resto, por nombre."
     ),
     "actualizar.raices_vacio": "Falta decir dónde buscar los originales.",
     "actualizar.raices_anadir": "Añadir en Ajustes",
-    "actualizar.raices_cambiar": "Cambiar en Ajustes",
+    "actualizar.raices_cambiar": "Cambiar",
     "actualizar.raiz_no_existe": "{ruta} (no existe)",
     "revision_sin_analizar.actualizar": "Pulsa Analizar para comparar las carpetas marcadas con sus originales.",
     "revision_sin_analizar_pista.actualizar": "No se toca nada hasta que pulses Actualizar marcados.",
@@ -934,12 +963,24 @@ ES = {
     "dif.pliegue_ayuda": "Ver estas líneas",
     "dif.no_encontrado": "No se ha encontrado el original. Indícalo con doble clic para ver las diferencias.",
     "dif.forzar": "Comparar igualmente",
-    "dif.ignorar": "Ignorar espacios y finales de línea",
+    "dif.ignorar": "Ignorar espacios",
+    "dif.ignorar_ayuda": "No contar como cambio los espacios repetidos o del final, ni los finales de línea",
+    "dif.como_se_ve": "Cómo se ven las diferencias",
+    "dif_vista.linea": "En línea",
+    "dif_vista.lados": "Lado a lado",
+    "dif_vista_ayuda.linea": "Un solo texto: lo borrado y, debajo, lo añadido",
+    "dif_vista_ayuda.lados": "Los dos ficheros a la vez, cada uno en su mitad",
     "dif.anterior": "Cambio anterior (Alt+↑)",
     "dif.siguiente": "Cambio siguiente (Alt+↓)",
     "dif.plegar": "Plegar las diferencias",
     "dif.desplegar": "Ver las diferencias",
     "dif.que_comparar": "Qué se compara",
+    "dif_copia.original": "Con el original",
+    "dif_copia.boton": "Con la otra copia",
+    "dif_copia.boton_varias": "Con {carpeta}",
+    "dif_copia.ayuda": "De la otra copia a esta. La otra:\n{ruta}",
+    "dif_copia.otra": "La copia de {carpeta}",
+    "dif_copia.esta": "Esta copia, la de {carpeta}",
     "dif_modo.actual": "Copia y original actual",
     "dif_modo.tuyo": "Lo que cambiaste tú",
     "dif_modo.original": "Lo que cambió el original",
@@ -976,6 +1017,8 @@ ES = {
     "historial.cuenta.varios": "{n} entradas",
     "historial.cuenta_filtro": "{n} de {total} entradas",
     "historial.y_mas": "+{n}",
+    "historial.creados.uno": "1 creado",
+    "historial.creados.varios": "{n} creados",
     "historial.vacio": "Todavía no hay nada en el historial.",
     "historial.vacio_pista": "Aquí se apunta cada extracción, actualización y devolución, y desde aquí se deshacen las devoluciones.",
     "historial.nada_filtro": "Ninguna entrada coincide con el filtro.",
@@ -1048,6 +1091,10 @@ ES = {
     ),
     "deshacer.hecho_texto": "En la carpeta de copias siguen tus cambios: los puedes volver a devolver cuando quieras.",
     "deshacer.fallidos": "No se han podido restaurar:\n{ficheros}",
+    "deshacer.sin_recuperar": (
+        "Estas copias siguen como «No elegida», porque no se ha podido cambiar el registro de su "
+        "carpeta. Recupéralas con clic derecho → Volver a tener en cuenta:\n{ficheros}"
+    ),
 }
 
 

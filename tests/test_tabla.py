@@ -19,7 +19,8 @@ class Orden(unittest.TestCase):
 
     def test_estados_por_importancia(self):
         esperado = ["conflicto", "cambiado", "sin_referencia", "crear", "varios",
-                    "no_registrado", "no_encontrado", "error", "devuelto", "origen_nuevo",
+                    "no_registrado", "no_encontrado", "error", "devuelto", "creado",
+                    "origen_nuevo",
                     "ignorado", "igual"]
         filas = [fila(e, e) for e in sorted(esperado)]
         self.assertEqual(nombres(ordenar_filas(filas, "estado")), esperado)
@@ -61,9 +62,9 @@ class Pestanas(unittest.TestCase):
                  fila("c", "sin_referencia"), fila("d", "devuelto"), fila("e", "igual"),
                  fila("f", "origen_nuevo"), fila("g", "no_registrado"), fila("h", "varios"),
                  fila("i", "no_encontrado"), fila("j", "error"), fila("k", "crear"),
-                 fila("l", "ignorado")]
+                 fila("l", "ignorado"), fila("m", "creado")]
         # Lo que no viene de la extracción, o no está en el origen, es un problema; lo
         # ignorado ya no
         self.assertEqual(contar_grupos(filas, GRUPOS_DEVOLVER), {
-            "todos": 12, "marcados": 1, "pendientes": 3, "hechos": 1,
+            "todos": 13, "marcados": 1, "pendientes": 3, "hechos": 2,
             "sin_cambios": 3, "problemas": 5})

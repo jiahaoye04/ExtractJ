@@ -312,7 +312,8 @@ class PuenteExtraer:
                 if firma is None or self._cambios.get(clave, (None, 0))[0] != firma:
                     try:
                         cuantos = cambios_sin_devolver(
-                            carpeta, t.cancelada, self._cfg.respetar_formato)[0] if firma else 0
+                            carpeta, t.cancelada, self._cfg.respetar_formato,
+                            no_elegidas=False)[0] if firma else 0
                     except (OSError, ValueError):    # una carpeta rara se queda sin marca
                         cuantos = 0
                     self._cambios[clave] = (firma, cuantos)

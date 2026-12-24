@@ -28,7 +28,7 @@ function ensenar(nombre, datos) {
       vista.volver = h("button", { className: "boton fino volver", ayuda: t("comun.volver_ayuda"), onclick: volver }, icono("volver"), t("comun.volver"));
       vista.titulo = h("h1", { tabIndex: -1 }, t("seccion." + nombre));
       vista.raiz = h("section", { className: "vista " + nombre, "aria-label": t("seccion." + nombre) });
-      vista.raiz.append(h("header", { className: "cabeza" }, vista.volver, vista.titulo), ...vista.crear());
+      vista.raiz.append(h("header", { className: "cabeza" }, vista.volver, vista.titulo, ...(vista.cabeza ?? [])), ...vista.crear());
       $("#vistas").append(vista.raiz);
     }
     actual = nombre;

@@ -7,6 +7,7 @@ usa, qué se ha corregido y qué conviene saber antes de actualizar.
 
 | Versión | Nombre | Fecha | |
 |---------|--------|-------|---|
+| [4.4.0](4.4.0.md) | «A dos columnas» | 24 de diciembre de 2026 | [English](4.4.0.en.md) |
 | [4.3.0](4.3.0.md) | «Lo que has cambiado» | 22 de diciembre de 2026 | [English](4.3.0.en.md) |
 | [4.2.0](4.2.0.md) | «Cada rama, su sitio» | 22 de diciembre de 2026 | [English](4.2.0.en.md) |
 | [4.1.0](4.1.0.md) | «Nada se queda fuera» | 15 de diciembre de 2026 | [English](4.1.0.en.md) |
